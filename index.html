@@ -60267,7 +60267,7 @@ window.aghGerir = async () => {
       "Estatística de Passageiros" (ex-"Lançamentos"). A rota antiga do Movimento Diário leva para a aba (quem não vê o módulo
       continua na página própria, já com o nome Conferência). A gravação segue a permissão da página Conferência (ag_conc.ven).
    ===================================================================== */
-const PX133_NOME = "Prestação de Contas das Viagens";
+const PX133_NOME = "Movimento Diário";   /* v0.14.134 (Rafael, 01/12 18:15): o módulo volta a se chamar Movimento Diário (era "Prestação de Contas das Viagens" na v0.14.133) */
 const PX133 = { abasHtml: "", resetFeito: false };
 /* ---- listas com número em destaque e descrição embaixo (Chrome/Edge com mouse; no toque fica "número · descrição") ---- */
 function selRico(sel, f) {
@@ -60380,7 +60380,7 @@ window.addEventListener("hashchange", () => { if (!/^#\/financeiro\/estatistica-
 try { const i0 = INI_IR.pax; if (typeof i0 === "function") INI_IR.pax = function () { PX133.manter = true; return i0.apply(this, arguments); }; } catch (e) {}   /* atalho do Início abre direto a folha do dia */
 { const pp = pagePax; pagePax = function () { if (PX133.fora) { PX133.fora = false; if (!PX133.manter) { PX133.resetFeito = false; PAX_STATE.tab = paxConfPode() ? "conf" : (podeEditar("pax") ? "lancar" : "horario"); } } PX133.manter = false; return pp.apply(this, arguments).replace("<h1>Estatística de Passageiros</h1>", `<h1>${PX133_NOME}</h1>`)
     .replace(/<p class="lead">Passageiros por viagem[^<]*<\/p>/, `<p class="lead">Conferência das viagens e estatística de passageiros: vendas e fechamento por linha e trecho, passageiros por viagem, dia e trecho, com a ocupação frente aos 46 lugares.</p>`); }; }
-{ const pa = pageAgentes; pageAgentes = function () { return pa.apply(this, arguments).replace(/<h3>Movimento Diário<\/h3><div class="area">[^<]*<\/div>/, `<h3>Conferência</h3><div class="area">Conferência da viagem: vendas por linha, trecho, tipo de passagem e pagamento (também dentro da Prestação de Contas das Viagens)</div>`)
+{ const pa = pageAgentes; pageAgentes = function () { return pa.apply(this, arguments).replace(/<h3>Movimento Diário<\/h3><div class="area">[^<]*<\/div>/, `<h3>Conferência</h3><div class="area">Conferência da viagem: vendas por linha, trecho, tipo de passagem e pagamento (aba do Movimento Diário)</div>`)
     .replace(/<h3>Estatística de Passageiros<\/h3><div class="area">[^<]*<\/div>/, `<h3>${PX133_NOME}</h3><div class="area">Conferência das viagens, passageiros por viagem, dia e trecho; importação da planilha mensal e exportação em Excel</div>`); }; }
 { const pc = pageAgConc; pageAgConc = function () { return pc.apply(this, arguments).replace(/<h3>Movimento Diário<\/h3>/, "<h3>Conferência</h3>"); }; }
 { const pv = pageAgVen; pageAgVen = function () { return pv.apply(this, arguments).split("Movimento Diário").join("Conferência"); }; }
@@ -60394,6 +60394,193 @@ selectedcontent .op-d{display:none}selectedcontent .op-c{flex-direction:row}
 .agv-od{display:flex;gap:6px;min-width:0}.agv-od select{flex:1 1 50%;min-width:0}
 @media (max-width:760px){.agv-od{flex-direction:column}.agv-od select,.agh-cel select,.agh-cel input{min-height:44px;font-size:16px}}
 .px133-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}.px133-bar .page-actions{margin:0}`; document.head.appendChild(st); })();
+
+/* =====================================================================
+   v0.14.134 (Rafael, 01/12 18:15)
+   1. O módulo volta a se chamar "Movimento Diário" (PX133_NOME); a 1ª aba continua "Conferência".
+   2. Modelo Excel da Conferência no mesmo padrão da Planilha de Emergência da Estatística de Passageiros: logo, título,
+      instruções, cores (branco digitar · azul lista · laranja calculado · cinza observações), Dia da Semana, aba de listas
+      oculta e listas encadeadas — Linha (só o número) → Origem → Destino, só com os trechos da linha no Diário Oficial
+      (mesma regra da tela). Importar lê Origem e Destino e acha o trecho; modelos antigos (coluna Trecho) continuam valendo.
+   ===================================================================== */
+{ const ct = LANC.agven.cols.find(c => c.k === "tl"); if (ct) ct.lbl = "Trecho"; }   /* rótulo da coluna = cabeçalho do Excel (modelos antigos) */
+/* importação: Origem e Destino como colunas a mais da Conferência */
+{ const d0 = lancXlDefs; lancXlDefs = function (d) { const defs = d0.apply(this, arguments); if (d !== LANC.agven) return defs;
+    const i = defs.findIndex(x => x.src === "col" && x.k === "tl") + 1 || defs.length - 1;
+    defs.splice(i, 0, { src: "col", k: "_o", h: "Origem", tipo: "text", xl: "texto", obrig: false, nota: "" }, { src: "col", k: "_d", h: "Destino", tipo: "text", xl: "texto", obrig: false, nota: "" });
+    return defs; }; }
+function agvTrechoPorOD(cod, data, o, dd) {   /* Origem + Destino (destino pode trazer "(tarifa A)" / "(não oficial)") → trecho da linha */
+  const no = normName(o), nd = normName(dd); if (!no || !nd) return null;
+  const ts = agvenTrechos(cod, data || todayISO());
+  return ts.find(x => { const p = agvTrPartes(x.label); if (!p) return false; const suf = p.suf ? " " + p.suf : "";
+    return (normName(p.a) === no && normName(p.b + suf) === nd) || (normName(p.b) === no && normName(p.a + suf) === nd); })
+    || ts.find(x => { const p = agvTrPartes(x.label); return p && !p.suf && ((normName(p.a) === no && normName(p.b) === nd) || (normName(p.b) === no && normName(p.a) === nd)); }) || null;
+}
+{ const m0 = lancXlMontar; lancXlMontar = async function (k, linhas) {
+    if (k === "agven") { await agvenCarregarBil(); linhas.forEach(L => { const o = String(L.lin._o == null ? "" : L.lin._o).trim(), dd = String(L.lin._d == null ? "" : L.lin._d).trim(); delete L.lin._o; delete L.lin._d;
+        if (String(L.lin.tl == null ? "" : L.lin.tl).trim() || (!o && !dd)) return;
+        const bl = String(L.lin.l == null ? "" : L.lin.l).trim(), ls = agvenLinhasBil(), n = normName(bl), li = ls.find(x => normName(x.cod) === n) || ls.find(x => normName(agvenLinhaRot(x)) === n);
+        const data = L.cab.Data ? (celData(L.cab.Data) || todayISO()) : todayISO();
+        const t = li ? agvTrechoPorOD(li.cod, data, o, dd) : null;
+        L.lin.tl = t ? t.label : `${o} × ${dd}`; }); }   /* sem par no Diário Oficial: segue como texto e o importador acusa o erro do trecho */
+    const r = await m0.apply(this, arguments);
+    if (k === "agven") r.forEach(G => (G.lv || G.linhas || []).forEach(l => { delete l._o; delete l._d; }));
+    return r; }; }
+/* modelo Excel */
+async function agvXlModelo() {
+  await agvenCarregarBil(); try { await doCarregar(); } catch (e) {}
+  const d = LANC.agven, defs = lancXlDefs(d), H = k => (defs.find(x => x.k === k) || {}).h || k;
+  const COLS = [[H("Data"), 14, "m"], ["Dia da Semana", 13, "f"], [H("Agencia"), 24, "l"], [H("Municipio"), 20, "l"], [H("Turno"), 13, "l"], [H("Vendedor"), 26, "m"], [H("l"), 11, "l"], ["Origem", 26, "l"], ["Destino", 28, "l"], [H("t"), 20, "l"], [H("f"), 14, "l"], [H("q"), 9, "m"], [H("u"), 15, "m"], ["Total", 15, "f"], ["Observações", 30, "o"]];
+  const temMun = defs.some(x => x.k === "Municipio"); if (!temMun) COLS.splice(3, 1);
+  const ix = h => COLS.findIndex(c => c[0] === h) + 1, L = h => px5Col(ix(h));
+  const { wb } = await xlsxNovo(), NAVY = "FF0F1E3A", ORANGE = "FFD6421F", LIN = "FFB8C0CC", CINZA = "FF5B6068", N = 300, R0 = 5, NC = COLS.length, hoje = new Date();
+  const fill = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } }), brd = { top: { style: "thin", color: { argb: LIN } }, bottom: { style: "thin", color: { argb: LIN } }, left: { style: "thin", color: { argb: LIN } }, right: { style: "thin", color: { argb: LIN } } };
+  wb.company = "Transportadora Nova Macabu"; wb.title = "Movimento Diário - Conferência";
+  const ws = wb.addWorksheet(d.xl.aba || "Movimento Diário", { views: [{ state: "frozen", ySplit: 4, showGridLines: false }], properties: { tabColor: { argb: NAVY } },
+    pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "4:4", horizontalCentered: true, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.2, footer: 0.25 } } });
+  const wl = wb.addWorksheet("Listas", { state: "veryHidden" });
+  let col = 1; const nome = (n, vals) => { const C = px5Col(col); (vals.length ? vals : [""]).forEach((v, i) => { wl.getCell(i + 1, col).value = v; }); wb.definedNames.add(`Listas!$${C}$1:$${C}$${Math.max(1, vals.length)}`, n); col++; };
+  /* linhas do LevBom (só o número) e, por linha, as origens e os destinos de cada origem — os mesmos da tela */
+  const linhas = agvenLinhasBil().filter(l => /^[A-Za-z0-9_]+$/.test(l.cod)), codOk = [];
+  linhas.forEach(l => {
+    const ps = agvenTrechos(l.cod, todayISO()).map(x => ({ l: x.label, p: agvTrPartes(x.label) })).filter(x => x.p); if (!ps.length) return;
+    const pontos = [], viu = new Set(); ps.forEach(({ p }) => [p.a, p.b].forEach(n => { const k = normName(n); if (!viu.has(k)) { viu.add(k); pontos.push(n); } })); pontos.sort((a, b) => a.localeCompare(b, "pt-BR"));
+    nome(`O_${l.cod}`, pontos); nome(`D_${l.cod}_0`, pontos);
+    pontos.forEach((o, i) => { const ko = normName(o); nome(`D_${l.cod}_${i + 1}`, ps.filter(x => normName(x.p.a) === ko || normName(x.p.b) === ko).map(x => (normName(x.p.a) === ko ? x.p.b : x.p.a) + (x.p.suf ? " " + x.p.suf : "")).sort((a, b) => a.localeCompare(b, "pt-BR"))); });
+    codOk.push(l.cod); });
+  const subs = lancSubs(), turnos = lancTurnos(), muns = temMun && typeof lancMunicipios === "function" ? lancMunicipios() : [];
+  nome("AGENCIAS", subs); nome("TURNOS", turnos); if (muns.length) nome("MUNICIPIOS", muns); nome("TIPOS", AG_VEN_TIPOS); nome("FORMAS", AG_VEN_FORMAS);
+  /* topo */
+  ws.getRow(1).height = 30; ws.getRow(2).height = 46; ws.getRow(3).height = 4;
+  const logo = await ctbLogoPng().catch(() => null); if (logo) { const id = wb.addImage({ base64: logo.url, extension: "png" }); ws.addImage(id, { tl: { col: 0.1, row: 0.15 }, ext: { width: Math.min(170, Math.round(56 * logo.w / Math.max(logo.h, 1))), height: 56 } }); }
+  ws.mergeCells(1, 3, 1, NC); const t = ws.getCell(1, 3); t.value = "Movimento Diário · Conferência · Modelo para lançar offline"; t.font = { bold: true, size: 16, color: { argb: NAVY } }; t.alignment = { vertical: "middle", horizontal: "left" };
+  ws.mergeCells(2, 3, 2, NC); const s = ws.getCell(2, 3);
+  s.value = "Uma linha por tipo de venda. Data, Agência, Município, Turno e Vendedor(a) podem ficar só na 1ª linha de cada fechamento: as seguintes herdam. Escolha a Linha antes de Origem e Destino: as listas seguem os trechos da linha no Diário Oficial. Valor unitário vazio = o ERP busca a tarifa do trecho na data (gratuidade = R$ 0,00). Cores: branco = digitar · azul = escolher na lista · laranja = calculado · cinza = observações. Depois: Movimento Diário › Conferência › Importar Excel.";
+  s.font = { size: 10, color: { argb: CINZA } }; s.alignment = { wrapText: true, vertical: "middle", horizontal: "left" };
+  for (let i = 1; i <= NC; i++) ws.getCell(3, i).fill = fill(ORANGE);
+  const hr = ws.getRow(4); hr.height = 34; COLS.forEach(([h, w], i) => { const c = hr.getCell(i + 1); c.value = h; c.font = { bold: true, size: 12, color: { argb: "FFFFFFFF" } }; c.fill = fill(NAVY); c.alignment = { vertical: "middle", horizontal: "center", wrapText: true }; c.border = brd; ws.getColumn(i + 1).width = w; });
+  /* linhas */
+  const iD = ix(H("Data")), iDia = ix("Dia da Semana"), iQ = ix(H("q")), iU = ix(H("u")), iT = ix("Total"), iObs = ix("Observações");
+  for (let r = R0; r < R0 + N; r++) { const row = ws.getRow(r); row.height = 20;
+    COLS.forEach(([, , tp], i) => { const c = row.getCell(i + 1); c.border = brd; c.fill = fill(PX5_COR[tp]); c.font = { size: 12, bold: i + 1 === iT }; c.alignment = { vertical: "middle", horizontal: "center" }; });
+    const C = k => row.getCell(k);
+    C(iD).numFmt = "[$-416]dd-mmm-yy;@"; C(ix(H("l"))).numFmt = "@"; C(iQ).numFmt = "0"; C(iU).numFmt = '"R$" #,##0.00'; C(iT).numFmt = '"R$" #,##0.00';
+    C(iDia).value = { formula: `IF($${px5Col(iD)}${r}="","",CHOOSE(WEEKDAY($${px5Col(iD)}${r}),"Dom","Seg","Ter","Qua","Qui","Sex","Sáb"))` };
+    C(iT).value = { formula: `IF(OR(${px5Col(iQ)}${r}="",${px5Col(iU)}${r}=""),"",${px5Col(iQ)}${r}*${px5Col(iU)}${r})` };
+    C(iObs).alignment = { vertical: "middle", horizontal: "left", wrapText: true }; }
+  const r1 = R0, rN = R0 + N - 1, fx = C => `${C}${r1}:${C}${rN}`, dv = (C, v) => ws.dataValidations.add(fx(C), v);
+  const aviso = (titulo, msg) => ({ showErrorMessage: true, errorStyle: "warning", errorTitle: titulo, error: msg });
+  const lin = L(H("l")), ori = L("Origem");
+  dv(px5Col(iD), { type: "date", allowBlank: true, operator: "greaterThan", formulae: [new Date(2020, 0, 1)], showErrorMessage: true, errorTitle: "Data", error: "Digite a data como dia/mês/ano (ex.: 25/11/2026)." });
+  if (subs.length) dv(L(H("Agencia")), Object.assign({ type: "list", allowBlank: true, formulae: ["AGENCIAS"] }, aviso("Agência", "Escolha uma agência da lista.")));
+  if (muns.length) dv(L(H("Municipio")), Object.assign({ type: "list", allowBlank: true, formulae: ["MUNICIPIOS"] }, aviso("Município", "Escolha um município da lista.")));
+  if (turnos.length) dv(L(H("Turno")), Object.assign({ type: "list", allowBlank: true, formulae: ["TURNOS"] }, aviso("Turno", "Escolha um turno da lista.")));
+  dv(lin, Object.assign({ type: "list", allowBlank: true, formulae: [`"${codOk.concat(["Outra"]).join(",")}"`] }, aviso("Linha", "Escolha a linha (só o número). Outra = linha fora do LevBom: o trecho e o valor vão à mão.")));
+  dv(ori, Object.assign({ type: "list", allowBlank: true, formulae: [`INDIRECT("O_"&$${lin}${r1})`] }, aviso("Origem", "Esta localidade não está nos trechos desta linha no Diário Oficial. Continuar assim mesmo?")));
+  dv(L("Destino"), Object.assign({ type: "list", allowBlank: true, formulae: [`INDIRECT("D_"&$${lin}${r1}&"_"&IFERROR(MATCH($${ori}${r1},INDIRECT("O_"&$${lin}${r1}),0),0))`] }, aviso("Destino", "Não há trecho desta origem para este destino na linha. Continuar assim mesmo?")));
+  dv(L(H("t")), { type: "list", allowBlank: true, formulae: ["TIPOS"], showErrorMessage: true, errorTitle: "Tipo de passagem", error: "Escolha o tipo na lista." });
+  dv(L(H("f")), { type: "list", allowBlank: true, formulae: ["FORMAS"], showErrorMessage: true, errorTitle: "Pagamento", error: "Escolha a forma de pagamento na lista." });
+  dv(px5Col(iQ), { type: "whole", allowBlank: true, operator: "greaterThanOrEqual", formulae: [0], showErrorMessage: true, errorTitle: "Quantidade", error: "Use um número inteiro (zero ou mais)." });
+  dv(px5Col(iU), { type: "decimal", allowBlank: true, operator: "greaterThanOrEqual", formulae: [0], showErrorMessage: true, errorTitle: "Valor unitário", error: "Use um valor em reais (zero ou mais). Vazio = tarifa do ERP." });
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: NC } };
+  const rf = R0 + N + 1; ws.mergeCells(rf, 1, rf, NC); const fc = ws.getCell(rf, 1);
+  fc.value = `Transportadora Nova Macabu · Movimento Diário · Conferência · gerado pelo ERP NMB em ${hoje.toLocaleDateString("pt-BR")}`; fc.font = { size: 9, color: { argb: CINZA } }; fc.alignment = { horizontal: "left" };
+  ws.headerFooter = { oddFooter: `&L&8Transportadora Nova Macabu · ERP NMB · Movimento Diário · Conferência&R&8Página &P de &N` };
+  wb.views = [{ activeTab: 0 }];
+  return wb;
+}
+{ const m0 = lancXlModelo; lancXlModelo = async function (k) { return k === "agven" ? agvXlModelo() : m0.apply(this, arguments); }; }
+
+/* =====================================================================
+   v0.14.135 (Rafael, 01/12 18:18) · Movimento Diário › Relatório de Viagem para imprimir
+   O modelo compacto aprovado no canvas (uma via A5 por linha, com os trechos e talões já preenchidos) entra no ERP:
+   botão "Relatório de Viagem" na Conferência → escolhe a linha (1000, 1001, 2000) e o formato: 1 por página (A4 em pé,
+   a via ampliada) ou 2 por página (A4 deitada, duas vias A5 com linha de corte). Logo oficial da empresa.
+   Trechos e siglas: os do formulário de papel (seções "Macaé × C. de Macabu" e "Macaé × Sta. Mª Madalena"); siglas dos
+   talões (MC, CM, T40, BR, LG, TM, MD, TRI) e, onde o papel não tem, as do ERP (CUR, LOR, IMB).
+   ===================================================================== */
+const LOGO_NM_OFICIAL = "data:image/webp;base64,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";
+const RV_B1 = [["MC × T40", "Macaé – Trevo dos 40"], ["MC × BR", "Macaé – Brejo Grande"], ["MC × CUR", "Macaé – Curato"], ["MC × CM", "Macaé – C. de Macabu"], ["BR × CM", "Brejo Grande – C. de Macabu"], ["CM × LG", "C. de Macabu – Lagomar"], ["TRI × LG", "Triunfo – Lagomar"]];
+const RV_B2 = [["MC × TRI", "Macaé – Triunfo"], ["MC × TM", "Macaé – Trajano"], ["MC × MD", "Macaé – Madalena"], ["CM × TRI", "C. de Macabu – Triunfo"], ["CM × LOR", "C. de Macabu – Loreti"], ["CM × TM", "C. de Macabu – Trajano"], ["CM × MD", "C. de Macabu – Madalena"], ["TRI × LOR", "Triunfo – Loreti"], ["TRI × TM", "Triunfo – Trajano"], ["TRI × MD", "Triunfo – Madalena"], ["LOR × TM", "Loreti – Trajano"], ["TM × IMB", "Trajano – Visc. Imbé"], ["TM × MD", "Trajano – Madalena"], ["IMB × MD", "Visc. Imbé – Madalena"]];
+const RV_T1 = ["MC × CM", "MC × T40", "BR × CM", "LG × CM"], RV_T2 = RV_T1.concat(["MC × MD", "MC × TM", "MC × TRI"]);
+const RV_LINHAS = {
+  "1000": { nome: "Paradora", lig: "Conceição de Macabu × Macaé", ida: "CM → MC", volta: "MC → CM", tr: RV_B1, vazios: 3, h: 19, tl: RV_T1, tv: 2, th: 16 },
+  "1001": { nome: "Direto", lig: "Conceição de Macabu × Macaé", ida: "CM → MC", volta: "MC → CM", tr: RV_B1, vazios: 3, h: 19, tl: RV_T1, tv: 2, th: 16 },
+  "2000": { nome: "Sta. Maria Madalena", lig: "Santa Maria Madalena × Macaé", ida: "MD → MC", volta: "MC → MD", tr: RV_B1.concat(RV_B2), vazios: 1, h: 13.5, tl: RV_T2, tv: 1, th: 13 }
+};
+const RV_CSS = `
+@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap");
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Manrope,"Segoe UI",Arial,sans-serif;color:#16181d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.folha{display:flex;overflow:hidden;page-break-after:always;break-after:page}.folha:last-child{page-break-after:auto;break-after:auto}
+.f2{width:297mm;height:209.5mm}.f2 .via{width:148.5mm;height:209.5mm}.f2 .via+.via{border-left:1px dashed #8a9099}
+.f1{width:210mm;height:296.5mm;align-items:flex-start;justify-content:center}.f1 .via{zoom:1.41}
+.via{width:561px;height:794px;padding:18px 26px 16px;display:flex;flex-direction:column;gap:4px;position:relative;overflow:hidden}
+.cn1{position:absolute;top:10px;left:14px;width:20px;height:20px;border-top:2px solid #d6421f;border-left:2px solid #d6421f}
+.cn2{position:absolute;bottom:9px;right:14px;width:20px;height:20px;border-bottom:2px solid #0f1e3a;border-right:2px solid #0f1e3a}
+.cab{display:flex;align-items:flex-end;gap:8px}.cab img{height:46px;width:64px;align-self:center;object-fit:contain}
+.tt{display:flex;flex-direction:column;flex:1;min-width:0;gap:2px}.tt .t1{font-size:18px;font-weight:800;color:#0f1e3a;letter-spacing:-.02em;line-height:1.1}.tt .t1 b{color:#b8381a}.tt .t2{font-size:9.5px;font-weight:600;color:#5b6068}
+.bx{display:flex;flex-direction:column;border:1px solid #5b6068;padding:2px 7px;height:34px}.bx.n{border:1.5px solid #0f1e3a;width:96px}.bx.d{width:90px}.bx .v{font-size:12px;color:#8a9099;letter-spacing:.08em}
+.l{font-size:8.5px;font-weight:800;letter-spacing:.05em;color:#5b6068}.l i{font-style:normal;font-weight:600;letter-spacing:0;text-transform:none}
+.id{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border:1px solid #5b6068;font-size:10px}.id>div{padding:2px 6px;height:25px;display:flex;flex-direction:column}
+.id .br{border-right:1px solid #5b6068}.id .bb{border-bottom:1px solid #5b6068}.s2{grid-column:span 2}.s3{grid-column:span 3}.s4{grid-column:span 4}
+.lin{display:flex;gap:6px;align-items:flex-start}
+table{width:100%;border-collapse:collapse;font-size:9.5px;table-layout:fixed}
+th{background:#f7f8fa;color:#0f1e3a;font-size:8.5px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;border:1px solid #5b6068;padding:2px 3px;text-align:center;line-height:1.15}
+td{border:1px solid #5b6068;padding:0 4px;white-space:nowrap;overflow:hidden}
+th.tit{background:#0f1e3a;color:#fff;text-align:left;letter-spacing:.06em}th.nw{white-space:nowrap}td.lb{font-weight:700;color:#0f1e3a}
+tr.tot td{background:#f7f8fa;font-weight:800;color:#0f1e3a}.sg{font-weight:800;color:#0f1e3a}.sp{color:#8a9099;padding:0 3px}
+.cf{background:#fff6db}
+.oc{border:1px solid #5b6068;padding:2px 6px;display:flex;flex-direction:column;flex:1;min-height:44px}.oc .ln{flex:1;background-image:repeating-linear-gradient(#fff 0 15px,#8a9099 15px 16px)}
+.as{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:auto}.as div{height:17px;border-bottom:1px solid #16181d}.as span{display:block;font-size:8.5px;font-weight:700;color:#5b6068;text-align:center;margin-top:2px}
+.rod{font-size:8px;color:#5b6068;text-align:center;white-space:nowrap}`;
+function rvViaHtml(cod) {
+  const d = RV_LINHAS[cod] || RV_LINHAS["1000"], c = RV_LINHAS[cod] ? cod : "1000";
+  const tr = d.tr.map(([sg, n]) => `<tr><td style="height:${d.h}px"><span class="sg">${esc(sg)}</span><span class="sp">|</span>${esc(n)}</td><td></td><td></td><td></td><td></td><td class="cf"></td><td class="cf"></td></tr>`).join("")
+    + Array.from({ length: d.vazios }, () => `<tr><td style="height:${d.h}px"></td><td></td><td></td><td></td><td></td><td class="cf"></td><td class="cf"></td></tr>`).join("");
+  const tl = d.tl.concat(Array(d.tv).fill("")).map(x => `<tr><td class="lb" style="height:${d.th}px">${esc(x)}</td><td></td><td></td><td></td></tr>`).join("");
+  const mat = `<span class="l">MATRÍCULA <i>(4 primeiros dígitos do CPF)</i></span>`;
+  return `<div class="via"><div class="cn1"></div><div class="cn2"></div>
+  <div class="cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div class="tt"><span class="t1">Relatório de Viagem <b>${esc(c)}</b></span><span class="t2">Linha ${esc(c)} · ${esc(d.nome)} · ${esc(d.lig)}</span></div>
+    <div class="bx n"><span class="l">SA · Nº</span></div><div class="bx d"><span class="l">DATA</span><span class="v">___/___/___</span></div></div>
+  <div class="id"><div class="s3 br bb"><span class="l">SENTIDO</span><b style="font-size:9.5px">☐ Ida (${esc(d.ida)})&nbsp;&nbsp;☐ Volta (${esc(d.volta)})</b></div><div class="br bb"><span class="l">HORÁRIO</span></div><div class="s2 br bb"><span class="l">CARRO</span></div><div class="s2 bb"><span class="l">ENCOSTOU ÀS</span></div>
+    <div class="s4 br bb"><span class="l">MOTORISTA</span></div><div class="s4 bb">${mat}</div><div class="s4 br"><span class="l">AUXILIAR DE VIAGEM</span></div><div class="s4">${mat}</div></div>
+  <div class="lin"><table style="width:46%"><colgroup><col style="width:26%"><col><col><col></colgroup><thead><tr><th></th><th>Inicial</th><th>Final</th><th>Diferença</th></tr></thead><tbody><tr><td class="lb" style="height:15px">Roleta</td><td></td><td></td><td></td></tr><tr><td class="lb" style="height:15px">Odômetro</td><td></td><td></td><td style="text-align:right;color:#5b6068;font-size:8.5px">km</td></tr></tbody></table>
+    <table style="flex:1"><colgroup><col><col><col><col><col style="width:23%"></colgroup><thead><tr><th>Pagantes</th><th>Vale-grátis</th><th>Ticket Agência</th><th>Total (= roleta)</th><th>Receita R$</th></tr></thead><tbody><tr><td style="height:28px"></td><td></td><td></td><td></td><td></td></tr></tbody></table></div>
+  <table><colgroup><col style="width:39%"><col style="width:8.5%"><col style="width:9.5%"><col style="width:10.5%"><col style="width:11.5%"><col style="width:9%"><col style="width:12%"></colgroup>
+    <thead><tr><th class="tit" colspan="7">Prestação de contas por trecho</th></tr><tr><th rowspan="2">Trecho</th><th rowspan="2">Qnt. Pass.</th><th rowspan="2">Ticket Agência</th><th rowspan="2">Valor Unitário</th><th rowspan="2">Valor Total</th><th colspan="2" class="cf">Conferência</th></tr><tr><th class="cf">Qnt. Pass.</th><th class="cf">Valor Total</th></tr></thead>
+    <tbody>${tr}<tr class="tot"><td style="height:15px">TOTAL</td><td></td><td></td><td style="text-align:center;color:#5b6068">—</td><td></td><td class="cf"></td><td class="cf"></td></tr></tbody></table>
+  <div class="lin"><table style="width:51%"><colgroup><col style="width:23%"><col style="width:28%"><col style="width:28%"><col style="width:21%"></colgroup><thead><tr><th class="tit" colspan="4">Controle de talões</th></tr><tr><th class="nw">Talão</th><th class="nw">Nº Inicial</th><th class="nw">Nº Chegada</th><th class="nw">Qnt. Pass.</th></tr></thead><tbody>${tl}</tbody></table>
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;align-self:stretch"><table><colgroup><col style="width:22%"><col style="width:22%"><col style="width:34%"><col style="width:22%"></colgroup><thead><tr><th class="tit" colspan="4">Fiscalização</th></tr><tr><th>Hora</th><th>Lotação</th><th>Local</th><th>Visto</th></tr></thead><tbody><tr><td style="height:15px"></td><td></td><td></td><td></td></tr><tr><td style="height:15px"></td><td></td><td></td><td></td></tr></tbody></table>
+      <div class="oc"><span class="l" style="color:#0f1e3a">OCORRÊNCIAS / TESTEMUNHAS <i>(use o verso)</i></span><div class="ln"></div></div></div></div>
+  <div class="as"><p style="margin:0"><span style="display:block;height:17px;border-bottom:1px solid #16181d"></span><span>Motorista</span></p><p style="margin:0"><span style="display:block;height:17px;border-bottom:1px solid #16181d"></span><span>Conferente 1 (fechamento)</span></p><p style="margin:0"><span style="display:block;height:17px;border-bottom:1px solid #16181d"></span><span>Conferente 2 (conferência)</span></p></div>
+  <div class="rod">Pagantes + Vale-grátis + Ticket Agência = diferença da roleta · Lançar no ERP em Movimento Diário › Conferência</div></div>`;
+}
+function rvDocHtml(cod, porPag, folhas) {
+  const n = Math.max(1, Math.min(50, Number(folhas) || 1)), via = rvViaHtml(cod);
+  const pg = porPag === 2 ? `<div class="folha f2">${via}${via}</div>` : `<div class="folha f1">${via}</div>`;
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório de Viagem ${esc(cod)}</title><style>@page{size:A4 ${porPag === 2 ? "landscape" : "portrait"};margin:0}${RV_CSS}</style></head><body>${Array(n).fill(pg).join("")}</body></html>`;
+}
+window.rvImprimir = (cod, porPag, folhas) => {
+  let fr = $("rvFrame"); if (fr) fr.remove();
+  fr = document.createElement("iframe"); fr.id = "rvFrame"; fr.setAttribute("aria-hidden", "true"); fr.tabIndex = -1; fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0";
+  document.body.appendChild(fr); fr.srcdoc = rvDocHtml(cod, porPag, folhas);
+  fr.onload = () => setTimeout(async () => { try { try { await Promise.race([fr.contentDocument.fonts.ready, new Promise(r => setTimeout(r, 1500))]); } catch (e) {} fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast("Não foi possível abrir a impressão: " + e.message, 6000); } }, 300);
+};
+window.rvForm = () => {
+  const R = { cod: "1000", pp: 2 };
+  const chip = (k, v, l) => `<button type="button" class="chip ${R[k] === v ? "on" : ""}" data-rvk="${k}" data-rvv="${esc(String(v))}">${esc(l)}</button>`;
+  openModal("Relatório de Viagem para imprimir", `<div class="form-grid">
+    <div class="field full"><label>Linha</label><div class="chips" id="rvLin">${Object.keys(RV_LINHAS).map(c => chip("cod", c, `${c} · ${RV_LINHAS[c].nome}`)).join("")}</div><div class="hint">Os trechos e os talões da linha já vêm impressos.</div></div>
+    <div class="field full"><label>Formato</label><div class="chips" id="rvPP">${chip("pp", 1, "1 por página (A4 em pé)")}${chip("pp", 2, "2 por página (A4 deitada, cortar ao meio)")}</div></div>
+    <div class="field"><label for="rvN">Folhas</label><input id="rvN" type="number" min="1" max="50" value="1"></div>
+  </div>`, () => { rvImprimir(R.cod, R.pp, $("rvN").value); return true; });
+  const m = $("modal"); m.dataset.sujo = "";
+  m.querySelectorAll("[data-rvk]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.rvk, v = k === "pp" ? Number(b.dataset.rvv) : b.dataset.rvv; R[k] = v; m.querySelectorAll(`[data-rvk="${k}"]`).forEach(x => x.classList.toggle("on", x === b)); }));
+  const s = $("mSave"); if (s) s.textContent = "Imprimir";
+};
+{ const p0 = lancPaint; lancPaint = function (k) { const r = p0.apply(this, arguments);
+    if (k === "agven" && !(LANC_ED && LANC_ED.k === "agven")) { const a = $("agVenActions"); if (a && !a.querySelector(".rv-bt")) a.insertAdjacentHTML("afterbegin", `<button class="btn ghost rv-bt" onclick="rvForm()" title="Relatório de Viagem da linha (com os trechos e talões), 1 ou 2 por página">Relatório de Viagem</button>`); }
+    return r; }; }
 
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
@@ -60653,6 +60840,8 @@ CONFIG.version = "v0.14.130";   /* CAP: Transferências recebidas no lugar de Fa
 CONFIG.version = "v0.14.131";   /* Estatística de Passageiros: trechos alinhados no Banco de Dados; rolagem sem laço do quadro de filtros */
 CONFIG.version = "v0.14.132";   /* Movimento de Caixa: Histórico em lista, com Outros que entra na lista; administrador edita e exclui */
 CONFIG.version = "v0.14.133";   /* Prestação de Contas das Viagens: Conferência (ex-Movimento Diário) como 1ª aba; listas de Linha/Horário/Trecho com descrição */
+CONFIG.version = "v0.14.134";   /* módulo volta a "Movimento Diário"; modelo Excel da Conferência com Linha → Origem → Destino do Diário Oficial */
+CONFIG.version = "v0.14.135";   /* Movimento Diário: Relatório de Viagem por linha para imprimir (1 ou 2 por página), com a logo oficial */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

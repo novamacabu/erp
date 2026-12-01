@@ -55200,7 +55200,7 @@ window.px4AbreTodos = abre => { const L = PAX_UI.lote; if (!L) return; PX4.exp.c
 { const h0 = paxLoteHtml;
   paxLoteHtml = function () {
     let h = h0.apply(this, arguments); const L = PAX_UI.lote, temDet = L && L.linhas.some(l => px2DetTem(l.det)), todos = temDet && L.linhas.filter(l => px2DetTem(l.det)).every(l => PX4.exp.has(px4VK(l)));
-    h = h.replace(/<button class="btn" onclick="paxExcelMes\(\)"[^>]*>[^<]*<\/button>/, `<span class="px4-emg"><button class="btn" onclick="px4Planilha(this)" title="Excel em branco, de uma aba só, para lançar sem internet em qualquer dia; depois entra por Importar">Planilha de Emergência (Excel)</button><button class="btn" onclick="px4Folha(this)" title="Folha de duas páginas (frente e verso) para imprimir e preencher à mão">Folha de Emergência (PDF)</button></span>`);
+    h = h.replace(/<button class="btn" onclick="paxExcelMes\(\)"[^>]*>[^<]*<\/button>/, `<span class="px4-emg"><button class="btn" onclick="px4Planilha(this)" title="Excel em branco, de uma aba só, para lançar sem internet em qualquer dia; depois entra por Importar">Planilha de Emergência (Excel)</button><button class="btn" onclick="px4Folha(this)" title="Abre a folha de duas páginas (frente e verso) numa aba de impressão: imprima ou salve como PDF">Folha de Emergência (imprimir)</button></span>`);
     h = h.replace('<div class="px2-rola">', px4BarHtml() + (temDet ? `<div class="px4-tod"><button type="button" class="pin-link" onclick="px4AbreTodos(${todos ? "false" : "true"})">${todos ? "Fechar os trechos de todos os horários" : "Abrir os trechos de todos os horários"}</button></div>` : "") + '<div class="px2-rola">');
     h = h.replace("+ Adicionar Viagem (outro serviço ou sentido da tabela)", "+ Lançar Horário Fora da Tabela (gravado com * e enviado para aprovação)");
     return h.replace("Em cada horário, use <b>Trechos</b> para lançar Ticket Agência, Fechamento do Motorista e Gratuidades por trecho (a linha mostra a soma), ou digite direto na linha.", "Use o <b>Lançamento rápido</b> para lançar por trecho (a linha do horário mostra a soma e os trechos abrem logo abaixo dela), ou digite o total direto na linha.");
@@ -60974,6 +60974,97 @@ function rotaAtual(raw) {
 }
 { const r0 = route; route = function () { const n = rotaAtual(location.hash); if (n && n !== location.hash) { location.replace(n); return; } return r0.apply(this, arguments); }; window.route = route; }
 
+/* =====================================================================
+   v0.14.145 (Rafael, 01/12 20:07)
+   1. Resumo do Movimento Diário (A4): mais cor e acabamento — azul da marca nos títulos e cabeçalhos, faixa laranja sob o
+      cabeçalho, linha de Totais e Dinheiro destacados; o quadro "Resumo de vendas por forma de pagamento" vira tabela com as
+      linhas de grade alinhadas (antes a caixa do Dinheiro saía desalinhada). A folha do Movimento de Caixa usa o mesmo padrão.
+   2. Estatística de Passageiros › "Folha de Emergência": abre numa aba nova com a janela de impressão; lá dá para imprimir
+      ou salvar como PDF (antes baixava o arquivo).
+   3. Impressões coloridas em todo o ERP: todo documento impresso (molduras de impressão, janelas de impressão e a própria
+      página) leva "print-color-adjust: exact" — fundos e cores saem como na tela, sem depender da opção "Gráficos de
+      plano de fundo" do navegador. (Se a impressora estiver em "Preto e branco" no diálogo, isso continua valendo.)
+   ===================================================================== */
+const ERP_COR_PRINT = `<style id="erp-cor-print">*,*::before,*::after{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important;color-adjust:exact!important}</style>`;
+function erpComCor(html) {
+  const s = String(html == null ? "" : html); if (!s || s.includes('id="erp-cor-print"')) return s;
+  if (/<head[^>]*>/i.test(s)) return s.replace(/<head[^>]*>/i, m => m + ERP_COR_PRINT);
+  if (/<html[^>]*>/i.test(s)) return s.replace(/<html[^>]*>/i, m => m + "<head>" + ERP_COR_PRINT + "</head>");
+  return /<!doctype/i.test(s) || /<body/i.test(s) ? ERP_COR_PRINT + s : s;
+}
+{ const st = document.createElement("style"); st.id = "erp-v014145-print"; st.textContent = `@media print{*,*::before,*::after{-webkit-print-color-adjust:exact!important;print-color-adjust:exact!important}}`; document.head.appendChild(st); }
+/* molduras (iframe srcdoc) */
+try { const d = Object.getOwnPropertyDescriptor(HTMLIFrameElement.prototype, "srcdoc");
+  if (d && d.set) Object.defineProperty(HTMLIFrameElement.prototype, "srcdoc", { configurable: true, enumerable: d.enumerable, get: d.get, set(v) { d.set.call(this, erpComCor(v)); } }); } catch (e) {}
+/* janelas novas (window.open + document.write) */
+{ const o0 = window.open; window.open = function () {
+    const w = o0.apply(this, arguments);
+    try { if (w && w.document && !w.__erpCor) { w.__erpCor = true; const doc = w.document, wr = doc.write, wl = doc.writeln;
+        doc.write = function (...a) { return wr.apply(doc, a.map(x => typeof x === "string" ? erpComCor(x) : x)); };
+        doc.writeln = function (...a) { return wl.apply(doc, a.map(x => typeof x === "string" ? erpComCor(x) : x)); }; } } catch (e) {}
+    return w; }; }
+{ const h0 = printDocHtml; printDocHtml = function () { return erpComCor(h0.apply(this, arguments)); }; }
+
+/* ---- 1 · Resumo do Movimento Diário (e folha do Movimento de Caixa) ---- */
+const RS_COR_CSS = `
+.rs-cab{border-bottom:3px solid #D6421F!important}
+.rs-cab h1{color:#1E2153!important}
+.rs-cab .bx{border-color:#1E2153!important;color:#1E2153!important}
+.rs-id{border-color:#1E2153!important}
+.rs-id .k,.rs-k{color:#1E3A6E!important}
+table.rs{border-color:#1E2153!important}
+table.rs th{background:#1E3A6E!important;border-color:#1E3A6E!important}
+table.rs td{border-color:#5A6782!important}
+table.rs tbody tr:nth-child(even):not(.tot) td{background:#F4F7FC}
+table.rs td.ck::before{border-color:#1E3A6E!important}
+table.rs tr.tot td{background:#E3EBF7!important;border-top:2px solid #1E2153!important;color:#1E2153!important}
+.rs-fp{border-color:#1E2153!important}
+.rs-fp .t{background:#1E3A6E!important}
+table.rs-fpt{width:100%;border-collapse:collapse;table-layout:fixed}
+table.rs-fpt td{border:1px solid #5A6782;border-top:0;padding:5px 8px;vertical-align:top;text-align:left}
+table.rs-fpt tr:first-child td{border-top:0}
+table.rs-fpt td:first-child{border-left:0}table.rs-fpt td:last-child{border-right:0}
+table.rs-fpt .rs-k{display:block;white-space:nowrap}
+table.rs-fpt .nt{display:block;font-size:9.5px;color:#333!important;min-height:13px;white-space:nowrap}
+table.rs-fpt .v{font-size:13px;margin-top:8px;display:block}
+table.rs-fpt td.din{background:#FFF0E8}
+table.rs-fpt td.din .rs-k{color:#A8321A!important}
+.rs-fp .cf{border-top:1px solid #5A6782!important}
+.rs-bx{border-color:#1E2153!important}.rs-bx i{border-bottom-color:#5A6782!important}
+.rs-sd{border-color:#1E2153!important}.rs-sd div{border-bottom-color:#5A6782!important}.rs-sd div:last-child{background:#E3EBF7!important;color:#1E2153!important}
+.rs-hist{border-color:#1E2153!important;background:#F4F7FC}.rs-hist b{color:#1E3A6E!important}.rs-hist i{border-color:#1E3A6E!important;color:#1E3A6E!important}
+.rs-as div{border-top-color:#1E2153!important}
+.rs-dica{border-left-color:#D6421F!important}`;
+{ const r0 = agvResumoHtml; agvResumoHtml = function () {
+    const h = r0.apply(this, arguments);
+    const c = (k, nt, cls) => `<td${cls ? ` class="${cls}"` : ""}><span class="rs-k">${k}</span><span class="nt">${nt || "&nbsp;"}</span><span class="v">R$</span></td>`;
+    const fp = `<div class="rs-fp"><div class="t">Resumo de vendas por forma de pagamento</div><table class="rs-fpt"><colgroup><col><col><col><col><col></colgroup><tr>${c("Débito")}${c("Crédito")}${c("PIX")}${c("VT", "vale-transporte")}${c("Dinheiro", "= total − as outras", "din")}</tr></table>`;
+    return h.replace(/<div class="rs-fp"><div class="t">Resumo de vendas por forma de pagamento<\/div><div class="g">[\s\S]*?<\/div><\/div>\s*(?=<div class="cf">)/, fp);
+  }; }
+window.agvenFolhaBranco = () => {
+  const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+  printDoc({ titulo: "Resumo do Movimento Diario - folha em branco", html: agvResumoHtml(), fonte: 11, umaPagina: true, css: AGV_RES_CSS + RS_COR_CSS });
+};
+window.agmovFolhaBranco = () => {
+  const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+  printDoc({ titulo: "Movimento de Caixa - folha em branco", html: agmovResumoHtml(), fonte: 11, umaPagina: true, css: AGMOV_RES_CSS + RS_COR_CSS });
+};
+
+/* ---- 2 · Folha de Emergência: aba de impressão ---- */
+{ const f0 = window.px4Folha; window.px4Folha = async bt => {
+    let w = null; try { w = window.open("", "_blank"); if (w) { w.document.title = "Folha de Emergência"; w.document.body.innerHTML = '<p style="font:15px Arial,sans-serif;color:#1E2153;padding:24px">Gerando a Folha de Emergência…</p>'; } } catch (e) { w = null; }
+    const J = await erpLib("jspdf").catch(() => null), C0 = J && J.jsPDF;
+    let entregue = false;
+    if (C0) J.jsPDF = function (...a) { const d = new C0(...a), s0 = d.save;
+      d.save = function () {
+        try { d.autoPrint && d.autoPrint(); const url = URL.createObjectURL(d.output("blob"));
+          if (w && !w.closed) { w.location.href = url; entregue = true; }
+          else { const w2 = window.open(url, "_blank"); if (w2) entregue = true; else return s0.apply(d, arguments); }
+          setTimeout(() => URL.revokeObjectURL(url), 600000); return d; } catch (e) { return s0.apply(d, arguments); } };
+      return d; };
+    try { await f0(bt); } finally { if (C0) J.jsPDF = C0; if (!entregue && w && !w.closed) try { w.close(); } catch (e) {} }
+  }; }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61243,6 +61334,7 @@ CONFIG.version = "v0.14.141";   /* Movimento de Caixa: modelo Excel e folha A4 n
 CONFIG.version = "v0.14.142";   /* Agentes Financeiros sem o cartão Conferência duplicado; endereço #/financeiro/movimento-diario */
 CONFIG.version = "v0.14.143";   /* Painel de Infrações: ações do topo numa linha só */
 CONFIG.version = "v0.14.144";   /* endereços com o nome do módulo (antigos redirecionam) */
+CONFIG.version = "v0.14.145";   /* Resumo do Movimento Diário colorido e com a grade do Dinheiro acertada; Folha de Emergência em aba de impressão; impressões coloridas */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

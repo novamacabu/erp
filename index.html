@@ -55277,14 +55277,17 @@ function px4BancoPos() {
     const ab = PX4.bExp.has(x._id), n = ks.length; td.classList.remove("pb-tr-ed"); td.removeAttribute("tabindex"); td.removeAttribute("title");
     td.innerHTML = `<button type="button" class="px4-bt" data-sem-titulo data-id="${esc(x._id)}" aria-expanded="${ab ? "true" : "false"}" title="${esc(ks.map(px2KeyNome).join(" · "))}">${n} ${n === 1 ? "trecho" : "trechos"} ${ab ? "▾" : "▸"}</button>`;
     if (!ab) return; const cols = tr.children.length, s = px2DetSoma(det), g0 = Number(x.Gratuidade || 0), trav = px2Travado(x.Data);
-    /* v0.14.131: posições pelas colunas reais (Veículo e Motorista entraram depois e desalinharam as linhas dos trechos) */
-    const ths = [...tw.querySelectorAll("thead tr:first-child > th")].map(th => normName(th.textContent)), ix = re => ths.findIndex(t => re.test(t));
-    let iHor = ix(/^horario/), iPag = ix(/^pagantes/), iGra = ix(/^gratuid/);
-    if (ths.length !== cols || iHor < 1 || iPag <= iHor || iGra !== iPag + 1) { iHor = 5; iPag = 7; iGra = 8; }
-    const resto = cols - iGra - 1, fimTd = resto > 0 ? `<td colspan="${resto}"></td>` : "";
-    const sub = ks.sort(px4OrdTr(x.Servico, x.Sentido || "Ida")).map(k => { const d = det[k]; return `<tr class="px4-btr"><td colspan="${iHor}"></td><td colspan="${iPag - iHor}" class="px4-bn">↳ ${esc(px2KeyNome(k))} <span class="sup px4-bd">Ticket Agência ${d.t} · Fechamento do Motorista ${d.f}</span></td><td class="n">${d.t + d.f}</td><td class="n">${d.g || "—"}</td>${fimTd}</tr>`; }).join("")
-      + (g0 > s.g ? `<tr class="px4-btr"><td colspan="${iHor}"></td><td colspan="${iPag - iHor}" class="px4-bn">↳ Gratuidades sem trecho informado</td><td class="n">—</td><td class="n">${g0 - s.g}</td>${fimTd}</tr>` : "")
-      + (edita && !trav ? `<tr class="px4-btr"><td colspan="${iHor}"></td><td colspan="${cols - iHor}"><button type="button" class="pin-link px4-bed" data-id="${esc(x._id)}">Alterar os trechos desta viagem</button></td></tr>` : "");
+    /* v0.14.136: os trechos abrem numa tabela própria, no mesmo formato da aba Estatística de Passageiros
+       (Origem · Destino · Ticket Agência · Fechamento do Motorista · Gratuidades · Total), sem alargar a tabela de cima */
+    const nf0 = v => Number(v || 0), linhas = ks.sort(px4OrdTr(x.Servico, x.Sentido || "Ida")).map(k => { const d = det[k], p = px2KeyPartes(k), tot = nf0(d.t) + nf0(d.f) + nf0(d.g);
+        const nm = p ? [p.a.nome, p.b.nome] : String(px2KeyNome(k)).split(" × ");
+        return `<tr><td class="px136-l">↳ Trecho</td><td>${esc(nm[0] || "—")}</td><td>${esc(nm[1] || "—")}</td><td class="n">${nf0(d.t)}</td><td class="n">${nf0(d.f)}</td><td class="n">${nf0(d.g)}</td><td class="n"><b>${tot || "—"}</b></td></tr>`; }).join("")
+      + (g0 > s.g ? `<tr><td class="px136-l">↳ Sem trecho</td><td colspan="2" class="sup">Gratuidades sem trecho informado</td><td class="n">—</td><td class="n">—</td><td class="n">${g0 - s.g}</td><td class="n"><b>${g0 - s.g}</b></td></tr>` : "");
+    const T = { t: s.t, f: s.f, g: Math.max(g0, s.g) };
+    const sub = `<tr class="px4-btr px136-bx"><td></td><td colspan="${cols - 1}"><div class="px136-w"><table class="px136-t"><colgroup><col style="width:14%"><col style="width:20%"><col style="width:20%"><col style="width:11%"><col style="width:13%"><col style="width:11%"><col style="width:11%"></colgroup>
+        <thead><tr><th></th><th>Origem</th><th>Destino</th><th class="n">Ticket Agência</th><th class="n">Fechamento do Motorista</th><th class="n">Gratuidades</th><th class="n">Total</th></tr></thead>
+        <tbody>${linhas}</tbody><tfoot><tr><td colspan="3">${ks.length} trecho(s) · soma da viagem</td><td class="n">${T.t}</td><td class="n">${T.f}</td><td class="n">${T.g}</td><td class="n"><b>${T.t + T.f + T.g}</b></td></tr></tfoot></table>
+        ${edita && !trav ? `<button type="button" class="pin-link px4-bed" data-id="${esc(x._id)}">Alterar os trechos desta viagem</button>` : ""}</div></td></tr>`;
     tr.insertAdjacentHTML("afterend", sub); });
 }
 { const b0 = window.paxBancoPinta; window.paxBancoPinta = function () { const r = b0.apply(this, arguments); try { px4BancoPos(); } catch (e) { console.warn("px4 banco", e); } px4Nomes($("paxBancoBox")); return r; }; }
@@ -60297,7 +60300,7 @@ function agvTrechoCel(row, i, ro, E) {
     if (row && c.k === "tl" && row.l && row.l !== "Outra" && agvenLinhaCod(row.l)) { const h = agvTrechoCel(row, i, ro, E); if (h) return h; }
     return c0.apply(this, arguments); };
   const l0 = lancLigar; lancLigar = function () { const r = l0.apply(this, arguments); const E = LANC_ED; if (!E || E.k !== "agven") return r; const body = $("agVenBody"); if (!body) return r;
-    body.querySelectorAll('select[data-c="l"]').forEach(sel => selRico(sel, o => { if (o.value === "Outra") return { n: "Outra", d: "linha fora do LevBom (valor à mão)" }; const m = o.value.match(/^(\S+) - (.+)$/); return m ? { n: m[1], d: m[2] } : null; }));
+    body.querySelectorAll('select[data-c="l"]').forEach(sel => selRico(sel, o => { if (o.value === "Outra") return { n: "Outra", d: "linha fora do LevBom (valor à mão)" }; const m = o.value.match(/^(.+?) - (.+)$/); return m ? { n: m[1], d: m[2] } : null; }));
     body.querySelectorAll("[data-agvo]").forEach(sel => { const i = Number(sel.dataset.agvo);
       sel.addEventListener("change", () => { const row = E.linhas[i]; AGV_O.set(row, sel.value);
         const p = row.tl ? agvTrPartes(row.tl) : null; if (!p || (normName(p.a) !== normName(sel.value) && normName(p.b) !== normName(sel.value))) { row.tl = ""; row.s = ""; }
@@ -60441,12 +60444,13 @@ async function agvXlModelo() {
   const wl = wb.addWorksheet("Listas", { state: "veryHidden" });
   let col = 1; const nome = (n, vals) => { const C = px5Col(col); (vals.length ? vals : [""]).forEach((v, i) => { wl.getCell(i + 1, col).value = v; }); wb.definedNames.add(`Listas!$${C}$1:$${C}$${Math.max(1, vals.length)}`, n); col++; };
   /* linhas do LevBom (só o número) e, por linha, as origens e os destinos de cada origem — os mesmos da tela */
-  const linhas = agvenLinhasBil().filter(l => /^[A-Za-z0-9_]+$/.test(l.cod)), codOk = [];
+  const xk = c => String(c).replace(" (F)", "F");   /* v0.14.136: 1001 (F) vira 1001F nos nomes das listas */
+  const linhas = agvenLinhasBil().filter(l => /^[A-Za-z0-9_]+$/.test(xk(l.cod))), codOk = [];
   linhas.forEach(l => {
     const ps = agvenTrechos(l.cod, todayISO()).map(x => ({ l: x.label, p: agvTrPartes(x.label) })).filter(x => x.p); if (!ps.length) return;
     const pontos = [], viu = new Set(); ps.forEach(({ p }) => [p.a, p.b].forEach(n => { const k = normName(n); if (!viu.has(k)) { viu.add(k); pontos.push(n); } })); pontos.sort((a, b) => a.localeCompare(b, "pt-BR"));
-    nome(`O_${l.cod}`, pontos); nome(`D_${l.cod}_0`, pontos);
-    pontos.forEach((o, i) => { const ko = normName(o); nome(`D_${l.cod}_${i + 1}`, ps.filter(x => normName(x.p.a) === ko || normName(x.p.b) === ko).map(x => (normName(x.p.a) === ko ? x.p.b : x.p.a) + (x.p.suf ? " " + x.p.suf : "")).sort((a, b) => a.localeCompare(b, "pt-BR"))); });
+    nome(`O_${xk(l.cod)}`, pontos); nome(`D_${xk(l.cod)}_0`, pontos);
+    pontos.forEach((o, i) => { const ko = normName(o); nome(`D_${xk(l.cod)}_${i + 1}`, ps.filter(x => normName(x.p.a) === ko || normName(x.p.b) === ko).map(x => (normName(x.p.a) === ko ? x.p.b : x.p.a) + (x.p.suf ? " " + x.p.suf : "")).sort((a, b) => a.localeCompare(b, "pt-BR"))); });
     codOk.push(l.cod); });
   const subs = lancSubs(), turnos = lancTurnos(), muns = temMun && typeof lancMunicipios === "function" ? lancMunicipios() : [];
   nome("AGENCIAS", subs); nome("TURNOS", turnos); if (muns.length) nome("MUNICIPIOS", muns); nome("TIPOS", AG_VEN_TIPOS); nome("FORMAS", AG_VEN_FORMAS);
@@ -60476,8 +60480,8 @@ async function agvXlModelo() {
   if (muns.length) dv(L(H("Municipio")), Object.assign({ type: "list", allowBlank: true, formulae: ["MUNICIPIOS"] }, aviso("Município", "Escolha um município da lista.")));
   if (turnos.length) dv(L(H("Turno")), Object.assign({ type: "list", allowBlank: true, formulae: ["TURNOS"] }, aviso("Turno", "Escolha um turno da lista.")));
   dv(lin, Object.assign({ type: "list", allowBlank: true, formulae: [`"${codOk.concat(["Outra"]).join(",")}"`] }, aviso("Linha", "Escolha a linha (só o número). Outra = linha fora do LevBom: o trecho e o valor vão à mão.")));
-  dv(ori, Object.assign({ type: "list", allowBlank: true, formulae: [`INDIRECT("O_"&$${lin}${r1})`] }, aviso("Origem", "Esta localidade não está nos trechos desta linha no Diário Oficial. Continuar assim mesmo?")));
-  dv(L("Destino"), Object.assign({ type: "list", allowBlank: true, formulae: [`INDIRECT("D_"&$${lin}${r1}&"_"&IFERROR(MATCH($${ori}${r1},INDIRECT("O_"&$${lin}${r1}),0),0))`] }, aviso("Destino", "Não há trecho desta origem para este destino na linha. Continuar assim mesmo?")));
+  dv(ori, Object.assign({ type: "list", allowBlank: true, formulae: [`INDIRECT("O_"&SUBSTITUTE($${lin}${r1}," (F)","F"))`] }, aviso("Origem", "Esta localidade não está nos trechos desta linha no Diário Oficial. Continuar assim mesmo?")));
+  dv(L("Destino"), Object.assign({ type: "list", allowBlank: true, formulae: [`INDIRECT("D_"&SUBSTITUTE($${lin}${r1}," (F)","F")&"_"&IFERROR(MATCH($${ori}${r1},INDIRECT("O_"&SUBSTITUTE($${lin}${r1}," (F)","F")),0),0))`] }, aviso("Destino", "Não há trecho desta origem para este destino na linha. Continuar assim mesmo?")));
   dv(L(H("t")), { type: "list", allowBlank: true, formulae: ["TIPOS"], showErrorMessage: true, errorTitle: "Tipo de passagem", error: "Escolha o tipo na lista." });
   dv(L(H("f")), { type: "list", allowBlank: true, formulae: ["FORMAS"], showErrorMessage: true, errorTitle: "Pagamento", error: "Escolha a forma de pagamento na lista." });
   dv(px5Col(iQ), { type: "whole", allowBlank: true, operator: "greaterThanOrEqual", formulae: [0], showErrorMessage: true, errorTitle: "Quantidade", error: "Use um número inteiro (zero ou mais)." });
@@ -60503,57 +60507,62 @@ const LOGO_NM_OFICIAL = "data:image/webp;base64,UklGRoobAABXRUJQVlA4IH4bAADQYwCd
 const RV_B1 = [["MC × T40", "Macaé – Trevo dos 40"], ["MC × BR", "Macaé – Brejo Grande"], ["MC × CUR", "Macaé – Curato"], ["MC × CM", "Macaé – C. de Macabu"], ["BR × CM", "Brejo Grande – C. de Macabu"], ["CM × LG", "C. de Macabu – Lagomar"], ["TRI × LG", "Triunfo – Lagomar"]];
 const RV_B2 = [["MC × TRI", "Macaé – Triunfo"], ["MC × TM", "Macaé – Trajano"], ["MC × MD", "Macaé – Madalena"], ["CM × TRI", "C. de Macabu – Triunfo"], ["CM × LOR", "C. de Macabu – Loreti"], ["CM × TM", "C. de Macabu – Trajano"], ["CM × MD", "C. de Macabu – Madalena"], ["TRI × LOR", "Triunfo – Loreti"], ["TRI × TM", "Triunfo – Trajano"], ["TRI × MD", "Triunfo – Madalena"], ["LOR × TM", "Loreti – Trajano"], ["TM × IMB", "Trajano – Visc. Imbé"], ["TM × MD", "Trajano – Madalena"], ["IMB × MD", "Visc. Imbé – Madalena"]];
 const RV_T1 = ["MC × CM", "MC × T40", "BR × CM", "LG × CM"], RV_T2 = RV_T1.concat(["MC × MD", "MC × TM", "MC × TRI"]);
-const RV_LINHAS = {
-  "1000": { nome: "Paradora", lig: "Conceição de Macabu × Macaé", ida: "CM → MC", volta: "MC → CM", tr: RV_B1, vazios: 3, h: 19, tl: RV_T1, tv: 2, th: 16 },
-  "1001": { nome: "Direto", lig: "Conceição de Macabu × Macaé", ida: "CM → MC", volta: "MC → CM", tr: RV_B1, vazios: 3, h: 19, tl: RV_T1, tv: 2, th: 16 },
-  "2000": { nome: "Sta. Maria Madalena", lig: "Santa Maria Madalena × Macaé", ida: "MD → MC", volta: "MC → MD", tr: RV_B1.concat(RV_B2), vazios: 1, h: 13.5, tl: RV_T2, tv: 1, th: 13 }
+const RV_LINHAS = {   /* v0.14.137: alturas por linha (preenchimento à mão): a 2000 tem 21 trechos e fica mais justa — para ela, prefira 1 por página */
+  "1000": { nome: "Paradora", lig: "Conceição de Macabu × Macaé", ida: "CM → MC", volta: "MC → CM", tr: RV_B1, vazios: 3, h: 24, tl: RV_T1, tv: 2, th: 24, idh: 30, rh: 24 },
+  "1001": { nome: "Direto", lig: "Conceição de Macabu × Macaé", ida: "CM → MC", volta: "MC → CM", tr: RV_B1, vazios: 3, h: 24, tl: RV_T1, tv: 2, th: 24, idh: 30, rh: 24 },
+  "2000": { nome: "Sta. Maria Madalena", lig: "Santa Maria Madalena × Macaé", ida: "MD → MC", volta: "MC → MD", tr: RV_B1.concat(RV_B2), vazios: 1, h: 14, tl: RV_T2, tv: 1, th: 13.5, idh: 25, rh: 16 }
 };
+/* v0.14.137 (Rafael, 01/12 18:33): fonte Arial (sempre disponível na impressão — a Manrope não carregava a tempo e a fonte
+   de reserva empurrava as assinaturas para fora da via), texto centralizado nas células, cabeçalhos sem quebra, células mais
+   altas para escrever à mão. O quadro de totais ficou só com o que não está na tabela: Vale-grátis e Total (= roleta). */
 const RV_CSS = `
-@import url("https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap");
-*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Manrope,"Segoe UI",Arial,sans-serif;color:#16181d;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+*{box-sizing:border-box}html,body{margin:0;padding:0}body{font-family:Arial,"Helvetica Neue",Helvetica,sans-serif;color:#111;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .folha{display:flex;overflow:hidden;page-break-after:always;break-after:page}.folha:last-child{page-break-after:auto;break-after:auto}
 .f2{width:297mm;height:209.5mm}.f2 .via{width:148.5mm;height:209.5mm}.f2 .via+.via{border-left:1px dashed #8a9099}
 .f1{width:210mm;height:296.5mm;align-items:flex-start;justify-content:center}.f1 .via{zoom:1.41}
-.via{width:561px;height:794px;padding:18px 26px 16px;display:flex;flex-direction:column;gap:4px;position:relative;overflow:hidden}
-.cn1{position:absolute;top:10px;left:14px;width:20px;height:20px;border-top:2px solid #d6421f;border-left:2px solid #d6421f}
-.cn2{position:absolute;bottom:9px;right:14px;width:20px;height:20px;border-bottom:2px solid #0f1e3a;border-right:2px solid #0f1e3a}
-.cab{display:flex;align-items:flex-end;gap:8px}.cab img{height:46px;width:64px;align-self:center;object-fit:contain}
-.tt{display:flex;flex-direction:column;flex:1;min-width:0;gap:2px}.tt .t1{font-size:18px;font-weight:800;color:#0f1e3a;letter-spacing:-.02em;line-height:1.1}.tt .t1 b{color:#b8381a}.tt .t2{font-size:9.5px;font-weight:600;color:#5b6068}
-.bx{display:flex;flex-direction:column;border:1px solid #5b6068;padding:2px 7px;height:34px}.bx.n{border:1.5px solid #0f1e3a;width:96px}.bx.d{width:90px}.bx .v{font-size:12px;color:#8a9099;letter-spacing:.08em}
-.l{font-size:8.5px;font-weight:800;letter-spacing:.05em;color:#5b6068}.l i{font-style:normal;font-weight:600;letter-spacing:0;text-transform:none}
-.id{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border:1px solid #5b6068;font-size:10px}.id>div{padding:2px 6px;height:25px;display:flex;flex-direction:column}
-.id .br{border-right:1px solid #5b6068}.id .bb{border-bottom:1px solid #5b6068}.s2{grid-column:span 2}.s3{grid-column:span 3}.s4{grid-column:span 4}
-.lin{display:flex;gap:6px;align-items:flex-start}
-table{width:100%;border-collapse:collapse;font-size:9.5px;table-layout:fixed}
-th{background:#f7f8fa;color:#0f1e3a;font-size:8.5px;font-weight:800;letter-spacing:.03em;text-transform:uppercase;border:1px solid #5b6068;padding:2px 3px;text-align:center;line-height:1.15}
-td{border:1px solid #5b6068;padding:0 4px;white-space:nowrap;overflow:hidden}
-th.tit{background:#0f1e3a;color:#fff;text-align:left;letter-spacing:.06em}th.nw{white-space:nowrap}td.lb{font-weight:700;color:#0f1e3a}
-tr.tot td{background:#f7f8fa;font-weight:800;color:#0f1e3a}.sg{font-weight:800;color:#0f1e3a}.sp{color:#8a9099;padding:0 3px}
-.cf{background:#fff6db}
-.oc{border:1px solid #5b6068;padding:2px 6px;display:flex;flex-direction:column;flex:1;min-height:44px}.oc .ln{flex:1;background-image:repeating-linear-gradient(#fff 0 15px,#8a9099 15px 16px)}
-.as{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:auto}.as div{height:17px;border-bottom:1px solid #16181d}.as span{display:block;font-size:8.5px;font-weight:700;color:#5b6068;text-align:center;margin-top:2px}
-.rod{font-size:8px;color:#5b6068;text-align:center;white-space:nowrap}`;
+.via{width:561px;height:794px;padding:16px 24px 14px;display:flex;flex-direction:column;gap:6px;position:relative;overflow:hidden}
+.cn1{position:absolute;top:9px;left:12px;width:18px;height:18px;border-top:2px solid #d6421f;border-left:2px solid #d6421f}
+.cn2{position:absolute;bottom:8px;right:12px;width:18px;height:18px;border-bottom:2px solid #0f1e3a;border-right:2px solid #0f1e3a}
+.cab{display:flex;align-items:center;gap:8px}.cab img{height:44px;width:61px;object-fit:contain}
+.tt{display:flex;flex-direction:column;flex:1;min-width:0;gap:3px}.tt .t1{font-size:17px;font-weight:700;color:#0f1e3a;line-height:1.1;white-space:nowrap}.tt .t1 b{color:#b8381a}.tt .t2{font-size:9px;color:#444;white-space:nowrap}
+.bx{display:flex;flex-direction:column;border:1px solid #555;padding:2px 6px;height:36px}.bx.n{border:1.5px solid #0f1e3a;width:92px}.bx.d{width:92px}.bx .v{font-size:11px;color:#999;letter-spacing:.06em;margin-top:auto;text-align:center}
+.l{font-size:7.5px;font-weight:700;letter-spacing:.04em;color:#444;text-transform:uppercase;white-space:nowrap}.l i{font-style:normal;font-weight:400;letter-spacing:0;text-transform:none}
+.id{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));border:1px solid #555}.id>div{padding:2px 5px;display:flex;flex-direction:column}
+.id .br{border-right:1px solid #555}.id .bb{border-bottom:1px solid #555}.s2{grid-column:span 2}.s3{grid-column:span 3}.s4{grid-column:span 4}
+.id .sn{font-size:9px;font-weight:700;margin-top:auto;white-space:nowrap}
+.lin{display:flex;gap:6px;align-items:stretch}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th{background:#eef0f3;color:#0f1e3a;font-size:8px;font-weight:700;border:1px solid #555;padding:2px 2px;text-align:center;vertical-align:middle;white-space:nowrap;line-height:1.2}
+td{border:1px solid #555;padding:0 3px;text-align:center;vertical-align:middle;white-space:nowrap;overflow:hidden;font-size:8.5px}
+th.tit{background:#0f1e3a;color:#fff;text-align:center;letter-spacing:.08em;text-transform:uppercase;font-size:8px}
+td.lb{font-weight:700;color:#0f1e3a}
+tr.tot td{background:#eef0f3;font-weight:700;color:#0f1e3a}.sg{font-weight:700;color:#0f1e3a}.sp{color:#888;padding:0 3px}
+.cf{background:#fff4cc}
+.oc{border:1px solid #555;padding:2px 6px;display:flex;flex-direction:column;flex:1}.oc .ln{flex:1;background-image:repeating-linear-gradient(#fff 0 19px,#999 19px 20px)}
+.as{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:auto}.as p{margin:0}.as .ln{display:block;height:22px;border-bottom:1px solid #111}.as .rt{display:block;font-size:8px;font-weight:700;color:#444;text-align:center;margin-top:2px}
+.rod{font-size:7.5px;color:#555;text-align:center;white-space:nowrap}`;
 function rvViaHtml(cod) {
   const d = RV_LINHAS[cod] || RV_LINHAS["1000"], c = RV_LINHAS[cod] ? cod : "1000";
-  const tr = d.tr.map(([sg, n]) => `<tr><td style="height:${d.h}px"><span class="sg">${esc(sg)}</span><span class="sp">|</span>${esc(n)}</td><td></td><td></td><td></td><td></td><td class="cf"></td><td class="cf"></td></tr>`).join("")
-    + Array.from({ length: d.vazios }, () => `<tr><td style="height:${d.h}px"></td><td></td><td></td><td></td><td></td><td class="cf"></td><td class="cf"></td></tr>`).join("");
-  const tl = d.tl.concat(Array(d.tv).fill("")).map(x => `<tr><td class="lb" style="height:${d.th}px">${esc(x)}</td><td></td><td></td><td></td></tr>`).join("");
-  const mat = `<span class="l">MATRÍCULA <i>(4 primeiros dígitos do CPF)</i></span>`;
+  const vz = n => Array.from({ length: n }, () => "");
+  const tr = d.tr.map(([sg, n]) => `<td style="height:${d.h}px"><span class="sg">${esc(sg)}</span><span class="sp">|</span>${esc(n)}</td>`).concat(vz(d.vazios).map(() => `<td style="height:${d.h}px"></td>`))
+    .map(c1 => `<tr>${c1}<td></td><td></td><td></td><td></td><td class="cf"></td><td class="cf"></td></tr>`).join("");
+  const tl = d.tl.concat(vz(d.tv)).map(x => `<tr><td class="lb" style="height:${d.th}px">${esc(x)}</td><td></td><td></td><td></td></tr>`).join("");
+  const mat = `<span class="l">Matrícula <i>(4 primeiros dígitos do CPF)</i></span>`, ih = `height:${d.idh}px`;
   return `<div class="via"><div class="cn1"></div><div class="cn2"></div>
   <div class="cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div class="tt"><span class="t1">Relatório de Viagem <b>${esc(c)}</b></span><span class="t2">Linha ${esc(c)} · ${esc(d.nome)} · ${esc(d.lig)}</span></div>
-    <div class="bx n"><span class="l">SA · Nº</span></div><div class="bx d"><span class="l">DATA</span><span class="v">___/___/___</span></div></div>
-  <div class="id"><div class="s3 br bb"><span class="l">SENTIDO</span><b style="font-size:9.5px">☐ Ida (${esc(d.ida)})&nbsp;&nbsp;☐ Volta (${esc(d.volta)})</b></div><div class="br bb"><span class="l">HORÁRIO</span></div><div class="s2 br bb"><span class="l">CARRO</span></div><div class="s2 bb"><span class="l">ENCOSTOU ÀS</span></div>
-    <div class="s4 br bb"><span class="l">MOTORISTA</span></div><div class="s4 bb">${mat}</div><div class="s4 br"><span class="l">AUXILIAR DE VIAGEM</span></div><div class="s4">${mat}</div></div>
-  <div class="lin"><table style="width:46%"><colgroup><col style="width:26%"><col><col><col></colgroup><thead><tr><th></th><th>Inicial</th><th>Final</th><th>Diferença</th></tr></thead><tbody><tr><td class="lb" style="height:15px">Roleta</td><td></td><td></td><td></td></tr><tr><td class="lb" style="height:15px">Odômetro</td><td></td><td></td><td style="text-align:right;color:#5b6068;font-size:8.5px">km</td></tr></tbody></table>
-    <table style="flex:1"><colgroup><col><col><col><col><col style="width:23%"></colgroup><thead><tr><th>Pagantes</th><th>Vale-grátis</th><th>Ticket Agência</th><th>Total (= roleta)</th><th>Receita R$</th></tr></thead><tbody><tr><td style="height:28px"></td><td></td><td></td><td></td><td></td></tr></tbody></table></div>
-  <table><colgroup><col style="width:39%"><col style="width:8.5%"><col style="width:9.5%"><col style="width:10.5%"><col style="width:11.5%"><col style="width:9%"><col style="width:12%"></colgroup>
+    <div class="bx n"><span class="l">SA · Nº</span></div><div class="bx d"><span class="l">Data</span><span class="v">___/___/_____</span></div></div>
+  <div class="id"><div class="s3 br bb" style="${ih}"><span class="l">Sentido</span><span class="sn">☐ Ida (${esc(d.ida)})&nbsp;&nbsp;☐ Volta (${esc(d.volta)})</span></div><div class="br bb" style="${ih}"><span class="l">Horário</span></div><div class="s2 br bb" style="${ih}"><span class="l">Carro</span></div><div class="s2 bb" style="${ih}"><span class="l">Encostou às</span></div>
+    <div class="s4 br bb" style="${ih}"><span class="l">Motorista</span></div><div class="s4 bb" style="${ih}">${mat}</div><div class="s4 br" style="${ih}"><span class="l">Auxiliar de viagem</span></div><div class="s4" style="${ih}">${mat}</div></div>
+  <div class="lin"><table style="width:60%"><colgroup><col style="width:23%"><col><col><col></colgroup><thead><tr><th></th><th>Inicial</th><th>Final</th><th>Diferença</th></tr></thead><tbody><tr><td class="lb" style="height:${d.rh}px">Roleta</td><td></td><td></td><td></td></tr><tr><td class="lb" style="height:${d.rh}px">Odômetro</td><td></td><td></td><td style="text-align:right;color:#666;font-size:7.5px;vertical-align:bottom">km</td></tr></tbody></table>
+    <table style="flex:1"><colgroup><col style="width:50%"><col style="width:50%"></colgroup><thead><tr><th>Vale-grátis</th><th>Total (= roleta)</th></tr></thead><tbody><tr><td style="height:${2 * d.rh}px"></td><td></td></tr></tbody></table></div>
+  <table><colgroup><col style="width:33%"><col style="width:9%"><col style="width:13%"><col style="width:13%"><col style="width:11%"><col style="width:9%"><col style="width:12%"></colgroup>
     <thead><tr><th class="tit" colspan="7">Prestação de contas por trecho</th></tr><tr><th rowspan="2">Trecho</th><th rowspan="2">Qnt. Pass.</th><th rowspan="2">Ticket Agência</th><th rowspan="2">Valor Unitário</th><th rowspan="2">Valor Total</th><th colspan="2" class="cf">Conferência</th></tr><tr><th class="cf">Qnt. Pass.</th><th class="cf">Valor Total</th></tr></thead>
-    <tbody>${tr}<tr class="tot"><td style="height:15px">TOTAL</td><td></td><td></td><td style="text-align:center;color:#5b6068">—</td><td></td><td class="cf"></td><td class="cf"></td></tr></tbody></table>
-  <div class="lin"><table style="width:51%"><colgroup><col style="width:23%"><col style="width:28%"><col style="width:28%"><col style="width:21%"></colgroup><thead><tr><th class="tit" colspan="4">Controle de talões</th></tr><tr><th class="nw">Talão</th><th class="nw">Nº Inicial</th><th class="nw">Nº Chegada</th><th class="nw">Qnt. Pass.</th></tr></thead><tbody>${tl}</tbody></table>
-    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;align-self:stretch"><table><colgroup><col style="width:22%"><col style="width:22%"><col style="width:34%"><col style="width:22%"></colgroup><thead><tr><th class="tit" colspan="4">Fiscalização</th></tr><tr><th>Hora</th><th>Lotação</th><th>Local</th><th>Visto</th></tr></thead><tbody><tr><td style="height:15px"></td><td></td><td></td><td></td></tr><tr><td style="height:15px"></td><td></td><td></td><td></td></tr></tbody></table>
-      <div class="oc"><span class="l" style="color:#0f1e3a">OCORRÊNCIAS / TESTEMUNHAS <i>(use o verso)</i></span><div class="ln"></div></div></div></div>
-  <div class="as"><p style="margin:0"><span style="display:block;height:17px;border-bottom:1px solid #16181d"></span><span>Motorista</span></p><p style="margin:0"><span style="display:block;height:17px;border-bottom:1px solid #16181d"></span><span>Conferente 1 (fechamento)</span></p><p style="margin:0"><span style="display:block;height:17px;border-bottom:1px solid #16181d"></span><span>Conferente 2 (conferência)</span></p></div>
-  <div class="rod">Pagantes + Vale-grátis + Ticket Agência = diferença da roleta · Lançar no ERP em Movimento Diário › Conferência</div></div>`;
+    <tbody>${tr}<tr class="tot"><td style="height:${Math.max(16, d.h)}px">TOTAL</td><td></td><td></td><td style="color:#666">—</td><td></td><td class="cf"></td><td class="cf"></td></tr></tbody></table>
+  <div class="lin"><table style="width:51%"><colgroup><col style="width:23%"><col style="width:27%"><col style="width:28%"><col style="width:22%"></colgroup><thead><tr><th class="tit" colspan="4">Controle de talões</th></tr><tr><th>Talão</th><th>Nº Inicial</th><th>Nº Chegada</th><th>Qnt. Pass.</th></tr></thead><tbody>${tl}</tbody></table>
+    <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px"><table><colgroup><col style="width:22%"><col style="width:22%"><col style="width:34%"><col style="width:22%"></colgroup><thead><tr><th class="tit" colspan="4">Fiscalização</th></tr><tr><th>Hora</th><th>Lotação</th><th>Local</th><th>Visto</th></tr></thead><tbody><tr><td style="height:${d.th}px"></td><td></td><td></td><td></td></tr><tr><td style="height:${d.th}px"></td><td></td><td></td><td></td></tr></tbody></table>
+      <div class="oc"><span class="l" style="color:#0f1e3a">Ocorrências / testemunhas <i>(use o verso)</i></span><div class="ln"></div></div></div></div>
+  <div class="as"><p><span class="ln"></span><span class="rt">Motorista</span></p><p><span class="ln"></span><span class="rt">Conferente 1 (fechamento)</span></p><p><span class="ln"></span><span class="rt">Conferente 2 (conferência)</span></p></div>
+  <div class="rod">Total (= roleta) = Qnt. Pass. + Ticket Agência + Vale-grátis · Lançar no ERP em Movimento Diário › Conferência</div></div>`;
 }
 function rvDocHtml(cod, porPag, folhas) {
   const n = Math.max(1, Math.min(50, Number(folhas) || 1)), via = rvViaHtml(cod);
@@ -60582,6 +60591,40 @@ window.rvForm = () => {
     if (k === "agven" && !(LANC_ED && LANC_ED.k === "agven")) { const a = $("agVenActions"); if (a && !a.querySelector(".rv-bt")) a.insertAdjacentHTML("afterbegin", `<button class="btn ghost rv-bt" onclick="rvForm()" title="Relatório de Viagem da linha (com os trechos e talões), 1 ou 2 por página">Relatório de Viagem</button>`); }
     return r; }; }
 
+/* =====================================================================
+   v0.14.136 (Rafael, 01/12 18:29)
+   1. Banco de Dados: os trechos abertos de uma viagem aparecem numa tabela no formato da aba Estatística de Passageiros
+      (Origem · Destino · Ticket Agência · Fechamento do Motorista · Gratuidades · Total, com a soma da viagem) — ver px4BancoPos.
+   2. Banco de Dados e Estatística de Passageiros sem rolagem lateral: colunas mais justas (a folha de lançamento deixa de
+      exigir 1560 px; cabe numa tela de 1366 px) e nada mais força largura (a linha do trecho deixou de ser "sem quebra").
+   3. Conferência: linha "1001 (F)" (Fretamento) como na aba Estatística de Passageiros — mesmos trechos e tarifas da 1001;
+      o registro guarda "1001 (F) - Fretamento · …", separado da 1001. No modelo Excel, "1001 (F)" na lista de Linha.
+   ===================================================================== */
+const AGV_F = "1001 (F)";
+{ const l0 = agvenLinhasBil; agvenLinhasBil = function () { const ls = l0.apply(this, arguments); const b = ls.find(l => l.cod === "1001");
+    if (b && !ls.some(l => l.cod === AGV_F)) ls.splice(ls.indexOf(b) + 1, 0, { cod: AGV_F, nome: ["Fretamento", b.nome].filter(Boolean).join(" · "), fret: true }); return ls; }; }
+{ const c0 = agvenLinhaCod; agvenLinhaCod = function (rot) { if (String(rot || "").startsWith(AGV_F)) return c0("1001"); return c0.apply(this, arguments); }; }
+{ const t0 = agvenTrechos; agvenTrechos = function (cod, data) { return t0.call(this, cod === AGV_F ? "1001" : cod, data); }; }
+(function () { const st = document.createElement("style"); st.id = "erp-v014136"; st.textContent = `
+.pb-t tr.px136-bx > td{background:#F7F9FC;padding:6px 10px 10px;border-top:0;white-space:normal}
+.px136-w{display:flex;flex-direction:column;align-items:flex-start;gap:6px;max-width:980px}
+.px136-t{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px;background:#fff;border:1px solid var(--line,#E2E5E9)}
+.px136-t th{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2,#5B6068);background:#F7F8FA;padding:6px 8px;text-align:left;border-bottom:1px solid var(--line,#E2E5E9);white-space:normal;line-height:1.2}
+.px136-t td{padding:5px 8px;border-bottom:1px solid #EDEFF2;white-space:normal;overflow-wrap:anywhere}
+.px136-t .n{text-align:right}.px136-t td.px136-l{color:var(--ink-2,#5B6068);white-space:nowrap}
+.px136-t tfoot td{font-weight:700;color:var(--navy,#0F1E3A);background:#FAFBFC;border-bottom:0}
+.pb-t td.pb-vm{white-space:normal;min-width:0}
+.pax-banco .pb-t > thead > tr > th,.pax-banco .pb-t > tbody > tr > td{padding-left:8px;padding-right:8px}
+.px2 .lanc-row.px2-row,.px2 .px4-sr{grid-template-columns:62px 84px minmax(100px,1.3fr) minmax(92px,1fr) 60px 46px minmax(86px,1fr) minmax(86px,1fr) 64px 86px 88px 44px 84px 44px 84px 22px;gap:5px}
+.px2 .px2-grid{min-width:0}
+.px2 .lanc-head > div{white-space:normal;line-height:1.15;letter-spacing:.02em;overflow-wrap:normal;min-width:0}`; document.head.appendChild(st); })();
+
+/* v0.14.137 (Rafael, 01/12 18:38): Estatística de Passageiros › Viagens — botões de linha (Todas, 1000, 1001, 2000, Fretamento) no centro */
+(function () { const st = document.createElement("style"); st.id = "erp-v014137"; st.textContent = `
+@media (min-width:761px){#paxBody .lanc-card-h:has(> .px2-chips){display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:12px}
+#paxBody .lanc-card-h:has(> .px2-chips) > .px2-chips{grid-column:2;justify-content:center}
+#paxBody .lanc-card-h:has(> .px2-chips) > .grow{display:none}
+#paxBody .lanc-card-h:has(> .px2-chips) > .cap-card-s{grid-column:3;justify-self:end}}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -60842,6 +60885,8 @@ CONFIG.version = "v0.14.132";   /* Movimento de Caixa: Histórico em lista, com 
 CONFIG.version = "v0.14.133";   /* Prestação de Contas das Viagens: Conferência (ex-Movimento Diário) como 1ª aba; listas de Linha/Horário/Trecho com descrição */
 CONFIG.version = "v0.14.134";   /* módulo volta a "Movimento Diário"; modelo Excel da Conferência com Linha → Origem → Destino do Diário Oficial */
 CONFIG.version = "v0.14.135";   /* Movimento Diário: Relatório de Viagem por linha para imprimir (1 ou 2 por página), com a logo oficial */
+CONFIG.version = "v0.14.136";   /* Banco de Dados: trechos no formato da Estatística; sem rolagem lateral; Conferência com 1001 (F) */
+CONFIG.version = "v0.14.137";   /* Relatório de Viagem: Arial, texto centralizado, sem quebra nos cabeçalhos, células maiores para escrever à mão */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

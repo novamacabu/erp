@@ -60131,6 +60131,129 @@ html:has(#paxBody),body:has(#paxBody){overflow-anchor:none}.px131-esp{height:0;m
 @media (max-width:760px),(max-height:620px){.px131-esp{display:none}}
 .pb-t tr.px4-btr td.px4-bn .px4-bd{margin-left:10px;font-weight:400}`; document.head.appendChild(st); })();
 
+/* =====================================================================
+   v0.14.132 (Rafael, 01/12 17:04) · Movimento de Caixa: Histórico escolhido de uma lista
+   - O campo Histórico de cada lançamento vira uma lista de opções (tiradas das folhas de papel de 30/09: Caixa de passagens,
+     Lançamento de contas, Lançamento de VT, Débito, Crédito, Pix, Depósito Transportadora, Recolhimento para tesouraria,
+     Pagamento de seguro, Recibo de despesa…), agrupadas em Entradas · Saídas · Cartão, Pix e VT, com um Complemento opcional
+     ao lado (nome do caixa, local, nº do recibo). Grava "Opção · complemento" no mesmo campo de sempre (h).
+   - "Outros (digitar)…": a pessoa digita o histórico; ao salvar, ele entra na lista para os próximos lançamentos
+     ("ERP — Parâmetros" › agmov_historicos; sem permissão de gravar lá, a opção é aprendida dos movimentos gravados).
+   - Só o administrador edita (renomeia, muda o grupo) e exclui opções: botão "Históricos" no topo e no cartão Lançamentos.
+   ===================================================================== */
+const AGH_PAD = [["Caixa de passagens", "e"], ["Lançamento de contas", "e"], ["Lançamento de contas (P.T)", "e"],
+  ["Lançamento de VT", "es"], ["Lançamento de VT (P.T)", "es"], ["Débito", "es"], ["Crédito", "es"], ["Pix", "es"],
+  ["Depósito Transportadora", "s"], ["Recolhimento para tesouraria", "s"], ["Pagamento de seguro", "s"], ["Recibo de despesa", "s"]].map(([n, t]) => ({ n, t }));
+const AGH_GR = { e: "Entradas", s: "Saídas", es: "Cartão, Pix e VT (entram e saem)" };
+const AGH = { v: undefined, pend: [], lendo: null };
+const AGH_OUTRO = "__outro__";
+function aghCarregar(force) {
+  if (AGH.lendo && !force) return AGH.lendo;
+  AGH.lendo = erpParamLer("agmov_historicos", !!force).then(r => { if (r !== undefined) AGH.v = r && r.valor && typeof r.valor === "object" ? r.valor : null; }).catch(() => {}).finally(() => { AGH.lendo = null; });
+  return AGH.lendo;
+}
+const aghLimpa = s => String(s || "").replace(/\s+/g, " ").trim().slice(0, 80);
+function aghBase() { const v = AGH.v; return v && Array.isArray(v.itens) ? v.itens.filter(o => o && aghLimpa(o.n)).map(o => ({ n: aghLimpa(o.n), t: AGH_GR[o.t] ? o.t : "e" })) : AGH_PAD.slice(); }
+function aghFora() { const v = AGH.v; return new Set((v && Array.isArray(v.fora) ? v.fora : []).map(normName)); }
+const aghCabeca = h => String(h || "").split(" · ")[0].trim();
+function aghAprendidos(base) {   /* históricos digitados em movimentos gravados que não estão na lista (nem foram excluídos pelo administrador) */
+  const tem = new Set(base.map(o => normName(o.n))), fora = aghFora(), m = new Map();
+  (AG_MOV_STATE.itens || []).forEach(x => lancLinhasJson(x.Linhas).forEach(l => { const n = aghLimpa(aghCabeca(l.h)), k = normName(n); if (!n || tem.has(k) || fora.has(k)) return;
+    const o = m.get(k) || { n, e: 0, s: 0, ap: true }; if (lancNum(l.e)) o.e++; if (lancNum(l.s)) o.s++; m.set(k, o); }));
+  return [...m.values()].map(o => ({ n: o.n, t: o.e && o.s ? "es" : o.s ? "s" : "e", ap: true })).sort((a, b) => a.n.localeCompare(b.n, "pt-BR")).slice(0, 80);
+}
+function aghOpcoes() { const b = aghBase(); return b.concat(aghAprendidos(b)); }
+function aghSep(h) {   /* "Opção · complemento" → { o, c } ; texto fora da lista → Outros */
+  const s = String(h || "").trim(); if (!s) return { o: "", c: "" };
+  const ops = aghOpcoes().slice().sort((a, b) => b.n.length - a.n.length);
+  for (const op of ops) { if (normName(s) === normName(op.n)) return { o: op.n, c: "" }; const p = op.n + " · "; if (s.length > p.length && normName(s.slice(0, p.length)) === normName(p)) return { o: op.n, c: s.slice(p.length).trim() }; }
+  return { o: AGH_OUTRO, c: s };
+}
+let AGH_L = new WeakMap();   /* estado da tela por linha (opção escolhida e texto ao lado), fora do JSON do rascunho e da comparação "mudou?" */
+function aghLinha(l) { let st = AGH_L.get(l); if (!st) { const r = aghSep(l.h); st = { o: r.o, c: r.c }; AGH_L.set(l, st); } return st; }
+function aghH(l) { const st = aghLinha(l), c = aghLimpa(st.c); return st.o === AGH_OUTRO ? c : st.o ? (c ? `${st.o} · ${c}` : st.o) : ""; }
+function aghSelectHtml(l0, i, ro) {
+  const l = { _ho: aghLinha(l0).o, _hc: aghLinha(l0).c };
+  const ops = aghOpcoes(), grupos = ["e", "s", "es"].map(t => { const g = ops.filter(o => o.t === t); return g.length ? `<optgroup label="${esc(AGH_GR[t])}">${g.map(o => `<option value="${esc(o.n)}" ${o.n === l._ho ? "selected" : ""}>${esc(o.n)}</option>`).join("")}</optgroup>` : ""; }).join("");
+  const tem = !l._ho || l._ho === AGH_OUTRO || ops.some(o => o.n === l._ho);
+  return `<div class="agh-cel"><select class="lanc-in lanc-sel" data-i="${i}" data-c="h" aria-label="Histórico" ${ro ? "disabled" : ""}><option value="">Selecione o histórico…</option>${tem ? "" : `<option selected value="${esc(l._ho)}">${esc(l._ho)}</option>`}${grupos}<option value="${AGH_OUTRO}" ${l._ho === AGH_OUTRO ? "selected" : ""}>Outros (digitar)…</option></select>`
+    + `<input class="lanc-in agh-txt" data-aght="${i}" value="${esc(l._hc || "")}" placeholder="${l._ho === AGH_OUTRO ? "Digite o histórico" : "Complemento (opcional)"}" autocomplete="off" maxlength="80" aria-label="${l._ho === AGH_OUTRO ? "Histórico digitado" : "Complemento do histórico"}" ${ro ? "disabled" : ""}></div>`;
+}
+{ const A = LANC.agmov, ch = A.cols.find(c => c.k === "h"); ch.ph = "Selecione o histórico";
+  const c0 = lancCelHtml; lancCelHtml = function (c, v, i, ro) {
+    if (c.k === "h" && LANC_ED && LANC_ED.k === "agmov" && LANC_ED.linhas[i]) return aghSelectHtml(LANC_ED.linhas[i], i, ro);
+    return c0.apply(this, arguments); };
+  const l0 = lancLigar; lancLigar = function () { const r = l0.apply(this, arguments); const E = LANC_ED; if (!E || E.k !== "agmov") return r; const body = $("agMovBody"); if (!body) return r;
+    body.querySelectorAll('select[data-c="h"]').forEach(sel => { const i = Number(sel.dataset.i);
+      sel.addEventListener("change", () => { const l = E.linhas[i], st = aghLinha(l), era = st.o; st.o = sel.value; if (era === AGH_OUTRO && sel.value !== AGH_OUTRO) st.c = ""; l.h = aghH(l);
+        const t = body.querySelector(`[data-aght="${i}"]`); if (t) { t.placeholder = sel.value === AGH_OUTRO ? "Digite o histórico" : "Complemento (opcional)"; t.setAttribute("aria-label", sel.value === AGH_OUTRO ? "Histórico digitado" : "Complemento do histórico"); if (era === AGH_OUTRO && sel.value !== AGH_OUTRO) t.value = ""; if (sel.value === AGH_OUTRO) t.focus(); }
+        lancTotaisRefresh(); lancGuardarRascunho(); }); });
+    body.querySelectorAll("[data-aght]").forEach(t => { const i = Number(t.dataset.aght);
+      t.addEventListener("input", () => { const l = E.linhas[i], st = aghLinha(l); st.c = t.value; if (!st.o && t.value.trim()) { st.o = AGH_OUTRO; const s = body.querySelector(`select[data-c="h"][data-i="${i}"]`); if (s) s.value = AGH_OUTRO; } l.h = aghH(l); lancGuardarRascunho(); });
+      t.addEventListener("keydown", ev => { if (ev.key !== "Enter") return; ev.preventDefault(); const nx = body.querySelector(`[data-i="${i}"][data-c="e"]`); if (nx) nx.focus(); }); });
+    if (session.n1 && !body.querySelector(".agh-ger")) { const h = body.querySelector(".lanc-card-h"); if (h) h.insertAdjacentHTML("beforeend", `<button type="button" class="btn sm ghost agh-ger" onclick="aghGerir()">Editar históricos</button>`); }
+    return r; };
+  const v0 = A.validar; A.validar = function (cab, linhas, ctx) {
+    for (let i = 0; i < linhas.length; i++) { const st = AGH_L.get(linhas[i]); if (st && st.o === AGH_OUTRO && !aghLimpa(st.c)) return `Linha ${i + 1}: digite o histórico (Outros).`; }
+    return v0.apply(this, arguments); };
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) {
+    linhas.forEach(l => { if (AGH_L.has(l)) l.h = aghH(l); });
+    const ops = new Set(aghOpcoes().map(o => normName(o.n))), novos = new Map();
+    linhas.forEach(l => { const st = AGH_L.get(l); if (!st || st.o !== AGH_OUTRO) return; const n = aghLimpa(st.c), k = normName(n); if (!n || ops.has(k) || novos.has(k)) return; novos.set(k, { n, t: lancNum(l.s) && !lancNum(l.e) ? "s" : "e" }); });
+    AGH.pend = [...novos.values()];
+    return g0.apply(this, arguments); };
+  const lg0 = lancGravar; lancGravar = async function () { const k = LANC_ED && LANC_ED.k, pend = k === "agmov" ? AGH.pend : []; AGH.pend = [];
+    const r = await lg0.apply(this, arguments);
+    if (pend.length) aghRegistrar(pend).catch(() => {});   /* sem permissão: a opção é aprendida dos movimentos gravados */
+    return r; };
+  const a0 = window.lancAbrir; window.lancAbrir = async function (k) { const r = await a0.apply(this, arguments); if (k === "agmov") aghCarregar().then(() => { if (LANC_ED && LANC_ED.k === "agmov") { AGH_L = new WeakMap(); lancPintarEditor(true); } }); return r; };
+  const p0 = lancPaint; lancPaint = function (k) { const r = p0.apply(this, arguments);
+    try { if (k === "agmov" && session.n1 && !(LANC_ED && LANC_ED.k === "agmov")) { const a = $(LANC.agmov.actId); if (a && !a.querySelector(".agh-ger")) a.insertAdjacentHTML("afterbegin", `<button class="btn ghost agh-ger" onclick="aghGerir()" title="Opções do campo Histórico dos lançamentos">Históricos</button>`); } } catch (e) {}
+    return r; }; }
+async function aghRegistrar(novos) {
+  const r = await erpParamLer("agmov_historicos", true); if (r === undefined) return;
+  const v = r && r.valor && typeof r.valor === "object" ? r.valor : {}, itens = Array.isArray(v.itens) ? v.itens.slice() : AGH_PAD.map(o => Object.assign({}, o));
+  const tem = new Set(itens.map(o => normName(o.n))); novos.forEach(o => { if (!tem.has(normName(o.n))) { itens.push(o); tem.add(normName(o.n)); } });
+  const fora = (Array.isArray(v.fora) ? v.fora : []).filter(f => !tem.has(normName(f)));
+  const nv = { itens, fora, por: lancQuem(), em: new Date().toISOString() };
+  await erpParamGravar("agmov_historicos", nv); AGH.v = nv;
+}
+window.aghGerir = async () => {
+  if (!session.n1) { toast("Só o administrador edita as opções de histórico."); return; }
+  await aghCarregar(true);
+  const base = aghBase(), lista = base.map(o => ({ n: o.n, t: o.t, de: o.n })).concat(aghAprendidos(base).map(o => ({ n: o.n, t: o.t, de: o.n, ap: true })));
+  AGH.ed = lista;
+  const linha = (o, i) => `<tr class="${o.x ? "agh-x" : ""}"><td><input class="lanc-in" data-agn="${i}" value="${esc(o.n)}" maxlength="80" aria-label="Nome do histórico" ${o.x ? "disabled" : ""}>${o.ap ? `<div class="hint">Digitado em lançamentos (Outros)</div>` : ""}</td>
+    <td><select class="lanc-in lanc-sel" data-agt="${i}" aria-label="Grupo" ${o.x ? "disabled" : ""}>${Object.entries(AGH_GR).map(([k, n]) => `<option value="${k}" ${o.t === k ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></td>
+    <td class="nw"><button type="button" class="btn sm ${o.x ? "" : "danger-ghost"}" data-agx="${i}">${o.x ? "Desfazer" : "Excluir"}</button></td></tr>`;
+  const pinta = () => { const tb = $("aghTb"); if (!tb) return; tb.innerHTML = AGH.ed.map(linha).join("");
+    tb.querySelectorAll("[data-agn]").forEach(el => el.addEventListener("input", () => { AGH.ed[Number(el.dataset.agn)].n = el.value; }));
+    tb.querySelectorAll("[data-agt]").forEach(el => el.addEventListener("change", () => { AGH.ed[Number(el.dataset.agt)].t = el.value; }));
+    tb.querySelectorAll("[data-agx]").forEach(el => el.addEventListener("click", () => { const o = AGH.ed[Number(el.dataset.agx)]; o.x = !o.x; pinta(); })); };
+  $("modal").className = "modal wide";
+  openModal("Históricos do Movimento de Caixa", `<p class="sup" style="margin-top:0">Opções do campo Histórico. O que alguém digita em "Outros" entra aqui para os próximos lançamentos. Renomear ou excluir não muda os movimentos já gravados.</p>
+    <div class="table-wrap" style="max-height:none"><table class="cap-table agh-t"><thead><tr><th>Histórico</th><th>Grupo</th><th></th></tr></thead><tbody id="aghTb"></tbody></table></div>
+    <button type="button" class="btn sm" id="aghAdd" style="margin-top:8px">+ Adicionar histórico</button><div class="err-msg" id="aghErr" style="display:none"></div>`, async () => {
+    const err = m => { $("aghErr").style.display = "block"; $("aghErr").textContent = m; return false; };
+    const vivos = AGH.ed.filter(o => !o.x), vistos = new Set(), itens = [];
+    for (const o of vivos) { const n = aghLimpa(o.n); if (!n) return err("Há um histórico sem nome: preencha ou exclua."); const k = normName(n); if (vistos.has(k)) return err(`"${n}" aparece duas vezes.`); vistos.add(k); itens.push({ n, t: o.t }); }
+    if (!itens.length) return err("Deixe pelo menos um histórico.");
+    const sai = AGH.ed.filter(o => o.de && (o.x || normName(aghLimpa(o.n)) !== normName(o.de))).map(o => o.de);   /* excluídos e nomes antigos dos renomeados não voltam como "aprendidos" */
+    const foraAnt = AGH.v && Array.isArray(AGH.v.fora) ? AGH.v.fora : [];
+    const fora = [...new Set(foraAnt.concat(sai).map(aghLimpa))].filter(f => f && !vistos.has(normName(f))).slice(-300);
+    const nx = AGH.ed.filter(o => o.x).length;
+    if (nx && !(await erpConfirmar({ titulo: "Excluir históricos", html: `Excluir ${nx} histórico(s) da lista? Os movimentos já gravados continuam com o texto que têm.`, sim: "Excluir e salvar", perigo: true, volta: true }))) return false;
+    try { const nv = { itens, fora, por: lancQuem(), em: new Date().toISOString() }; await erpParamGravar("agmov_historicos", nv); AGH.v = nv; }
+    catch (e) { return err("Não foi possível gravar: " + e.message); }
+    toast("Históricos gravados."); if (LANC_ED && LANC_ED.k === "agmov") { AGH_L = new WeakMap(); setTimeout(() => lancPintarEditor(), 0); }
+    return true; });
+  pinta(); $("aghAdd").addEventListener("click", () => { AGH.ed.push({ n: "", t: "e" }); pinta(); const els = document.querySelectorAll("#aghTb [data-agn]"); if (els.length) els[els.length - 1].focus(); });
+};
+(function () { const st = document.createElement("style"); st.id = "erp-v014132"; st.textContent = `
+.agh-cel{display:flex;gap:6px;min-width:0}.agh-cel select{flex:1 1 55%;min-width:0}.agh-cel .agh-txt{flex:1 1 45%;min-width:0}
+@media (max-width:760px){.agh-cel{flex-direction:column}}
+.lanc-card-h .agh-ger{margin-left:auto}.agh-t td{vertical-align:top}.agh-t tr.agh-x input{text-decoration:line-through;opacity:.6}`; document.head.appendChild(st); })();
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -60387,6 +60510,7 @@ CONFIG.version = "v0.14.128";   /* Painel de Infrações: topo compacto no celul
 CONFIG.version = "v0.14.129";   /* celular: blocos de menu sem destaque preso depois do toque */
 CONFIG.version = "v0.14.130";   /* CAP: Transferências recebidas no lugar de Favoritos; comprovantes no pacote do mês; Histórico do funcionário; SP.delete */
 CONFIG.version = "v0.14.131";   /* Estatística de Passageiros: trechos alinhados no Banco de Dados; rolagem sem laço do quadro de filtros */
+CONFIG.version = "v0.14.132";   /* Movimento de Caixa: Histórico em lista, com Outros que entra na lista; administrador edita e exclui */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

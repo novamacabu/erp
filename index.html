@@ -60708,6 +60708,57 @@ window.agvenFolhaBranco = () => {
   printDoc({ titulo: "Resumo do Movimento Diario - folha em branco", html: agvResumoHtml(), fonte: 11, umaPagina: true, css: AGV_RES_CSS });
 };
 
+/* =====================================================================
+   v0.14.139 (Rafael, 01/12 19:08) · CAP › Fornecedores sem funcionários
+   Lançamentos de funcionário ficam só na aba Funcionários. É de funcionário o lançamento:
+   · com Tipo de favorecido "Funcionário"; ou
+   · sem cadastro em Terceiros, com o CPF de um funcionário do RH, ou com o nome de um funcionário do RH (sem CNPJ e sem o CPF de outra pessoa); ou
+   · ligado a um cadastro de Terceiros que só tem o papel "Funcionário".
+   A aba Funcionários passa a reconhecer também o lançamento sem cadastro pelo nome (antes só com o tipo marcado), para nada sumir das duas abas.
+   ===================================================================== */
+function capFuncTeste() {
+  const fs = COLAB.funcs || [], cpfs = new Set(), nomes = new Set();
+  fs.forEach(f => { const c = colabCpf(f); if (c) cpfs.add(c); const n = normName(f.Title); if (n) nomes.add(n); });
+  const soFunc = c => { const p = tercPapeis(c); return p.length > 0 && p.every(n => n === "Funcionário"); };
+  return it => {
+    if ((it.TipoFavorecido || "") === "Funcionário") return true;
+    const cad = capFornDe(it); if (cad) return soFunc(cad);
+    const doc = colabDig(it.CNPJ);
+    if (doc.length === 14) return false;
+    if (doc.length === 11) return cpfs.has(doc);
+    return nomes.has(normName(it.Fornecedor));
+  };
+}
+{ const g0 = fornGrupos; fornGrupos = function (D) {
+    if (!D || !Array.isArray(D.items)) return g0.apply(this, arguments);
+    const t = capFuncTeste(), fora = D.items.filter(t);
+    const G = g0.call(this, fora.length ? Object.assign({}, D, { items: D.items.filter(it => !t(it)) }) : D);
+    G.forEach((g, k) => { if (g.cad && !g.contas.length && !g.obrs.size) { const p = tercPapeis(g.cad); if (p.length && p.every(n => n === "Funcionário")) G.delete(k); } });
+    G._funcFora = fora.length;
+    return G;
+  }; }
+{ const c0 = colabItensDe; colabItensDe = function (f) {
+    const a = c0.apply(this, arguments), nome = normName(f && f.Title); if (!nome) return a;
+    const s = new Set(a), cpf = colabCpf(f), outros = colabCpfsConhecidos();
+    CAP_STATE.items.forEach(it => {
+      if (s.has(it) || capCancelada(it) || normName(it.Fornecedor) !== nome) return;
+      const cad = capFornDe(it); if (cad && !tercPapeis(cad).every(n => n === "Funcionário")) return;
+      const doc = colabDig(it.CNPJ); if (doc.length === 14) return;
+      if (doc.length === 11 && (cpf ? doc !== cpf : outros.has(doc))) return;
+      a.push(it); s.add(it);
+    });
+    return a;
+  }; }
+{ const p0 = paintCapForn; paintCapForn = function (body) {
+    if (!COLAB.funcs && !COLAB.lendo) colabFuncsLer().then(() => { if (CAP_STATE.view === "forn") paintCAP(); }).catch(() => {});
+    const r = p0.apply(this, arguments);
+    try {
+      const n = fornGrupos(obrCalcular())._funcFora || 0, kp = body && body.querySelector(".cap-kpis");
+      if (n && kp && !body.querySelector(".forn-func-nota")) kp.insertAdjacentHTML("afterend", `<p class="sup forn-func-nota" style="margin:-6px 0 12px">${n} lançamento(s) de funcionário ficam na aba <a href="javascript:void 0" onclick="capSetView('colab')">Funcionários</a>, não aqui.</p>`);
+    } catch (e) {}
+    return r;
+  }; }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -60971,6 +61022,7 @@ CONFIG.version = "v0.14.135";   /* Movimento Diário: Relatório de Viagem por l
 CONFIG.version = "v0.14.136";   /* Banco de Dados: trechos no formato da Estatística; sem rolagem lateral; Conferência com 1001 (F) */
 CONFIG.version = "v0.14.137";   /* Relatório de Viagem: Arial, texto centralizado, sem quebra nos cabeçalhos, células maiores para escrever à mão */
 CONFIG.version = "v0.14.138";   /* Relatório de Viagem 2 por folha com letras maiores; Resumo do Movimento Diário refeito para leitura na impressão */
+CONFIG.version = "v0.14.139";   /* CAP › Fornecedores sem lançamentos de funcionário (ficam na aba Funcionários) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

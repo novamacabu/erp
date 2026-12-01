@@ -60759,6 +60759,50 @@ function capFuncTeste() {
     return r;
   }; }
 
+/* =====================================================================
+   v0.14.140 (Rafael, 01/12 19:19 e 19:20)
+   1. Banco de Dados: os trechos abertos de uma viagem viram linhas da própria tabela (como na Estatística de Passageiros),
+      alinhadas às colunas — "↳ Trecho" embaixo de Data/Dia, Origem embaixo de Linha/Serviço/Horário, Destino embaixo de
+      Sentido/Veículo, Pagantes (Ticket Agência + Fechamento do Motorista) e Gratuidades nas colunas de mesmo nome e o total na
+      coluna Trechos. Sai a tabela interna da v0.14.136.
+   2. Estatística de Passageiros: o asterisco de "Relatório" fica colado ao título, sem quebra; os títulos ficam alinhados.
+   ===================================================================== */
+const PX140_CSS = `
+.px2 .lanc-head.px2-row > div:first-child{display:flex;align-items:center;justify-content:center;white-space:nowrap;letter-spacing:0}
+.px2 .lanc-head.px2-row > div:first-child .req{margin-left:2px}
+.pb-t tr.px140-tr > td{background:#F7F9FC;border-top:1px solid #EDEFF2;padding-top:7px;padding-bottom:7px;font-size:13.5px}
+.pb-t tr.px140-tr > td.px140-l{color:var(--ink-2,#5B6068);white-space:nowrap;text-align:left;padding-left:22px}
+.pb-t tr.px140-tr > td.px140-od{text-align:center;white-space:normal}
+.pb-t tr.px140-tr > td .px140-s{display:block;font-size:11px;color:var(--ink-2,#5B6068);white-space:nowrap}
+.pb-t tr.px140-hd > td{background:#F7F9FC;font-size:10.5px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2,#5B6068);padding-top:6px;padding-bottom:2px;border-top:1px solid #EDEFF2}
+.pb-t tr.px140-ft > td{background:#F7F9FC;padding-top:4px;padding-bottom:8px;border-top:0}
+.pb-t tr.px140-tr > td.px140-tot{font-weight:700;color:var(--navy,#0F1E3A)}`;
+{ const st = document.createElement("style"); st.id = "px140css"; st.textContent = PX140_CSS; document.head.appendChild(st); }
+function px140Linhas(x, tr) {
+  const t = tr.closest("table"), ths = [...t.querySelectorAll(":scope > thead > tr:first-child > th")].map(h => h.textContent.replace(/[▾▴]/g, "").trim());
+  const ix = n => ths.indexOf(n), I = { d: ix("Data"), l: ix("Linha"), se: ix("Sentido"), mo: ix("Motorista"), pg: ix("Pagantes"), gr: ix("Gratuid."), lu: ix("Lugares"), tr: ix("Trechos") };
+  if (Object.values(I).some(v => v < 0) || !(I.d < I.l && I.l < I.se && I.se < I.mo && I.mo < I.pg && I.pg < I.gr && I.gr < I.lu && I.lu < I.tr)) return null;
+  const N = ths.length, det = px2DetDe(x), ks = Object.keys(det).sort(px4OrdTr(x.Servico, x.Sentido || "Ida")), s = px2DetSoma(det), g0 = Number(x.Gratuidade || 0), nf0 = v => Number(v || 0);
+  const vazio = (a, b) => b > a ? `<td colspan="${b - a}"></td>` : "";
+  const linha = (cls, rot, ori, des, pagHtml, gr, tot, tit) => `<tr class="px4-btr ${cls}" data-pai="${esc(x._id)}"${tit ? ` title="${esc(tit)}"` : ""}>${vazio(0, I.d)}<td class="px140-l" colspan="${I.l - I.d}">${rot}</td><td class="px140-od" colspan="${I.se - I.l}">${ori}</td><td class="px140-od" colspan="${I.mo + 1 - I.se}">${des}</td>${vazio(I.mo + 1, I.pg)}<td class="pb-c n">${pagHtml}</td>${vazio(I.pg + 1, I.gr)}<td class="pb-c n">${gr}</td>${vazio(I.gr + 1, I.tr)}<td class="pb-c n px140-tot">${tot}</td>${vazio(I.tr + 1, N)}</tr>`;
+  let h = `<tr class="px4-btr px140-hd" data-pai="${esc(x._id)}">${vazio(0, I.d)}<td colspan="${I.l - I.d}"></td><td class="px140-od" colspan="${I.se - I.l}">Origem</td><td class="px140-od" colspan="${I.mo + 1 - I.se}">Destino</td>${vazio(I.mo + 1, I.pg)}<td class="pb-c n">Pagantes</td>${vazio(I.pg + 1, I.gr)}<td class="pb-c n">Gratuid.</td>${vazio(I.gr + 1, I.tr)}<td class="pb-c n">Total</td>${vazio(I.tr + 1, N)}</tr>`;
+  ks.forEach(k => { const d = det[k], p = px2KeyPartes(k), nm = p ? [p.a.nome, p.b.nome] : String(px2KeyNome(k)).split(" × "), pg = nf0(d.t) + nf0(d.f), tot = pg + nf0(d.g);
+    h += linha("px140-tr", "↳ Trecho", esc(nm[0] || "—"), esc(nm[1] || "—"), `${pg}<span class="px140-s">${nf0(d.t)} ag. · ${nf0(d.f)} mot.</span>`, nf0(d.g), tot || "—", `Ticket Agência ${nf0(d.t)} · Fechamento do Motorista ${nf0(d.f)} · Gratuidades ${nf0(d.g)}`); });
+  if (g0 > s.g) h += linha("px140-tr", "↳ Sem trecho", `<span class="sup">Gratuidades sem trecho informado</span>`, "", "—", g0 - s.g, g0 - s.g);
+  const edita = podeEditar("pax") && !px2Travado(x.Data);
+  if (edita) h += `<tr class="px4-btr px140-ft" data-pai="${esc(x._id)}">${vazio(0, I.d)}<td colspan="${N - I.d}" style="text-align:left;padding-left:22px"><button type="button" class="pin-link px4-bed" data-id="${esc(x._id)}">Alterar os trechos desta viagem</button></td></tr>`;
+  return h;
+}
+{ const p0 = window.paxBancoPinta; window.paxBancoPinta = function () {
+    const r = p0.apply(this, arguments);
+    try {
+      const box = $("paxBancoBox") || $("paxBody"); if (!box) return r;
+      box.querySelectorAll("tr.px136-bx").forEach(sub => { const tr = sub.previousElementSibling, x = tr && PAX_STATE.itens.find(i => i._id === tr.dataset.id); if (!x) return;
+        const h = px140Linhas(x, tr); if (!h) return; sub.insertAdjacentHTML("beforebegin", h); sub.remove(); });
+    } catch (e) { console.warn("px140 banco", e); }
+    return r;
+  }; }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61023,6 +61067,7 @@ CONFIG.version = "v0.14.136";   /* Banco de Dados: trechos no formato da Estatí
 CONFIG.version = "v0.14.137";   /* Relatório de Viagem: Arial, texto centralizado, sem quebra nos cabeçalhos, células maiores para escrever à mão */
 CONFIG.version = "v0.14.138";   /* Relatório de Viagem 2 por folha com letras maiores; Resumo do Movimento Diário refeito para leitura na impressão */
 CONFIG.version = "v0.14.139";   /* CAP › Fornecedores sem lançamentos de funcionário (ficam na aba Funcionários) */
+CONFIG.version = "v0.14.140";   /* Banco de Dados: trechos como linhas da própria tabela; asterisco de Relatório sem quebra */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

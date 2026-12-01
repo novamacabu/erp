@@ -19502,33 +19502,36 @@ window.capCtbZip = async () => {
     if (capCtbVeCaixa() && typeof CX !== "undefined" && !CX.ready) { try { await loadCx(); } catch (e) { /* sem Fluxo de Caixa, o relatório sai sem as entradas */ } }
     const D = capCtbDados(U0);
     if (!D.contas.length) { toast(`Nenhum lançamento em ${ctbMesAno(U0.comp)}.`, 5000); return; }
+    let TRFm = []; try { if (typeof capTransfMes === "function") TRFm = await capTransfMes(U0.comp); } catch (e) { console.warn("contabilidade: transferências recebidas", e); }   /* v0.14.130 */
     const JSZip = await erpLib("jszip");
     const zip = new JSZip(), rel = `${CTB_REL_PASTA}/${ctbNomeRel(U0)}`;
     zip.folder(CTB_REL_PASTA); zip.file(rel + ".pdf", ""); zip.file(rel + ".xlsx", "");   /* reserva o começo do .zip para o relatório; o conteúdo entra depois dos downloads */
     D.pac.pastas.forEach(p => zip.folder(p.nome));
     const fila = [];
     D.pac.pastas.forEach(p => p.contas.forEach(it => capCtbArquivos(it, D.pac.daConta.get(String(it._id))).forEach(f => fila.push(Object.assign({ id: String(it._id), pasta: p.nome }, f)))));
+    if (TRFm.length) { zip.folder(CTB_TRF_PASTA); capTrfFila(TRFm).forEach(f => fila.push(f)); }   /* v0.14.130: comprovantes das transferências recebidas */
     const total = fila.length, R = new Map(D.contas.map(it => [String(it._id), { ok: [], falhas: [] }]));
+    R.set("__trf", { ok: [], falhas: [] });
     let feitos = 0;
     rot(total ? `Baixando documentos 0/${total}…` : "Gerando o relatório…");
     const trabalhador = async () => { while (fila.length) { const t = fila.shift(), r = R.get(t.id);
       try { const f = await docBaixar(t.a); const arq = t.base + (docExt(f.nome) || docExt(t.a.n) || ctbExtMime(f.mime) || ".pdf"); zip.file(`${t.pasta}/${arq}`, f.blob); r.ok.push(arq); }
-      catch (e) { r.falhas.push({ pasta: t.pasta, arq: t.base + (docExt(t.a.n) || ""), erro: (e && e.message) || String(e) }); }
+      catch (e) { r.falhas.push({ pasta: t.pasta, arq: t.base + (docExt(t.a.n) || ""), erro: (e && e.message) || String(e), trf: t.trf }); }
       feitos++; rot(`Baixando documentos ${feitos}/${total}…`); } };
     await Promise.all([trabalhador(), trabalhador(), trabalhador()]);
     const C = capCtbConferencia(D, R);
     rot("Gerando o relatório geral…");
     /* um relatório que falha (biblioteca fora do ar) não derruba o pacote: os documentos já baixados seguem */
     let xlsOk = true, pdfOk = true;
-    try { const wb = await capCtbPlanilha(D, C, R); zip.file(rel + ".xlsx", await wb.xlsx.writeBuffer()); } catch (e) { xlsOk = false; zip.remove(rel + ".xlsx"); console.warn("contabilidade: Excel", e); }
+    try { const wb = await capCtbPlanilha(D, C, R); try { capTrfAba(wb, TRFm, R.get("__trf")); } catch (e) { console.warn("contabilidade: aba de transferências", e); } zip.file(rel + ".xlsx", await wb.xlsx.writeBuffer()); } catch (e) { xlsOk = false; zip.remove(rel + ".xlsx"); console.warn("contabilidade: Excel", e); }
     try { zip.file(rel + ".pdf", await capCtbPdf(D, C, R)); } catch (e) { pdfOk = false; zip.remove(rel + ".pdf"); console.warn("contabilidade: PDF", e); }
     if (!xlsOk && !pdfOk) zip.file(`${CTB_REL_PASTA}/LEIA-ME.txt`, capCtbTexto(D, C));
     rot("Compactando…");
     const blob = await zip.generateAsync({ type: "blob", compression: "DEFLATE", compressionOptions: { level: 6 } });
     capBaixarBlob(blob, `${ctbNomeZip(U0)}.zip`);
-    const nOk = C.reduce((a, c) => a + (c.ok || 0), 0), nErr = total - nOk;
+    const nOk = C.reduce((a, c) => a + (c.ok || 0), 0) + R.get("__trf").ok.length, nErr = total - nOk;   /* v0.14.130: conta os comprovantes de transferência */
     const relMsg = xlsOk && pdfOk ? "" : xlsOk ? " · o PDF não pôde ser gerado (o relatório saiu só em Excel)" : pdfOk ? " · o Excel não pôde ser gerado (o relatório saiu só em PDF)" : " · os relatórios não puderam ser gerados: o pacote leva um LEIA-ME em texto";
-    toast(`Pacote gerado: ${D.contas.length} lançamento(s) em ${D.pac.pastas.length} pasta(s) · ${nOk} arquivo(s)${nErr ? ` · ${nErr} não baixaram (veja a Conferência no relatório)` : ""}${relMsg}.`, 9000);
+    toast(`Pacote gerado: ${D.contas.length} lançamento(s) em ${D.pac.pastas.length} pasta(s) · ${nOk} arquivo(s)${TRFm.length ? ` · ${TRFm.length} transferência(s) recebida(s)` : ""}${nErr ? ` · ${nErr} não baixaram (veja a Conferência no relatório)` : ""}${relMsg}.`, 9000);
   } catch (e) { toast("Não foi possível gerar o pacote: " + e.message, 7000); }
   finally { CAP_STATE._zipando = false; if (CAP_STATE.view === "contab" && $("capBody")) paintCAP(); }
 };
@@ -59929,6 +59932,172 @@ async function infMotAutoSync(force) {
   .ini-atu:hover,.fv-chip:hover{background:inherit;border-color:inherit}
   .fv-alertas li:hover,.fi-hist li:hover:not(.on){background:inherit}
 }`; document.head.appendChild(st); })();
+
+/* =====================================================================
+   v0.14.130 (Rafael, 01/12 10:03) · CAP: sai a aba "Favoritos" e entra "Transferências"
+   - Transferências: registro das transferências bancárias RECEBIDAS na conta da empresa vindas de outra conta (outro
+     CNPJ do grupo), com o comprovante anexado. Lista "CAP — Transferências Recebidas" (site Financeiro, pela Configuração);
+     arquivos na biblioteca do site Financeiro, pasta "Transferências Recebidas/AAAA/AAAA-MM".
+   - Entram no pacote de fim de mês (CAP › Contabilidade): pasta "AAAAMM - Transferências Recebidas - Mês" com os
+     comprovantes e uma planilha (CSV) com a lista do mês.
+   - As estrelas de favorito somem das tabelas da CAP (a aba que as reunia saiu).
+   ===================================================================== */
+/* correção: SP.delete não existia (Excluir em TI › Controle de Estoque e Remover em Infrações › Destinatários falhavam) */
+if (typeof SP.delete !== "function") SP.delete = (siteId, listId, itemId) => graph(`/sites/${siteId}/lists/${listId}/items/${itemId}`, { method: "DELETE" });
+LISTS.cap_transf = {
+  key: "cap_transf", displayName: "CAP — Transferências Recebidas", siteKey: LISTS.cap.siteKey, titleAs: "Descrição",
+  description: "Financeiro NMB · transferências bancárias recebidas na conta da empresa vindas de outra conta do grupo (outro CNPJ), com o comprovante. Editada em CAP › Transferências; entra no pacote do mês.",
+  columns: [
+    { name: "Data",         displayName: "Data",                    required: true, dateTime: dateOnly },
+    { name: "Valor",        displayName: "Valor (R$)",              required: true, number: { decimalPlaces: "two", displayAs: "number", minimum: 0 } },
+    { name: "Origem",       displayName: "Empresa de origem",       text: { allowMultipleLines: false, maxLength: 160 } },
+    { name: "CNPJOrigem",   displayName: "CNPJ de origem",          text: { allowMultipleLines: false, maxLength: 20 } },
+    { name: "ContaOrigem",  displayName: "Conta de origem",         text: { allowMultipleLines: false, maxLength: 120 } },
+    { name: "Destino",      displayName: "Empresa que recebeu",     text: { allowMultipleLines: false, maxLength: 160 } },
+    { name: "CNPJDestino",  displayName: "CNPJ que recebeu",        text: { allowMultipleLines: false, maxLength: 20 } },
+    { name: "ContaDestino", displayName: "Conta que recebeu",       text: { allowMultipleLines: false, maxLength: 120 } },
+    { name: "Observacoes",  displayName: "Observações",             text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "Anexos",       displayName: "Comprovantes (JSON)",     text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "LancadoPor",   displayName: "Lançado por",             text: { allowMultipleLines: false, maxLength: 100 } }
+  ]
+};
+SETUP_ORDER.push("cap_transf");
+SETUP_TEXT.cap_transf = `Cria no site Financeiro a lista "CAP — Transferências Recebidas" (v0.14.130): transferências recebidas de outra conta do grupo, com o comprovante. Editada em CAP › Transferências; entra no pacote do mês da Contabilidade.`;
+const TRF = { list: undefined, its: [], ok: false, erro: "", comp: "", em: 0 };
+const trfComp = () => TRF.comp || (TRF.comp = todayISO().slice(0, 7));
+const trfPode = () => podeEditar("cap") && !(typeof vcAtivo === "function" && vcAtivo());
+async function trfCarregar(force) {
+  if (!force && TRF.em && Date.now() - TRF.em < 60000) return;
+  try { if (!CAP_STATE.site) CAP_STATE.site = await SP.site(CONFIG.sites[LISTS.cap.siteKey]);
+    if (force || TRF.list === undefined) { const ls = await SP.lists(CAP_STATE.site.id); TRF.list = ls.find(l => l.displayName === LISTS.cap_transf.displayName) || null; }
+    TRF.its = TRF.list ? (await SP.items(CAP_STATE.site.id, TRF.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})) : [];
+    TRF.ok = true; TRF.erro = ""; TRF.em = Date.now();
+  } catch (e) { TRF.ok = false; TRF.erro = String((e && e.message) || e); }
+}
+async function capTransfMes(comp) { await trfCarregar(); return TRF.its.filter(t => t.Data && ymd(t.Data).slice(0, 7) === comp).sort((a, b) => ymd(a.Data).localeCompare(ymd(b.Data))); }
+const trfEmpresas = () => { try { return (EST.itens || []).filter(c => c.ativo !== false).map(c => ({ rot: estRotulo(c) || c.rs || c.cnpj, cnpj: c.cnpj || "" })).filter(x => x.rot); } catch (e) { return []; } };
+const trfContas = () => [...new Set((CAP_STATE.items || []).map(i => String(i.Banco || "").trim()).concat(TRF.its.map(t => String(t.ContaDestino || "").trim()), TRF.its.map(t => String(t.ContaOrigem || "").trim())).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+function paintCapTransf(body) {
+  const comp = trfComp(), ed = trfPode();
+  const its = TRF.its.filter(t => t.Data && ymd(t.Data).slice(0, 7) === comp).sort((a, b) => ymd(b.Data).localeCompare(ymd(a.Data)) || Number(b._id) - Number(a._id));
+  const tot = its.reduce((s, t) => s + (Number(t.Valor) || 0), 0), sem = its.filter(t => !anexosDe(t).length);
+  const mesRot = `${CTB_MESES[Number(comp.slice(5, 7)) - 1]}/${comp.slice(0, 4)}`;
+  const lin = t => { const ax = anexosDe(t);
+    return `<tr class="${ax.length ? "" : "trf-sem"}" ondblclick="${ed ? `trfForm(${esc(jsArg(t._id))})` : ""}"><td class="nw">${fmtDate(t.Data)}</td><td><b>${esc(t.Origem || "—")}</b><div class="sup">${esc([t.CNPJOrigem, t.ContaOrigem].filter(Boolean).join(" · "))}</div></td><td>${esc(t.Destino || "—")}<div class="sup">${esc([t.CNPJDestino, t.ContaDestino].filter(Boolean).join(" · "))}</div></td><td class="n"><b>${fmtBRL(t.Valor)}</b></td>
+      <td>${ax.length ? ax.map(a => `<a href="#" onclick="docVerJson(${esc(jsArg(JSON.stringify(a)))}, 'Comprovante'); return false;" title="${esc(a.n)}">📄 ${esc(a.n.length > 28 ? a.n.slice(0, 26) + "…" : a.n)}</a>`).join("<br>") : `<span class="status st-venc">Sem comprovante</span>`}</td><td>${esc(t.Title || "")}</td><td class="nw act">${ed ? `<button class="btn mini" onclick="trfForm(${esc(jsArg(t._id))})">Editar</button>` : ""}</td></tr>`; };
+  body.innerHTML = `${capViewsBar()}
+    ${!TRF.list ? `<div class="cap-empty"><h3>A lista "CAP — Transferências Recebidas" ainda não existe</h3><p>Um administrador cria em Sistema › Configuração › Executar tudo.</p></div>` : `
+    <div class="trf-topo"><div class="trf-mes"><button class="btn sm" onclick="trfMes(-1)" aria-label="Mês anterior">‹</button><b>${esc(mesRot)}</b><button class="btn sm" onclick="trfMes(1)" aria-label="Próximo mês">›</button></div><span class="grow"></span>${ed ? `<button class="btn primary" onclick="trfForm()">+ Nova transferência</button>` : ""}</div>
+    <div class="cap-kpis"><div class="kpi"><div class="lbl">Recebido no mês</div><div class="val">${fmtBRL(tot)}</div><div class="sub">${its.length} transferência(s)</div></div>
+      <div class="kpi ${sem.length ? "venc" : "pago"}"><div class="lbl">Sem comprovante</div><div class="val">${sem.length}</div><div class="sub">${sem.length ? "anexe antes de fechar o mês" : "tudo anexado"}</div></div>
+      <div class="kpi"><div class="lbl">Pacote do mês</div><div class="val">${its.reduce((s, t) => s + anexosDe(t).length, 0)}</div><div class="sub">comprovante(s) entram em Contabilidade</div></div></div>
+    ${TRF.erro ? `<div class="err-msg" style="display:block">Não foi possível ler: ${esc(TRF.erro)}</div>` : ""}
+    ${its.length ? `<div class="table-wrap"><table class="cap-table"><thead><tr><th>Data</th><th>De (origem)</th><th>Para (empresa)</th><th class="n">Valor</th><th>Comprovante</th><th>Descrição</th><th></th></tr></thead><tbody>${its.map(lin).join("")}</tbody></table></div>
+      <p class="cap-dica">Transferências recebidas de outra conta do grupo (outro CNPJ). Não são receita nem despesa: os comprovantes entram no pacote do mês (CAP › Contabilidade).</p>`
+      : `<div class="cap-empty"><h3>Nenhuma transferência em ${esc(mesRot)}</h3><p>${ed ? `Use "+ Nova transferência" para registrar e anexar o comprovante.` : "Seu acesso é só de leitura."}</p></div>`}`}`;
+}
+/* mês fechado na Contabilidade (CAP › Contabilidade › Fechar o Mês) trava inclusão, edição e exclusão naquele mês */
+function trfMesFechado(data, x) { try { return typeof ctbFechMes === "function" ? [data && data.slice(0, 7), x && x.Data && ymd(x.Data).slice(0, 7)].filter(Boolean).find(c => ctbFechMes(c)) || "" : ""; } catch (e) { return ""; } }
+window.trfMes = d => { const [a, m] = trfComp().split("-").map(Number), x = new Date(a, m - 1 + d, 1); TRF.comp = `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; paintCAP(); };
+window.trfForm = id => {
+  if (!trfPode()) { toast("Seu acesso à CAP é só de leitura."); return; }
+  const x = id ? TRF.its.find(t => t._id === String(id)) : null, v = x || { Data: todayISO() };
+  TRF.ax = x ? anexosDe(x).slice() : []; TRF.novos = [];
+  const emp = trfEmpresas(), contas = trfContas();
+  const dl = (i, arr, val, ph) => `<input id="${i}" list="${i}L" value="${esc(val || "")}" autocomplete="off" ${ph ? `placeholder="${esc(ph)}"` : ""}><datalist id="${i}L">${arr.map(o => `<option value="${esc(o)}">`).join("")}</datalist>`;
+  $("modal").className = "modal wide";
+  openModal(x ? "Editar transferência recebida" : "Nova transferência recebida", `<div class="form-grid">
+    <div class="field"><label>Data<span class="req">*</span></label><input type="date" id="tfData" min="2020-01-01" max="${todayISO()}" value="${esc(v.Data ? ymd(v.Data) : "")}"></div>
+    <div class="field"><label>Valor (R$)<span class="req">*</span></label><input type="number" id="tfValor" min="0.01" max="999999999" step="0.01" value="${v.Valor ?? ""}"></div>
+    <div class="field"><label>Empresa de origem (quem transferiu)<span class="req">*</span></label>${dl("tfOrig", emp.map(e => e.rot), v.Origem, "Outro CNPJ do grupo")}<div class="hint" id="tfOrigH">${esc(v.CNPJOrigem || "")}</div></div>
+    <div class="field"><label>Conta de origem</label>${dl("tfCtO", contas, v.ContaOrigem, "Banco · agência · conta")}</div>
+    <div class="field"><label>Empresa que recebeu<span class="req">*</span></label>${dl("tfDest", emp.map(e => e.rot), v.Destino, "CNPJ da empresa")}<div class="hint" id="tfDestH">${esc(v.CNPJDestino || "")}</div></div>
+    <div class="field"><label>Conta que recebeu</label>${dl("tfCtD", contas, v.ContaDestino, "Banco · agência · conta")}</div>
+    <div class="field full"><label>Descrição</label><input id="tfDesc" maxlength="200" value="${esc(v.Title || "")}" placeholder="Ex.: aporte para pagamento de fornecedores"></div>
+    <div class="field full"><label>Comprovante(s)<span class="req">*</span></label><div id="tfAx" class="trf-ax"></div><label class="btn sm doc-add">📎 Anexar comprovante<input type="file" id="tfFile" accept="${DOC_ACEITA}" multiple hidden></label><div class="hint">PDF ou foto do comprovante da transferência. Vai para o pacote do mês.</div></div>
+    <div class="field full"><label>Observações</label><textarea id="tfObs" rows="2" maxlength="1000">${esc(v.Observacoes || "")}</textarea></div>
+  </div><div class="err-msg" id="tfErr" style="display:none"></div>`, async () => {
+    const g = k => ($(k).value || "").trim(), err = m => { $("tfErr").style.display = "block"; $("tfErr").textContent = m; return false; };
+    const data = g("tfData"), valor = Number(g("tfValor")), orig = g("tfOrig"), dest = g("tfDest");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || data > todayISO() || data < "2020-01-01") return err("Data inválida (não pode ser futura).");
+    if (typeof ctbFechLer === "function") { try { await ctbFechLer(); } catch (e) {} }
+    const soAnexo = x && data === ymd(x.Data) && Math.round(valor * 100) === Math.round(Number(x.Valor) * 100) && normName(orig) === normName(x.Origem || "") && normName(dest) === normName(x.Destino || "");   /* comprovante pode ser anexado mesmo com o mês fechado (como na CAP) */
+    { const fc = soAnexo ? "" : trfMesFechado(data, x); if (fc) return err(`${compLabel(fc)} está fechado na Contabilidade: reabra o mês para incluir ou mudar transferências.`); }
+    if (!(valor > 0)) return err("Informe o valor recebido.");
+    if (!orig) return err("Informe a empresa de origem."); if (!dest) return err("Informe a empresa que recebeu.");
+    if (normName(orig) === normName(dest) && normName(g("tfCtO")) === normName(g("tfCtD"))) return err("Origem e destino iguais: confira as contas.");
+    if (!TRF.ax.length && !TRF.novos.length && !(await erpConfirmar({ titulo: "Sem comprovante", html: "Salvar sem o comprovante? A transferência fica marcada como <b>Sem comprovante</b> até ser anexado.", sim: "Salvar assim", volta: true }))) return false;
+    const eo = emp.find(e => normName(e.rot) === normName(orig)), ed = emp.find(e => normName(e.rot) === normName(dest));
+    const f = { Title: g("tfDesc") || `Transferência de ${orig}`, Data: data, Valor: Math.round(valor * 100) / 100, Origem: orig, CNPJOrigem: eo ? eo.cnpj : (x && x.CNPJOrigem) || null, ContaOrigem: g("tfCtO") || null, Destino: dest, CNPJDestino: ed ? ed.cnpj : (x && x.CNPJDestino) || null, ContaDestino: g("tfCtD") || null, Observacoes: g("tfObs") || null };
+    /* comprovantes novos: sobem antes de gravar o registro */
+    try { if (TRF.novos.length) { const drive = await docDrive(), pasta = `Transferências Recebidas/${data.slice(0, 4)}/${data.slice(0, 7)}`;
+        for (const file of TRF.novos) { const nome = `${data}_TRANSF_${docSlug(orig)}_Comprovante${docExt(file.name) || ".pdf"}`; const up = await docEnviar(pasta, nome, file, null, drive); TRF.ax.push(docMeta(up, "Comprovante", file, drive)); } TRF.novos = []; } }
+    catch (e) { return err("Não foi possível enviar o comprovante: " + e.message); }
+    f.Anexos = TRF.ax.length ? JSON.stringify(TRF.ax) : null;
+    try { if (x) { await SP.update(CAP_STATE.site.id, TRF.list.id, x._id, f); Object.assign(x, f); } else { f.LancadoPor = (session.me && session.me.displayName) || ""; const it = await SP.create(CAP_STATE.site.id, TRF.list.id, f); TRF.its.push(Object.assign({ _id: String(it.id) }, it.fields || {}, f)); } }
+    catch (e) { return err("Não foi possível gravar: " + e.message); }
+    TRF.comp = data.slice(0, 7); toast(x ? "Transferência atualizada." : "Transferência registrada."); paintCAP(); return true;
+  });
+  const pinta = () => { const b = $("tfAx"); if (!b) return; b.innerHTML = TRF.ax.map((a, i) => `<span class="doc-arq"><a href="#" onclick="docVerJson(${esc(jsArg(JSON.stringify(a)))}, 'Comprovante'); return false;">📄 ${esc(a.n)}</a> <button type="button" class="doc-x" title="Tirar" onclick="TRF.ax.splice(${i}, 1); document.getElementById('tfFile').dispatchEvent(new Event('pinta'))">×</button></span>`).concat(TRF.novos.map((f, i) => `<span class="doc-arq">⏳ ${esc(f.name)} <span class="sup">(sobe ao salvar)</span> <button type="button" class="doc-x" title="Tirar" onclick="TRF.novos.splice(${i}, 1); document.getElementById('tfFile').dispatchEvent(new Event('pinta'))">×</button></span>`)).join("") || `<span class="sup">Nenhum comprovante anexado.</span>`; };
+  const fi = $("tfFile"); fi.addEventListener("change", () => { for (const f of fi.files) { if (f.size > DOC_MAX) { toast(`${f.name}: grande demais (limite 60 MB).`); continue; } TRF.novos.push(f); } fi.value = ""; pinta(); }); fi.addEventListener("pinta", pinta); pinta();
+  const cnpjHint = (inp, h) => { const i = $(inp), hh = $(h); if (!i || !hh) return; i.addEventListener("change", () => { const e = emp.find(z => normName(z.rot) === normName(i.value)); hh.textContent = e ? e.cnpj : ""; }); };
+  cnpjHint("tfOrig", "tfOrigH"); cnpjHint("tfDest", "tfDestH");
+  if (x && podeExcluir("cap")) document.querySelector("#modal .modal-foot").insertAdjacentHTML("afterbegin", `<button class="btn" style="margin-right:auto;color:var(--err)" onclick="trfExcluir(${esc(jsArg(x._id))})">Excluir</button>`);
+};
+window.trfExcluir = async id => { const x = TRF.its.find(t => t._id === String(id)); if (!x) return;
+  if (typeof ctbFechLer === "function") { try { await ctbFechLer(); } catch (e) {} }
+  { const fc = trfMesFechado("", x); if (fc) { toast(`${compLabel(fc)} está fechado na Contabilidade: reabra o mês para excluir.`, 6000); return; } }
+  if (!(await erpConfirmar({ titulo: "Excluir transferência", html: `Excluir a transferência de <b>${esc(fmtBRL(x.Valor))}</b> de ${esc(x.Origem || "")} (${esc(fmtDate(x.Data))})? Vai para a Lixeira por 30 dias; o comprovante continua na pasta.`, sim: "Excluir", perigo: true }))) return;
+  try { await SP.delete(CAP_STATE.site.id, TRF.list.id, x._id); TRF.its = TRF.its.filter(t => t !== x); closeModal(); toast("Transferência excluída."); paintCAP(); } catch (e) { toast("Não foi possível excluir: " + e.message, 6000); } };
+/* abas: sem Favoritos; Transferências depois de Fornecedores (ou Funcionários) */
+PAG_DEF.cap.splice(Math.max(0, PAG_DEF.cap.findIndex(p => p.k === "pend")), 0, { k: "transf", n: "Transferências", aba: "capSetView('transf')" });
+try { const vc = VIDM.cap.abas.find(a => a.k === "fav"); if (vc) { vc.k = "transf"; vc.t = "Transferências"; } } catch (e) {}
+{ const vb = capViewsBar; capViewsBar = function () { let h = vb.apply(this, arguments);
+    h = h.replace(/<button[^>]*onclick="capSetView\('fav'\)"[^>]*>Favoritos<\/button>/, "");
+    const espelho = CAP_STATE.espelhoCC || (typeof DIV !== "undefined" && DIV.on);
+    const veTransf = !espelho && (session.n1 || (() => { try { const p = permPaginas("cap").find(x => x.k === "transf"); return !p || pagNivelP("cap", p) !== "nenhum"; } catch (e) { return true; } })());
+    if (veTransf && !/capSetView\('transf'\)/.test(h)) { const bt = `<button class="${CAP_STATE.view === "transf" ? "on" : ""}" onclick="capSetView('transf')" title="Transferências recebidas de outra conta do grupo, com o comprovante">Transferências</button>`;
+      h = /<button[^>]*onclick="capSetView\('pend'\)"/.test(h) ? h.replace(/(<button[^>]*onclick="capSetView\('pend'\)")/, bt + "$1") : h.replace(/<\/div>/, bt + "</div>"); }
+    return h; }; window.capViewsBar = capViewsBar; }
+{ const p0 = paintCAP; paintCAP = function () {
+    if (CAP_STATE.view === "fav") { CAP_STATE.view = "lista"; try { sessionStorage.setItem("erp.cap.view", "lista"); } catch (e) {} }
+    const body = $("capBody");
+    if (body && CAP_STATE.view === "transf" && session.modAtual === "cap" && !CAP_STATE.espelhoCC && !(typeof DIV !== "undefined" && DIV.on)) {
+      if (!pagAba("cap", "transf", v => { CAP_STATE.view = v; })) { body.innerHTML = PAG_SEM; return; }
+      if (CAP_STATE.view !== "transf") return p0.apply(this, arguments);
+      paintCapTransf(body); if (!TRF.ok && !TRF._lendo) { TRF._lendo = true; trfCarregar(true).finally(() => { TRF._lendo = false; if ($("capBody") && CAP_STATE.view === "transf") paintCapTransf($("capBody")); }); } return; }
+    const r = p0.apply(this, arguments);
+    try { if (body && CAP_STATE.view === "contab" && !body.querySelector(".trf-ctb")) { const U = capCtbUI(); capTransfMes(U.comp).then(ts => { const b = $("capBody"); if (!b || CAP_STATE.view !== "contab" || b.querySelector(".trf-ctb") || !ts.length && !TRF.list) return; const tot = ts.reduce((s, t) => s + (Number(t.Valor) || 0), 0), sem = ts.filter(t => !anexosDe(t).length).length;
+        const topo = b.querySelector(".cap-topo"); const html = `<div class="trf-ctb import-help"><b>Transferências recebidas em ${esc(ctbMesAno(U.comp))}:</b> ${ts.length} · ${esc(fmtBRL(tot))} · ${ts.reduce((s, t) => s + anexosDe(t).length, 0)} comprovante(s) entram no pacote${sem ? ` · <b style="color:var(--err,#b3271e)">${sem} sem comprovante</b>` : ""}. <a href="#" onclick="TRF.comp='${U.comp}'; capSetView('transf'); return false;">Ver</a></div>`;
+        if (topo) topo.insertAdjacentHTML("afterend", html); else b.insertAdjacentHTML("afterbegin", html); }).catch(() => {}); } } catch (e) {}
+    return r; }; window.paintCAP = paintCAP; }
+(function () { const st = document.createElement("style"); st.id = "erp-v014130"; st.textContent = `
+#capBody .favc,#capBody th.favc{display:none}
+.trf-topo{display:flex;gap:10px;align-items:center;margin:4px 0 12px}.trf-mes{display:flex;gap:8px;align-items:center}.trf-mes b{min-width:120px;text-align:center}
+tr.trf-sem td{background:#FFF7E0}.trf-ax{display:flex;flex-direction:column;gap:4px;margin-bottom:6px}.trf-ctb{margin:0 0 12px}`; document.head.appendChild(st); })();
+/* ---- pacote do mês (CAP › Contabilidade): pasta própria com os comprovantes + aba no Excel do relatório ---- */
+const CTB_TRF_PASTA = "01 - Transferências Recebidas";
+function capTrfFila(ts) { const out = [];
+  ts.forEach(t => { const ax = anexosDe(t), base = `${ymd(t.Data)} - ${docNomeSeguro(t.Origem || "Origem")} - ${fmtBRL(t.Valor).replace(/\s+/g, " ")}`;
+    ax.forEach((a, j) => out.push({ id: "__trf", pasta: CTB_TRF_PASTA, a, base: base + (ax.length > 1 ? ` (${j + 1})` : ""), trf: t._id })); });
+  return out; }
+function capTrfAba(wb, ts, r) {
+  if (!ts.length) return;
+  const ws = wb.addWorksheet("Transferências recebidas"), NAVY = "FF1E2153";
+  ws.addRow(["Transferências recebidas de outras contas do grupo"]).font = { bold: true, size: 14, color: { argb: NAVY } };
+  ws.addRow([`Não são receita nem despesa. Comprovantes na pasta "${CTB_TRF_PASTA}".`]).font = { size: 10, color: { argb: "FF5B6068" } };
+  const h = ws.addRow(["Data", "Empresa de origem", "CNPJ de origem", "Conta de origem", "Empresa que recebeu", "CNPJ que recebeu", "Conta que recebeu", "Valor", "Descrição", "Comprovante no pacote"]);
+  h.eachCell(c => { c.font = { bold: true, color: { argb: "FFFFFFFF" }, size: 10 }; c.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } }; });
+  const falhou = new Set(((r && r.falhas) || []).map(f => f.trf));
+  ts.forEach(t => { const n = anexosDe(t).length; const row = ws.addRow([dLocal(t.Data), t.Origem || "", t.CNPJOrigem || "", t.ContaOrigem || "", t.Destino || "", t.CNPJDestino || "", t.ContaDestino || "", Number(t.Valor) || 0, t.Title || "", !n ? "FALTA" : falhou.has(t._id) ? "não baixou" : `sim (${n})`]);
+    row.getCell(1).numFmt = "dd/mm/yyyy"; row.getCell(8).numFmt = '"R$" #,##0.00'; if (!n || falhou.has(t._id)) row.getCell(10).font = { bold: true, color: { argb: "FFB3271E" } }; });
+  const tot = ws.addRow(["Total", "", "", "", "", "", "", ts.reduce((s, t) => s + (Number(t.Valor) || 0), 0)]); tot.font = { bold: true }; tot.getCell(8).numFmt = '"R$" #,##0.00';
+  [12, 30, 20, 24, 30, 20, 24, 16, 36, 20].forEach((w, i) => { ws.getColumn(i + 1).width = w; });
+}
+/* v0.14.130 (Rafael, 01/12 10:06): no cartão do funcionário (CAP › Funcionários), o Histórico de Pagamentos sumia com as outras seções
+   abertas — o corpo da janela é uma coluna flex e a tabela (com rolagem própria) encolhia até zero. Agora nada encolhe: a janela rola. */
+(function () { const st = document.createElement("style"); st.id = "erp-v014130b"; st.textContent = `.modal-body.tcad > *{flex-shrink:0}.modal-body.tcad > .table-wrap{max-height:none}`; document.head.appendChild(st); })();
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -60183,6 +60352,7 @@ CONFIG.version = "v0.14.126";   /* Painel de Infrações: filtros numa linha só
 CONFIG.version = "v0.14.127";   /* Cadastro Motoristas: coluna Função (RH), não motoristas para ajuste, espelho automático do RH; lista de motoristas pelo período · RH › Funcionários sem "CNH · 1ª habilitação" */
 CONFIG.version = "v0.14.128";   /* Painel de Infrações: topo compacto no celular; botões de dias só com o número */
 CONFIG.version = "v0.14.129";   /* celular: blocos de menu sem destaque preso depois do toque */
+CONFIG.version = "v0.14.130";   /* CAP: Transferências recebidas no lugar de Favoritos; comprovantes no pacote do mês; Histórico do funcionário; SP.delete */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

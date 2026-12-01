@@ -60254,6 +60254,147 @@ window.aghGerir = async () => {
 @media (max-width:760px){.agh-cel{flex-direction:column}}
 .lanc-card-h .agh-ger{margin-left:auto}.agh-t td{vertical-align:top}.agh-t tr.agh-x input{text-decoration:line-through;opacity:.6}`; document.head.appendChild(st); })();
 
+/* =====================================================================
+   v0.14.133 (Rafael, 01/12 17:24)
+   Movimento Diário (agora "Conferência")
+   1. Linha: na lista aparece só o número, com a ligação embaixo (1000 / Conceição de Macabu × Macaé); fechada, só o número.
+   2. Trecho: Origem e Destino, escolhidos entre os trechos da linha no Diário Oficial (Trechos e Trechos Não Oficiais; a linha
+      sem nenhum trecho no Diário Oficial continua caindo nos do LevBom). O valor gravado continua o mesmo (rótulo do trecho).
+   Lançamentos (Lançamento rápido)
+   3. Linha e Horário: só o número / a hora; embaixo, a ligação da linha e Ida/Volta (com o sentido da Tabela de Horários).
+   Prestação de Contas das Viagens (antes "Estatística de Passageiros")
+   4. A Conferência (ex-Movimento Diário) vira a 1ª aba da página. Quem tem acesso a ela abre a página nela; senão, abre em
+      "Estatística de Passageiros" (ex-"Lançamentos"). A rota antiga do Movimento Diário leva para a aba (quem não vê o módulo
+      continua na página própria, já com o nome Conferência). A gravação segue a permissão da página Conferência (ag_conc.ven).
+   ===================================================================== */
+const PX133_NOME = "Prestação de Contas das Viagens";
+const PX133 = { abasHtml: "", resetFeito: false };
+/* ---- listas com número em destaque e descrição embaixo (Chrome/Edge com mouse; no toque fica "número · descrição") ---- */
+function selRico(sel, f) {
+  if (!sel) return; const rico = typeof CSS !== "undefined" && CSS.supports && CSS.supports("appearance", "base-select");
+  [...sel.options].forEach(o => { if (!o.value || o.dataset.rico) return; const r = f(o); if (!r) return; o.setAttribute("value", o.value); o.dataset.rico = "1";
+    o.innerHTML = `<span class="op-c"><span class="op-n">${esc(r.n)}</span>${r.d ? `<span class="op-d"><span class="op-x"> · </span>${esc(r.d)}</span>` : ""}</span>`; });
+  if (rico && !sel.querySelector(":scope > button")) { const bt = document.createElement("button"); bt.type = "button"; bt.tabIndex = -1; bt.appendChild(document.createElement("selectedcontent")); sel.prepend(bt); sel.dataset.rico = "1"; }
+}
+/* ---- 1 e 2 · Conferência: Linha só com o número; Trecho = Origem × Destino do Diário Oficial ---- */
+function agvTrPartes(label) { const m = String(label || "").match(/^(.+?)\s+[×xX]\s+(.+?)((?:\s+\((?:tarifa A|não oficial)\))*)$/); return m ? { a: m[1].trim(), b: m[2].trim(), suf: m[3].trim() } : null; }
+const AGV_O = new WeakMap();   /* origem escolhida na linha (fora do JSON do rascunho) */
+function agvTrechoCel(row, i, ro, E) {
+  const ops = agvenTrechoOpts(row, E); if (!ops.length) return null;
+  const ps = ops.map(l => ({ l, p: agvTrPartes(l) })); if (ps.some(x => !x.p)) return null;   /* rótulo do LevBom sem "A × B": fica a lista antiga */
+  const pontos = []; const viu = new Set(); ps.forEach(({ p }) => [p.a, p.b].forEach(n => { const k = normName(n); if (!viu.has(k)) { viu.add(k); pontos.push(n); } }));
+  pontos.sort((a, b) => a.localeCompare(b, "pt-BR"));
+  let o = AGV_O.get(row); if (o === undefined) { const at = row.tl ? agvTrPartes(row.tl) : null; o = at ? at.a : ""; AGV_O.set(row, o); }
+  const ko = normName(o), ds = o ? ps.filter(x => normName(x.p.a) === ko || normName(x.p.b) === ko).map(x => ({ l: x.l, t: (normName(x.p.a) === ko ? x.p.b : x.p.a) + (x.p.suf ? " " + x.p.suf : "") })).sort((a, b) => a.t.localeCompare(b.t, "pt-BR")) : [];
+  const dis = ro ? "disabled" : "", temTl = row.tl && ds.some(d => d.l === row.tl);
+  return `<div class="agv-od"><select class="lanc-in lanc-sel" data-agvo="${i}" aria-label="Origem" ${dis}><option value="">Origem…</option>${pontos.map(n => `<option value="${esc(n)}" ${normName(n) === ko ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>`
+    + `<select class="lanc-in lanc-sel" data-i="${i}" data-c="tl" aria-label="Destino" ${o && !ro ? "" : "disabled"}><option value="">${o ? "Destino…" : "Destino…"}</option>${row.tl && !temTl ? `<option value="${esc(row.tl)}" selected>${esc(row.tl)}</option>` : ""}${ds.map(d => `<option value="${esc(d.l)}" ${d.l === row.tl ? "selected" : ""}>${esc(d.t)}</option>`).join("")}</select></div>`;
+}
+{ const A = LANC.agven, cl = A.cols.find(c => c.k === "l"), ct = A.cols.find(c => c.k === "tl");
+  if (cl) cl.w = "minmax(110px,1fr)"; if (ct) { ct.w = "minmax(260px,2.6fr)"; ct.lbl = "Trecho (origem → destino)"; }
+  const c0 = lancCelHtml; lancCelHtml = function (c, v, i, ro) {
+    const E = LANC_ED, row = E && E.k === "agven" ? E.linhas[i] : null;
+    if (row && c.k === "tl" && row.l && row.l !== "Outra" && agvenLinhaCod(row.l)) { const h = agvTrechoCel(row, i, ro, E); if (h) return h; }
+    return c0.apply(this, arguments); };
+  const l0 = lancLigar; lancLigar = function () { const r = l0.apply(this, arguments); const E = LANC_ED; if (!E || E.k !== "agven") return r; const body = $("agVenBody"); if (!body) return r;
+    body.querySelectorAll('select[data-c="l"]').forEach(sel => selRico(sel, o => { if (o.value === "Outra") return { n: "Outra", d: "linha fora do LevBom (valor à mão)" }; const m = o.value.match(/^(\S+) - (.+)$/); return m ? { n: m[1], d: m[2] } : null; }));
+    body.querySelectorAll("[data-agvo]").forEach(sel => { const i = Number(sel.dataset.agvo);
+      sel.addEventListener("change", () => { const row = E.linhas[i]; AGV_O.set(row, sel.value);
+        const p = row.tl ? agvTrPartes(row.tl) : null; if (!p || (normName(p.a) !== normName(sel.value) && normName(p.b) !== normName(sel.value))) { row.tl = ""; row.s = ""; }
+        const ops = sel.value ? agvenTrechoOpts(row, E).filter(l => { const q = agvTrPartes(l); return q && (normName(q.a) === normName(sel.value) || normName(q.b) === normName(sel.value)); }) : [];
+        if (ops.length === 1 && row.tl !== ops[0]) { row.tl = ops[0]; if (ct && ct.onChange) ct.onChange(row, E); }   /* um destino só: já escolhe */
+        lancPintarEditor(); lancGuardarRascunho();
+        const d = $("agVenBody") && $("agVenBody").querySelector(`[data-i="${i}"][data-c="${row.tl ? "t" : "tl"}"]`); if (d && !d.disabled) try { d.focus(); } catch (e) {} }); });
+    return r; };
+  const on0 = cl && cl.onChange; if (cl) cl.onChange = function (r, E) { AGV_O.delete(r); return on0 ? on0.apply(this, arguments) : undefined; };   /* trocou a linha: origem volta a vazio */
+}
+/* ---- 3 · Lançamento rápido: Linha e Horário com a descrição embaixo ---- */
+function px133LinhaDesc(serv) { try { const od = px2OD(serv === "Fretamento" ? "Direto" : serv, "Ida"); return od[0] === "—" ? "" : `${od[0]} × ${od[1]}`; } catch (e) { return ""; } }
+{ const w0 = px4BarWire; px4BarWire = function () { const r = w0.apply(this, arguments);
+    try { selRico($("px4QS"), o => { const s = o.value, num = s === "Fretamento" ? `${paxLinhaNum("Fretamento")} (F)` : paxLinhaNum(s), d = px133LinhaDesc(s); return { n: num && num !== "—" ? num : paxLoteServRot(s), d: s === "Fretamento" ? ["Fretamento", d].filter(Boolean).join(" · ") : d }; });
+      const q = PX4.q; selRico($("px4QV"), o => { const m = o.textContent.match(/^(\d{2}:\d{2})\s*·\s*(Ida|Volta)/); if (!m) return null; let od = ["—", "—"]; try { od = px2OD(q.serv === "Fretamento" ? "Direto" : q.serv, m[2]); } catch (e) {} return { n: m[1], d: od[0] !== "—" ? `${m[2]} · ${od[0]} → ${od[1]}` : m[2] }; }); } catch (e) { console.warn("px133 lista rica", e); }
+    return r; }; }
+/* ---- 4 · Conferência como 1ª aba da Prestação de Contas das Viagens ---- */
+function paxConfPode() { try { const m = MODULES.find(x => x.id === "ag_conc"); if (!m) return false; if (session.n1) return true; const pa = session.pagAtual; session.pagAtual = ""; try { if (!canSee(m)) return false; } finally { session.pagAtual = pa; } const v = permPagValor("ag_conc", "ven"); return !v ? window.permModuloSo("ag_conc") !== "nenhum" : v !== "nenhum"; } catch (e) { return false; } }
+function px133Abas() {
+  let h = PX133.abasHtml;
+  if (!h) h = `<div class="seg-tabs" role="tablist">${(podeEditar("pax") ? [["lancar", "Estatística de Passageiros"]] : []).concat([["horario", "Análise"], ["alertas", "Alertas"], ["banco", "Banco de Dados"]]).map(([k, l]) => `<button role="tab" onclick="paxTab('${k}')">${l}</button>`).join("")}</div>`;
+  const d = document.createElement("div"); d.innerHTML = h; const seg = d.firstElementChild;
+  if (paxConfPode() && !seg.querySelector(".px133-tab")) seg.insertAdjacentHTML("afterbegin", `<button role="tab" class="px133-tab" onclick="paxTab('conf')">Conferência</button>`);
+  seg.querySelectorAll("button").forEach(b => { const on = PAX_STATE.tab === "conf" ? b.classList.contains("px133-tab") : false; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+  return seg.outerHTML;
+}
+function px133AbasPos() {   /* depois de pintar uma aba da estatística: Lançamentos → Estatística de Passageiros; Conferência na frente */
+  const seg = document.querySelector("#paxBody .op-topo .seg-tabs"); if (!seg) return;
+  seg.querySelectorAll("button").forEach(b => { if (/paxTab\('lancar'\)/.test(b.getAttribute("onclick") || "") && !/Estatística/.test(b.textContent)) b.textContent = "Estatística de Passageiros"; });
+  if (paxConfPode() && !seg.querySelector(".px133-tab")) seg.insertAdjacentHTML("afterbegin", `<button role="tab" class="px133-tab" onclick="paxTab('conf')">Conferência</button>`);
+  const c = seg.cloneNode(true); c.querySelectorAll(".px133-tab").forEach(b => b.remove()); c.querySelectorAll("button").forEach(b => { b.classList.remove("on"); b.removeAttribute("aria-selected"); }); PX133.abasHtml = c.outerHTML;
+}
+{ const p0 = paintPax; paintPax = function () {
+    const body = $("paxBody");
+    if (body && PAX_STATE.tab === "conf") {
+      if (!paxConfPode()) { PAX_STATE.tab = podeEditar("pax") ? "lancar" : "horario"; return paintPax(); }
+      session.pagAtual = "ag_conc.ven";
+      const a = $("paxActions"); if (a) a.innerHTML = "";
+      if (!body.querySelector(":scope > .px133-conf")) {
+        body.innerHTML = `<div class="op-topo px133-topo"><span class="grow"></span>${px133Abas()}</div>
+          <div class="px133-conf"><div class="px133-bar"><span class="sup">Conferência da viagem: vendas por linha, trecho, tipo de passagem e forma de pagamento · aprovação por administrador ou proprietário do módulo</span><span class="grow"></span><div class="page-actions" id="agVenActions"></div></div><div id="agVenBody"><div class="cap-empty"><p>Carregando…</p></div></div></div>`;
+        if (!PX133.resetFeito && MOD_RESET.ag_ven) { try { MOD_RESET.ag_ven(); } catch (e) {} PX133.resetFeito = true; }
+        renderAgVen();
+      } else { const t = body.querySelector(".px133-topo .seg-tabs"); if (t) t.outerHTML = px133Abas(); }
+      return;
+    }
+    if (session.pagAtual === "ag_conc.ven") session.pagAtual = "";
+    const r = p0.apply(this, arguments);
+    try { px133AbasPos(); } catch (e) {}
+    return r; };
+  window.paintPax = paintPax; }
+{ const t0 = window.paxTab; window.paxTab = function (t) {
+    if (t !== "conf") return t0.apply(this, arguments);
+    if (!paxConfPode()) return;
+    try { if (PAX_STATE.tab === "lancar" && PAX_UI.lote && paxLoteSujo()) paxRascSalva(true); } catch (e) {}
+    try { PAX_UI.bSel && PAX_UI.bSel.clear(); } catch (e) {}
+    PAX_STATE.tab = "conf"; paintPax(); window.scrollTo({ top: 0, behavior: "smooth" }); }; }
+{ const r0 = MOD_RESET.pax; MOD_RESET.pax = function () { const r = r0.apply(this, arguments); PX133.resetFeito = false; PX133.fora = false; PAX_STATE.tab = paxConfPode() ? "conf" : (podeEditar("pax") ? "lancar" : "horario"); return r; }; }
+/* gravação na lista "Agência — Vendas" a partir desta página: vale a permissão da página Conferência (ag_conc.ven) */
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path, body) {
+    const L = typeof AG_VEN_STATE !== "undefined" && AG_VEN_STATE.list;
+    if (session.modAtual === "pax" && L && String(path || "").includes(L.id)) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "ag_conc"; session.pagAtual = "ag_conc.ven"; try { return g0.apply(this, arguments); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+    return g0.apply(this, arguments); }; }
+/* rota antiga do Movimento Diário → aba Conferência (se a pessoa vê a Prestação de Contas) */
+{ const r0 = route; route = function () {
+    if (location.hash === "#/financeiro/agencia-conceicao/vendas") { const pm = MODULES.find(x => x.id === "pax"); if (pm && canSee(pm) && paxConfPode()) { PX133.fora = true; PX133.manter = false; location.replace(pm.path); return; } }
+    return r0.apply(this, arguments); }; }
+/* nomes */
+try { const m = MODULES.find(x => x.id === "pax"); if (m) m.name = PX133_NOME; } catch (e) {}
+try { INI_NOMES.pax = PX133_NOME; } catch (e) {}
+try { EXEC_ORIG_N.pax = PX133_NOME; } catch (e) {}
+try { CPX_FONTE_NOME.pax = PX133_NOME; } catch (e) {}
+try { dipNomeOrig.pax = PX133_NOME; } catch (e) {}
+try { EXEC_ROTAS.pax[1] = "Financeiro › " + PX133_NOME; } catch (e) {}
+try { const p = PAG_DEF.ag_conc.find(x => x.k === "ven"); if (p) p.n = "Conferência"; } catch (e) {}
+try { PERM_NOME.ag_conc = "Movimento de Caixa e Conferência"; } catch (e) {}
+try { Object.values(VIDM).forEach(v => { if (v && v.pre === "MD") v.nome = "Conferência"; }); } catch (e) {}
+PX133.fora = true;   /* entrada nova na página (link direto, voltar do navegador): abre na aba padrão */
+window.addEventListener("hashchange", () => { if (!/^#\/financeiro\/estatistica-de-passageiros/.test(location.hash)) PX133.fora = true; });
+try { const i0 = INI_IR.pax; if (typeof i0 === "function") INI_IR.pax = function () { PX133.manter = true; return i0.apply(this, arguments); }; } catch (e) {}   /* atalho do Início abre direto a folha do dia */
+{ const pp = pagePax; pagePax = function () { if (PX133.fora) { PX133.fora = false; if (!PX133.manter) { PX133.resetFeito = false; PAX_STATE.tab = paxConfPode() ? "conf" : (podeEditar("pax") ? "lancar" : "horario"); } } PX133.manter = false; return pp.apply(this, arguments).replace("<h1>Estatística de Passageiros</h1>", `<h1>${PX133_NOME}</h1>`)
+    .replace(/<p class="lead">Passageiros por viagem[^<]*<\/p>/, `<p class="lead">Conferência das viagens e estatística de passageiros: vendas e fechamento por linha e trecho, passageiros por viagem, dia e trecho, com a ocupação frente aos 46 lugares.</p>`); }; }
+{ const pa = pageAgentes; pageAgentes = function () { return pa.apply(this, arguments).replace(/<h3>Movimento Diário<\/h3><div class="area">[^<]*<\/div>/, `<h3>Conferência</h3><div class="area">Conferência da viagem: vendas por linha, trecho, tipo de passagem e pagamento (também dentro da Prestação de Contas das Viagens)</div>`)
+    .replace(/<h3>Estatística de Passageiros<\/h3><div class="area">[^<]*<\/div>/, `<h3>${PX133_NOME}</h3><div class="area">Conferência das viagens, passageiros por viagem, dia e trecho; importação da planilha mensal e exportação em Excel</div>`); }; }
+{ const pc = pageAgConc; pageAgConc = function () { return pc.apply(this, arguments).replace(/<h3>Movimento Diário<\/h3>/, "<h3>Conferência</h3>"); }; }
+{ const pv = pageAgVen; pageAgVen = function () { return pv.apply(this, arguments).split("Movimento Diário").join("Conferência"); }; }
+(function () { const st = document.createElement("style"); st.id = "erp-v014133"; st.textContent = `
+select[data-rico] > button{all:unset;display:contents}
+select option .op-c{display:flex;flex-direction:column;gap:1px;min-width:0;flex:1}
+select option .op-n{font-weight:700}
+select option .op-d{font-size:12px;font-weight:400;color:#5b6068;white-space:normal}
+select option .op-x{display:none}
+selectedcontent .op-d{display:none}selectedcontent .op-c{flex-direction:row}
+.agv-od{display:flex;gap:6px;min-width:0}.agv-od select{flex:1 1 50%;min-width:0}
+@media (max-width:760px){.agv-od{flex-direction:column}.agv-od select,.agh-cel select,.agh-cel input{min-height:44px;font-size:16px}}
+.px133-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 14px}.px133-bar .page-actions{margin:0}`; document.head.appendChild(st); })();
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -60511,6 +60652,7 @@ CONFIG.version = "v0.14.129";   /* celular: blocos de menu sem destaque preso de
 CONFIG.version = "v0.14.130";   /* CAP: Transferências recebidas no lugar de Favoritos; comprovantes no pacote do mês; Histórico do funcionário; SP.delete */
 CONFIG.version = "v0.14.131";   /* Estatística de Passageiros: trechos alinhados no Banco de Dados; rolagem sem laço do quadro de filtros */
 CONFIG.version = "v0.14.132";   /* Movimento de Caixa: Histórico em lista, com Outros que entra na lista; administrador edita e exclui */
+CONFIG.version = "v0.14.133";   /* Prestação de Contas das Viagens: Conferência (ex-Movimento Diário) como 1ª aba; listas de Linha/Horário/Trecho com descrição */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

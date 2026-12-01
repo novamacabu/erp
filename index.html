@@ -60803,6 +60803,111 @@ function px140Linhas(x, tr) {
     return r;
   }; }
 
+/* =====================================================================
+   v0.14.141 (Rafael, 01/12 19:29) · Movimento de Caixa no padrão do Movimento Diário
+   1. Modelo Excel: mesmo padrão do modelo da Conferência e da Planilha de Emergência da Estatística — logo, título,
+      instruções, faixa laranja, cabeçalho azul-marinho, cores (branco digitar · azul lista · laranja calculado · cinza
+      observações), Dia da Semana com fórmula, listas numa aba oculta. Histórico em lista (as mesmas opções da tela,
+      agrupadas; outro texto é aceito com aviso) e coluna Complemento — ao importar, vira "Histórico · complemento", como na tela.
+   2. Folha A4 em branco: mesmo padrão do Resumo do Movimento Diário (v0.14.138) — Arial, letras de 10 a 22 px, texto e linhas
+      escuros, logo oficial, Nº e Folha __ de __, Histórico com as opções impressas para marcar o código.
+   ===================================================================== */
+{ const d0 = lancXlDefs; lancXlDefs = function (d) { const r = d0.apply(this, arguments);
+    if (d && d.k === "agmov" && !r.some(x => x.k === "hc")) { const i = r.findIndex(x => x.k === "h"); r.splice(i + 1, 0, { src: "col", c: { k: "hc", lbl: "Complemento", tipo: "text" }, k: "hc", h: "Complemento", tipo: "text", xl: "texto", obrig: false, nota: "" }); }
+    return r; }; }
+{ const m0 = lancXlMontar; lancXlMontar = async function (k, linhas) {
+    if (k === "agmov") (linhas || []).forEach(L => { const l = L.lin || {}, h = String(l.h == null ? "" : l.h).trim(), c = String(l.hc == null ? "" : l.hc).trim();
+      l.h = h && c ? `${h} · ${c}` : h || c; delete l.hc; });
+    const G = await m0.apply(this, arguments);
+    if (k === "agmov") (G || []).forEach(g => (g.lv || g.linhas || []).forEach(l => { delete l.hc; }));
+    return G; }; }
+async function agmovXlModelo() {
+  try { if (typeof aghCarregar === "function") await aghCarregar(); } catch (e) {}
+  const d = LANC.agmov, defs = lancXlDefs(d), H = k => (defs.find(x => x.k === k) || {}).h || k;
+  const COLS = [[H("Data"), 14, "m"], ["Dia da Semana", 13, "f"], [H("SubAgencia"), 24, "l"], [H("Municipio"), 20, "l"], [H("Turno"), 13, "l"], [H("Caixa"), 26, "m"], [H("SaldoAnterior"), 16, "m"], [H("h"), 34, "l"], ["Complemento", 28, "m"], [H("e"), 16, "m"], [H("s"), 16, "m"], ["Observações", 30, "o"]];
+  const temMun = defs.some(x => x.k === "Municipio"); if (!temMun) COLS.splice(3, 1);
+  const ix = h => COLS.findIndex(c => c[0] === h) + 1, L = h => px5Col(ix(h));
+  const { wb } = await xlsxNovo(), NAVY = "FF0F1E3A", ORANGE = "FFD6421F", LIN = "FFB8C0CC", CINZA = "FF5B6068", N = 300, R0 = 5, NC = COLS.length, hoje = new Date();
+  const fill = c => ({ type: "pattern", pattern: "solid", fgColor: { argb: c } }), brd = { top: { style: "thin", color: { argb: LIN } }, bottom: { style: "thin", color: { argb: LIN } }, left: { style: "thin", color: { argb: LIN } }, right: { style: "thin", color: { argb: LIN } } };
+  wb.company = "Transportadora Nova Macabu"; wb.title = "Movimento de Caixa";
+  const ws = wb.addWorksheet(d.xl.aba || "Movimento de Caixa", { views: [{ state: "frozen", ySplit: 4, showGridLines: false }], properties: { tabColor: { argb: NAVY } },
+    pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true, fitToWidth: 1, fitToHeight: 0, printTitlesRow: "4:4", horizontalCentered: true, margins: { left: 0.4, right: 0.4, top: 0.5, bottom: 0.6, header: 0.2, footer: 0.25 } } });
+  const wl = wb.addWorksheet("Listas", { state: "veryHidden" });
+  let col = 1; const nome = (n, vals) => { const C = px5Col(col); (vals.length ? vals : [""]).forEach((v, i) => { wl.getCell(i + 1, col).value = v; }); wb.definedNames.add(`Listas!$${C}$1:$${C}$${Math.max(1, vals.length)}`, n); col++; };
+  const ops = (typeof aghOpcoes === "function" ? aghOpcoes() : []).map(o => o.n).filter(Boolean);
+  const subs = lancSubs(), turnos = lancTurnos(), muns = temMun && typeof lancMunicipios === "function" ? lancMunicipios() : [];
+  nome("AGENCIAS", subs); nome("TURNOS", turnos); if (muns.length) nome("MUNICIPIOS", muns); nome("HISTORICOS", ops);
+  ws.getRow(1).height = 30; ws.getRow(2).height = 46; ws.getRow(3).height = 4;
+  const logo = await ctbLogoPng().catch(() => null); if (logo) { const id = wb.addImage({ base64: logo.url, extension: "png" }); ws.addImage(id, { tl: { col: 0.1, row: 0.15 }, ext: { width: Math.min(170, Math.round(56 * logo.w / Math.max(logo.h, 1))), height: 56 } }); }
+  ws.mergeCells(1, 3, 1, NC); const t = ws.getCell(1, 3); t.value = "Movimento de Caixa · Modelo para lançar offline"; t.font = { bold: true, size: 16, color: { argb: NAVY } }; t.alignment = { vertical: "middle", horizontal: "left" };
+  ws.mergeCells(2, 3, 2, NC); const s = ws.getCell(2, 3);
+  s.value = "Uma linha por lançamento do caixa. Data, Agência, Município, Turno, Caixa e Saldo anterior podem ficar só na 1ª linha de cada movimento: as seguintes herdam. Histórico: escolha na lista (outro texto é aceito com aviso); o Complemento é opcional e entra como \"Histórico · complemento\". Cada linha leva valor na Entrada OU na Saída. Saldo anterior vazio = o último saldo da agência no ERP. Cores: branco = digitar · azul = escolher na lista · laranja = calculado · cinza = observações. Depois: Movimento de Caixa › Importar Excel.";
+  s.font = { size: 10, color: { argb: CINZA } }; s.alignment = { wrapText: true, vertical: "middle", horizontal: "left" };
+  for (let i = 1; i <= NC; i++) ws.getCell(3, i).fill = fill(ORANGE);
+  const hr = ws.getRow(4); hr.height = 34; COLS.forEach(([h, w], i) => { const c = hr.getCell(i + 1); c.value = h; c.font = { bold: true, size: 12, color: { argb: "FFFFFFFF" } }; c.fill = fill(NAVY); c.alignment = { vertical: "middle", horizontal: "center", wrapText: true }; c.border = brd; ws.getColumn(i + 1).width = w; });
+  const iD = ix(H("Data")), iDia = ix("Dia da Semana"), iE = ix(H("e")), iS = ix(H("s")), iSa = ix(H("SaldoAnterior")), iObs = ix("Observações"), iH = ix(H("h")), iC = ix("Complemento");
+  for (let r = R0; r < R0 + N; r++) { const row = ws.getRow(r); row.height = 20;
+    COLS.forEach(([, , tp], i) => { const c = row.getCell(i + 1); c.border = brd; c.fill = fill(PX5_COR[tp]); c.font = { size: 12 }; c.alignment = { vertical: "middle", horizontal: "center" }; });
+    const C = k => row.getCell(k);
+    C(iD).numFmt = "[$-416]dd-mmm-yy;@"; [iE, iS, iSa].forEach(k => { C(k).numFmt = '"R$" #,##0.00'; });
+    C(iDia).value = { formula: `IF($${px5Col(iD)}${r}="","",CHOOSE(WEEKDAY($${px5Col(iD)}${r}),"Dom","Seg","Ter","Qua","Qui","Sex","Sáb"))` };
+    [iH, iC, iObs].forEach(k => { C(k).alignment = { vertical: "middle", horizontal: "left", wrapText: true }; }); }
+  const r1 = R0, rN = R0 + N - 1, fx = C => `${C}${r1}:${C}${rN}`, dv = (C, v) => ws.dataValidations.add(fx(C), v);
+  const aviso = (titulo, msg) => ({ showErrorMessage: true, errorStyle: "warning", errorTitle: titulo, error: msg });
+  dv(px5Col(iD), { type: "date", allowBlank: true, operator: "greaterThan", formulae: [new Date(2020, 0, 1)], showErrorMessage: true, errorTitle: "Data", error: "Digite a data como dia/mês/ano (ex.: 25/11/2026)." });
+  if (subs.length) dv(L(H("SubAgencia")), Object.assign({ type: "list", allowBlank: true, formulae: ["AGENCIAS"] }, aviso("Agência", "Escolha uma agência da lista.")));
+  if (muns.length) dv(L(H("Municipio")), Object.assign({ type: "list", allowBlank: true, formulae: ["MUNICIPIOS"] }, aviso("Município", "Escolha um município da lista.")));
+  if (turnos.length) dv(L(H("Turno")), Object.assign({ type: "list", allowBlank: true, formulae: ["TURNOS"] }, aviso("Turno", "Escolha um turno da lista.")));
+  if (ops.length) dv(L(H("h")), Object.assign({ type: "list", allowBlank: true, formulae: ["HISTORICOS"] }, aviso("Histórico", "Este histórico não está na lista. Continuar assim mesmo? (no ERP ele entra como Outros)")));
+  [iE, iS, iSa].forEach(k => dv(px5Col(k), { type: "decimal", allowBlank: true, operator: "greaterThanOrEqual", formulae: [0], showErrorMessage: true, errorTitle: COLS[k - 1][0], error: "Use um valor em reais (zero ou mais)." }));
+  ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: NC } };
+  const rf = R0 + N + 1; ws.mergeCells(rf, 1, rf, NC); const fc = ws.getCell(rf, 1);
+  fc.value = `Transportadora Nova Macabu · Movimento de Caixa · gerado pelo ERP NMB em ${hoje.toLocaleDateString("pt-BR")}`; fc.font = { size: 9, color: { argb: CINZA } }; fc.alignment = { horizontal: "left" };
+  ws.headerFooter = { oddFooter: `&L&8Transportadora Nova Macabu · ERP NMB · Movimento de Caixa&R&8Página &P de &N` };
+  wb.views = [{ activeTab: 0 }];
+  return wb;
+}
+{ const m0 = lancXlModelo; lancXlModelo = async function (k) { return k === "agmov" ? agmovXlModelo() : m0.apply(this, arguments); }; }
+/* ---- 2 · Folha A4 ---- */
+const AGMOV_RES_CSS = AGV_RES_CSS + `
+table.rs td.hn{font-size:10px;color:#333!important;text-align:center}
+.rs-fim{display:grid;grid-template-columns:1.2fr 1fr;gap:10px;margin-top:10px}
+.rs-fim .rs-bx{margin-top:0}
+.rs-sd{border:1.5px solid #222}
+.rs-sd div{display:flex;justify-content:space-between;align-items:flex-end;padding:6px 10px;border-bottom:1px solid #444;font-size:11.5px;min-height:28px}
+.rs-sd div:last-child{border-bottom:0;font-weight:700;background:#E8EBF0}
+.rs-hist{border:1.5px solid #222;margin-bottom:10px;font-size:10.5px;line-height:1.5;padding:5px 8px}
+.rs-hist b{font-size:10px;letter-spacing:.04em;text-transform:uppercase}
+.rs-hist span{white-space:nowrap;margin-right:10px}
+.rs-hist i{font-style:normal;font-weight:700;display:inline-block;min-width:22px;text-align:center;border:1.2px solid #111;border-radius:3px;margin-right:4px;font-size:10px;padding:0 3px}`;
+const AGMOV_RES_LINHAS = 15;
+function agmovResumoHtml() {
+  const op = arr => `<div class="op">${(arr || []).filter(Boolean).slice(0, 6).map(v => `<span>${esc(v)}</span>`).join("")}<span>Outro: __________</span></div>`;
+  let subs = [], turnos = [], muns = []; try { subs = lancSubs(); } catch (e) {} try { turnos = lancTurnos(); } catch (e) {} try { muns = lancMunicipios(); } catch (e) {}
+  let ops = []; try { ops = aghOpcoes(); } catch (e) {}
+  let n = 0; const cod = new Map(); ["e", "s", "es"].forEach(t => ops.filter(o => o.t === t).forEach(o => cod.set(o.n, ++n)));
+  const grupos = ["e", "s", "es"].map(t => { const g = ops.filter(o => o.t === t); return g.length ? `<div><b>${esc(AGH_GR[t])}:</b> ${g.map(o => `<span><i>${cod.get(o.n)}</i>${esc(o.n)}</span>`).join("")}</div>` : ""; }).join("");
+  const nl = (typeof horSafari === "function" && horSafari()) ? 12 : AGMOV_RES_LINHAS;
+  const lin = Array.from({ length: nl }, (_, i) => `<tr><td class="hn">${i + 1}</td><td></td><td></td><td></td><td class="rsv">R$</td><td class="rsv">R$</td></tr>`).join("");
+  return `<div class="pg rs-w">
+    <div class="rs-cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div class="t"><h1>Movimento de Caixa</h1><div class="s">Folha para preencher à mão quando o sistema não estiver disponível · depois lance no ERP</div></div><div class="bx">Nº</div><div class="bx">Folha ___ de ___</div></div>
+    <div class="rs-id"><div class="s2"><div class="k">Data *</div><div class="dt">____ / ____ / ________</div></div><div class="s2"><div class="k">Caixa (responsável) *</div></div><div class="s2"><div class="k">Saldo anterior</div><div class="dt" style="letter-spacing:0">R$</div></div>
+      <div class="s2"><div class="k">Agência / sub-agência *</div>${op(subs)}</div><div class="s2"><div class="k">Turno</div>${op(turnos)}</div><div class="s2"><div class="k">Município *</div>${op(muns)}</div></div>
+    ${ops.length ? `<div class="rs-hist">${grupos}</div>` : ""}
+    <table class="rs"><colgroup><col style="width:5%"><col style="width:7%"><col style="width:29%"><col style="width:27%"><col style="width:16%"><col style="width:16%"></colgroup>
+      <thead><tr><th>#</th><th>Cód.</th><th>Histórico</th><th>Complemento</th><th>Entrada</th><th>Saída</th></tr></thead>
+      <tbody>${lin}<tr class="tot"><td colspan="4" style="text-align:left">Totais</td><td class="rsv">R$</td><td class="rsv">R$</td></tr></tbody></table>
+    <div class="rs-fim"><div class="rs-bx"><div class="rs-k">Observações</div><i></i><i></i><i></i></div>
+      <div class="rs-sd"><div><span>Saldo anterior</span><span>R$ ______________</span></div><div><span>(+) Entradas</span><span>R$ ______________</span></div><div><span>(−) Saídas</span><span>R$ ______________</span></div><div><span>(=) Saldo atual</span><span>R$ ______________</span></div></div></div>
+    <div class="rs-as"><div>Caixa<b>nome e assinatura</b></div><div>Conferido por<b>administrador</b></div><div>Lançado no ERP em<b>data e quem lançou</b></div></div>
+    <div class="rs-dica"><b>Histórico:</b> escreva o código da lista acima (ou o texto, se for outro) e, se quiser, um complemento. <b>Cada linha</b> leva valor na Entrada <b>ou</b> na Saída. <b>Saldo atual</b> = saldo anterior + entradas − saídas. Depois, lance no ERP em Movimento de Caixa › + Novo movimento e guarde esta folha com o caixa do dia. Faltou linha? Continue numa segunda folha. * obrigatório.</div>
+  </div>`;
+}
+window.agmovFolhaBranco = () => {
+  const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+  printDoc({ titulo: "Movimento de Caixa - folha em branco", html: agmovResumoHtml(), fonte: 11, umaPagina: true, css: AGMOV_RES_CSS });
+};
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61068,6 +61173,7 @@ CONFIG.version = "v0.14.137";   /* Relatório de Viagem: Arial, texto centraliza
 CONFIG.version = "v0.14.138";   /* Relatório de Viagem 2 por folha com letras maiores; Resumo do Movimento Diário refeito para leitura na impressão */
 CONFIG.version = "v0.14.139";   /* CAP › Fornecedores sem lançamentos de funcionário (ficam na aba Funcionários) */
 CONFIG.version = "v0.14.140";   /* Banco de Dados: trechos como linhas da própria tabela; asterisco de Relatório sem quebra */
+CONFIG.version = "v0.14.141";   /* Movimento de Caixa: modelo Excel e folha A4 no padrão do Movimento Diário */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

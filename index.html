@@ -62430,6 +62430,1009 @@ function agvDono165() { try { return !!(session.n1 || permModulo("ag_conc") === 
     try { if (k === "agven") document.querySelectorAll("#agVenBody p.cap-dica").forEach(p => { if (/Quem tem Editar altera e exclui até a aprovação/.test(p.textContent)) p.textContent = "Aprovação por administradores ou pelo proprietário do módulo. Fechamento salvo só é alterado ou excluído por administradores e pelo proprietário do módulo; quem tem Editar lança fechamentos novos."; }); } catch (e) {}
     return r; }; }
 
+/* =====================================================================
+   v0.14.166 (Rafael, 02/12 19:21) · Diretoria › Diário Oficial › Trechos: comentários
+   - A coluna "Observação" sai da tabela de trechos.
+   - No cadastro do trecho, o campo vira lançamento de comentários (autor, data), com editar e excluir por
+     administradores e proprietários do módulo (quem escreveu edita o seu), como em Terceiros e na CAP.
+   - Os comentários ficam em "ERP — Parâmetros" › do_tr_com (por id do trecho); o texto antigo da Observação
+     aparece como "Texto anterior" e só é apagado por quem pode excluir.
+   ===================================================================== */
+const DOCM = { map: null, edit: null, tid: null };
+const dtcEu = () => normEmail((session.me && (session.me.mail || session.me.userPrincipalName)) || "");
+const dtcAdm = () => !!session.n1 || permModulo("diario") === "proprietario";
+const dtcPode = h => doEd() && (dtcAdm() || (h && h.e && dtcEu() && normEmail(h.e) === dtcEu()));
+const dtcFmt = d => { try { return d ? new Date(d).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : ""; } catch (e) { return ""; } };
+async function dtcLer(force) { if (DOCM.map && !force) return DOCM.map; const p = await erpParamLer("do_tr_com", !!force); if (p === undefined) throw new Error("não foi possível ler os comentários agora"); DOCM.map = (p && p.valor && typeof p.valor === "object") ? p.valor : {}; return DOCM.map; }
+async function dtcGravar(tid, lista) { const m = await dtcLer(true); if (lista && lista.length) m[tid] = lista; else delete m[tid]; await erpParamGravar("do_tr_com", m); DOCM.map = m; }
+function dtcLista(tid) { const t = DO.trechos.find(x => x._id === String(tid)); const L = ((DOCM.map || {})[tid] || []).slice(); if (t && t.Observacao && String(t.Observacao).trim()) L.unshift({ texto: String(t.Observacao), legado: true }); return L; }
+function dtcHtml(tid) {
+  const L = dtcLista(tid);
+  const itens = L.map((h, i) => ({ h, i })).reverse().map(({ h, i }) => {
+    const pode = h.legado ? dtcAdm() : dtcPode(h);
+    const acoes = pode ? `<span class="pb-hist-acoes">${h.legado ? "" : `<button type="button" class="btn-copy" title="Editar comentário" onclick="dtcEditar('${esc(tid)}',${i})">✎</button>`}<button type="button" class="btn-copy" title="Excluir comentário" onclick="dtcRemover('${esc(tid)}',${i})">×</button></span>` : "";
+    const ed = h.ed ? ` <span class="sup">· editado em ${esc(dtcFmt(h.ed.em))} por ${esc(h.ed.por || "—")}</span>` : "";
+    const quem = h.legado ? `<b>Texto anterior</b>` : `<b>${esc(h.autor || "—")}</b> · <span class="sup">${esc(dtcFmt(h.data))}</span>`;
+    if (DOCM.edit === i) return `<li><div class="pb-hist-top">${quem}</div><textarea id="dtcEd" rows="2" maxlength="1500">${esc(h.texto || "")}</textarea><div style="margin-top:6px"><button type="button" class="btn sm primary" onclick="dtcOk('${esc(tid)}')">Ok</button> <button type="button" class="btn sm ghost" onclick="DOCM.edit=null; dtcPintar()">Cancelar</button></div></li>`;
+    return `<li><div class="pb-hist-top">${quem}${ed}${acoes}</div><div class="pb-hist-txt">${esc(h.texto || "").replace(/\n/g, "<br>")}</div></li>`;
+  }).join("");
+  return `${itens ? `<ul class="pb-hist">${itens}</ul>` : `<div class="sup" style="padding:6px 0">Nenhum comentário ainda.</div>`}${doEd() ? `<textarea id="dtcNova" rows="2" maxlength="1500" placeholder="Escreva um comentário (fica no histórico, com seu nome e a data)"></textarea><div style="margin-top:6px;display:flex;justify-content:flex-end"><button type="button" class="btn sm primary" id="dtcGo" onclick="dtcLancar('${esc(tid)}')">Adicionar comentário</button></div>` : ""}`;
+}
+window.dtcPintar = () => { const el = $("dtcBox"); if (el && DOCM.tid) el.innerHTML = dtcHtml(DOCM.tid); };
+window.dtcLancar = async tid => { const t = $("dtcNova"), v = String((t && t.value) || "").trim(); if (!v) { toast("Escreva o comentário antes de adicionar."); return; } const bt = $("dtcGo"); if (bt) bt.disabled = true;
+  try { const L = ((await dtcLer(true))[tid] || []).concat([{ autor: (session.me && session.me.displayName) || "—", e: dtcEu(), data: new Date().toISOString(), texto: v.slice(0, 1500) }]); await dtcGravar(tid, L); dtcPintar(); toast("Comentário adicionado."); }
+  catch (e) { toast("Não foi possível gravar o comentário: " + e.message, 8000); if (bt) bt.disabled = false; } };
+window.dtcEditar = (tid, i) => { DOCM.edit = i; dtcPintar(); const t = $("dtcEd"); if (t) t.focus(); };
+window.dtcOk = async tid => { const i = DOCM.edit; if (i == null) return; const v = String(($("dtcEd") || {}).value || "").trim(); if (!v) { toast("O comentário não pode ficar vazio. Para tirar, use o ×."); return; }
+  const L = dtcLista(tid), h = L[i]; if (!h || h.legado || !dtcPode(h)) { DOCM.edit = null; dtcPintar(); return; }
+  const leg = L.filter(x => x.legado).length, k = i - leg;   /* índice na lista gravada (o texto anterior fica na frente) */
+  try { const G = ((await dtcLer(true))[tid] || []).slice(); if (G[k] && G[k].texto !== v) G[k] = Object.assign({}, G[k], { texto: v, ed: { por: (session.me && session.me.displayName) || "—", e: dtcEu(), em: new Date().toISOString() } }); await dtcGravar(tid, G); DOCM.edit = null; dtcPintar(); toast("Comentário alterado."); }
+  catch (e) { toast("Não foi possível alterar: " + e.message, 8000); } };
+window.dtcRemover = async (tid, i) => { const L = dtcLista(tid), h = L[i]; if (!h) return; if (h.legado ? !dtcAdm() : !dtcPode(h)) return;
+  if (!(await erpConfirmar({ titulo: "Excluir comentário", html: h.legado ? "Excluir o texto anterior da Observação deste trecho?" : "Excluir este comentário?", sim: "Excluir", perigo: true, volta: true }))) return;
+  try {
+    if (h.legado) { const t = DO.trechos.find(x => x._id === String(tid)); await SP.update(DO.site.id, DO.lists.tr.id, tid, { Observacao: null }); if (t) t.Observacao = null; const o = $("dtObs"); if (o) o.value = ""; }
+    else { const leg = L.filter(x => x.legado).length, G = ((await dtcLer(true))[tid] || []).slice(); G.splice(i - leg, 1); await dtcGravar(tid, G); }
+    DOCM.edit = null; dtcPintar(); toast("Comentário excluído.");
+  } catch (e) { toast("Não foi possível excluir: " + e.message, 8000); } };
+/* formulário: o campo Observação vira a caixa de comentários (o valor antigo segue num campo oculto, para o Salvar não apagá-lo) */
+{ const f0 = doTrForm; doTrForm = function (pid, tid) {
+    const r = f0.apply(this, arguments);
+    setTimeout(() => {
+      const o = $("dtObs"); if (!o) return; const fld = o.closest(".field"); if (!fld) return;
+      const hid = `<input type="hidden" id="dtObs" value="${esc(o.value || "")}">`;
+      const t = tid ? DO.trechos.find(x => x._id === String(tid)) : null;
+      DOCM.tid = t ? t._id : null; DOCM.edit = null;
+      fld.outerHTML = `<div class="field full" id="dtcField">${hid}<label>Comentários</label><div id="dtcBox">${t ? `<p class="sup">Lendo…</p>` : `<div class="sup" style="padding:6px 0">Salve o trecho para lançar comentários.</div>`}</div><div class="hint">Lançamentos com nome e data. Editar e excluir: administradores e proprietários do módulo (quem escreveu edita o seu).</div></div>`;
+      if (t) dtcLer(true).then(() => dtcPintar()).catch(e => { const b = $("dtcBox"); if (b) b.innerHTML = `<div class="sup">Não foi possível ler os comentários: ${esc(e.message)}</div>`; });
+    }, 0);
+    return r;
+  }; window.doTrForm = doTrForm; }
+/* tabela: a observação sai da coluna Ponto B (doTrLin é const: a pintura tira o texto depois de montada) */
+{ const p0 = doPintar; doPintar = function () { const r = p0.apply(this, arguments); try { if (DO.aba === "trechos") { const obs = new Set(DO.trechos.map(t => String(t.Observacao || "").trim()).filter(Boolean)); document.querySelectorAll("#doBody table.do-t tbody td > div.sup").forEach(d => { if (obs.has(d.textContent.trim())) d.remove(); }); } } catch (e) {} return r; }; window.doPintar = doPintar; }
+/* =====================================================================
+   v0.14.167 (Rafael, 02/12 19:21) · Movimento Diário: abas novas e Agentes Financeiros
+   - Abas: Relatório de Viagem · Conferência · Movimento de Caixa · Central de Comando (Estatística de Passageiros ·
+     Análise · Alertas · Banco de Dados) · Banco de Dados · RNC · Painel.
+   - Movimento de Caixa sai de Agentes Financeiros e vira aba (o endereço antigo leva à aba); Controle de Roletas sai do
+     menu e dos cartões (o código e a lista ficam; o endereço continua funcionando por link direto).
+   - Permissão por página: as abas novas entram em Usuários e permissões (Movimento Diário). Movimento de Caixa sem definir
+     segue a página antiga (Movimento de Caixa › Movimento de Caixa).
+   - O conteúdo das abas Relatório de Viagem, Banco de Dados, RNC e Painel é registrado em MD167.render pelas versões seguintes.
+   ===================================================================== */
+const MD167 = { top: [["rv", "Relatório de Viagem"], ["conf", "Conferência"], ["caixa", "Movimento de Caixa"], ["cc", "Central de Comando"], ["bd", "Banco de Dados"], ["rnc", "RNC"], ["mdpainel", "Painel"]],
+  cc: [["lancar", "Estatística de Passageiros"], ["horario", "Análise"], ["alertas", "Alertas"], ["banco", "Banco de Dados"]],
+  novas: ["rv", "caixa", "bd", "rnc", "mdpainel"], render: {}, abrirEm: "", caixaReset: false };
+MD167.ccKeys = MD167.cc.map(x => x[0]).concat(["importar", "hist", "dia", "trecho", "painel"]);
+PAG_DEF.pax.push({ k: "rv", n: "Relatório de Viagem (relatórios dos motoristas e Controle de IDs)", aba: "paxTab('rv')" },
+  { k: "caixa", n: "Movimento de Caixa (sem definir: segue Movimento de Caixa › Movimento de Caixa)", aba: "paxTab('caixa')" },
+  { k: "bd", n: "Banco de Dados da Conferência (tabela plana para editar e exportar)", aba: "paxTab('bd')" },
+  { k: "rnc", n: "RNC — Relatórios de Não Conformidade", aba: "paxTab('rnc')" },
+  { k: "mdpainel", n: "Painel (dashboard executivo)", aba: "paxTab('mdpainel')" });
+{ const v0 = permPagValor; permPagValor = function (mid, k, perm) {
+    if (!perm && mid === "ag_conc" && k === "mov") { const v = v0("pax", "caixa"); if (v != null) return v; }
+    if (!perm && mid === "pax" && k === "caixa") { const v = v0("pax", "caixa"); if (v != null) return v; const a = v0("ag_conc", "mov"); return a != null ? a : (session.nivel && session.nivel !== "sem" ? window.permModuloSo("ag_conc") : "nenhum"); }
+    return v0.apply(this, arguments); }; }
+function md167Pode(k) {
+  if (session.n1) return true;
+  if (k === "cc") return MD167.cc.some(([x]) => px151Pode(x));
+  if (PX151_ORD.includes(k)) return px151Pode(k);
+  if (k === "caixa") { const v = permPagValor("pax", "caixa"); return !!v && v !== "nenhum"; }
+  return pagNivel("pax", k) !== "nenhum";
+}
+function md167Grupo(t) { return MD167.ccKeys.includes(t) ? "cc" : t; }
+function md167Primeira() { const ks = MD167.top.map(x => x[0]); for (const k of ks) { if (k === "cc") { const c = MD167.cc.find(([x]) => px151Pode(x)); if (c) return c[0]; } else if (md167Pode(k)) return k; } return ""; }
+function md167Barra() {
+  const t = PAX_STATE.tab === "importar" ? "lancar" : PAX_STATE.tab, g = md167Grupo(t);
+  const bt = (k, l, on) => `<button role="tab" class="${on ? "on" : ""}${k === "conf" ? " px133-tab" : ""}" aria-selected="${on}" onclick="paxTab('${k}')">${l}</button>`;
+  const top = `<div class="seg-tabs md167-top" role="tablist" data-md167="1">${MD167.top.filter(([k]) => md167Pode(k)).map(([k, l]) => bt(k, l, g === k)).join("")}</div>`;
+  const sub = g === "cc" ? `<div class="op-topo md167-sub"><span class="sup md167-sub-t">Central de Comando</span><span class="grow"></span><div class="seg-tabs" role="tablist" data-md167="2">${MD167.cc.filter(([k]) => px151Pode(k)).map(([k, l]) => bt(k, l, t === k)).join("")}</div></div>` : "";
+  return { top, sub };
+}
+function md167Topo() { const b = md167Barra(); return `<div class="op-topo px133-topo md167-topo"><span class="grow"></span>${b.top}</div>${b.sub}`; }
+/* conteúdo da aba Movimento de Caixa: a página do Movimento de Caixa dentro do módulo (como a Conferência na v0.14.133) */
+MD167.render.caixa = function (body) {
+  session.pagAtual = "ag_conc.mov";
+  body.innerHTML = `${md167Topo()}<div class="md167-conf md167-caixa"><div class="px133-bar"><span class="sup">Movimento de caixa da agência: entradas e saídas do dia, com as vendas da Conferência · aprovação por administrador ou proprietário do módulo</span><span class="grow"></span><div class="page-actions" id="agMovActions"></div></div><div id="agMovBody"><div class="cap-empty"><p>Carregando…</p></div></div></div>`;
+  if (!MD167.caixaReset && MOD_RESET.ag_mov) { try { MOD_RESET.ag_mov(); } catch (e) {} MD167.caixaReset = true; }
+  renderAgMov();
+};
+{ const p0 = paintPax; paintPax = function () {
+    const body = $("paxBody"); if (!body) return;
+    let t = PAX_STATE.tab;
+    if (!session.n1 && (MD167.novas.includes(t) || t === "cc") && !md167Pode(t)) { const alt = md167Primeira(); if (!alt) { session.pagAtual = ""; const a = $("paxActions"); if (a) a.innerHTML = ""; body.innerHTML = PAG_SEM; return; } PAX_STATE.tab = t = alt; }
+    if (t === "cc") { PAX_STATE.tab = t = (MD167.cc.find(([x]) => px151Pode(x)) || ["horario"])[0]; }
+    if (MD167.novas.includes(t)) {
+      session.pagAtual = t === "caixa" ? "ag_conc.mov" : `pax.${t}`;
+      const a = $("paxActions"); if (a) a.innerHTML = "";
+      const f = MD167.render[t];
+      if (f) { if (t === "caixa" && body.querySelector(":scope > .md167-caixa")) { const tp = body.querySelector(".md167-topo"); if (tp) tp.outerHTML = md167Topo(); return; } f(body); }
+      else body.innerHTML = `${md167Topo()}<div class="cap-empty"><h3>${esc(MD167.top.find(x => x[0] === t)[1])}</h3><p>Em construção.</p></div>`;
+      return;
+    }
+    const r = p0.apply(this, arguments);
+    try {
+      const b = md167Barra(), topo = body.querySelector(":scope > .op-topo");
+      if (topo) { topo.querySelectorAll(":scope > .seg-tabs").forEach(s => s.remove()); topo.insertAdjacentHTML("beforeend", b.top); topo.classList.add("md167-topo"); }
+      const old = body.querySelector(":scope > .md167-sub"); if (old) old.remove();
+      if (b.sub && topo) topo.insertAdjacentHTML("afterend", b.sub);
+    } catch (e) { console.warn("md167 abas", e); }
+    return r; };
+  window.paintPax = paintPax; }
+{ const t0 = window.paxTab; window.paxTab = function (t) {
+    if (!MD167.novas.includes(t) && t !== "cc") return t0.apply(this, arguments);
+    if (!session.n1 && !md167Pode(t)) { toast("Sem acesso a esta página."); return; }
+    try { if (PAX_STATE.tab === "lancar" && PAX_UI.lote && paxLoteSujo()) paxRascSalva(true); } catch (e) {}
+    try { PAX_UI.bSel && PAX_UI.bSel.clear(); } catch (e) {}
+    PAX_STATE.tab = t; paintPax(); window.scrollTo({ top: 0, behavior: "smooth" }); }; }
+{ const r0 = MOD_RESET.pax; MOD_RESET.pax = function () { const r = r0.apply(this, arguments); MD167.caixaReset = false; if (!paxConfPode() && !podeEditar("pax")) { const k = md167Primeira(); if (k) PAX_STATE.tab = k; } return r; }; }
+{ const pp = pagePax; pagePax = function () { const r = pp.apply(this, arguments); if (MD167.abrirEm) { PAX_STATE.tab = MD167.abrirEm; MD167.abrirEm = ""; } return r; }; }
+/* gravação na lista "Agência — Movimentos" a partir do módulo: vale a permissão da página Movimento de Caixa */
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path, body) {
+    const L = typeof AG_MOV_STATE !== "undefined" && AG_MOV_STATE.list;
+    if (session.modAtual === "pax" && L && String(path || "").includes(L.id)) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "ag_conc"; session.pagAtual = "ag_conc.mov"; try { return g0.apply(this, arguments); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+    return g0.apply(this, arguments); }; }
+/* endereço antigo do Movimento de Caixa → aba (para quem vê o Movimento Diário) */
+{ const r0 = route; route = function () {
+    if (location.hash === "#/financeiro/movimento-de-caixa") { const pm = MODULES.find(x => x.id === "pax"); if (pm && canSee(pm) && md167Pode("caixa")) { PX133.fora = true; PX133.manter = false; MD167.abrirEm = "caixa"; location.replace(pm.path); return; } }
+    return r0.apply(this, arguments); }; }
+/* Agentes Financeiros: sem Controle de Roletas; sem Movimento de Caixa para quem o vê como aba */
+{ const pa = pageAgentes; pageAgentes = function () {
+    let h = pa.apply(this, arguments);
+    try { h = h.replace(/<a class="tile" href="#\/financeiro\/controle-de-roletas">[\s\S]*?<\/a>/, ""); const pm = MODULES.find(x => x.id === "pax"); if (pm && canSee(pm) && md167Pode("caixa")) h = h.replace(/<a class="tile" href="#\/financeiro\/movimento-de-caixa">[\s\S]*?<\/a>/, ""); } catch (e) {}
+    return h; }; }
+try { const m = MODULES.find(x => x.id === "roletas"); if (m) { m.menu = false; m.hubDe = ""; m.oculto = true; } } catch (e) {}
+{ const cs0 = canSee; canSee = function (mod) { if (mod && mod.id === "roletas" && !/controle-de-roletas/.test(location.hash)) return false; return cs0.apply(this, arguments); }; window.canSee = canSee; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.md167-sub{margin-top:-6px;margin-bottom:10px}.md167-sub .seg-tabs{transform:scale(.94);transform-origin:right center}.md167-sub-t{align-self:center;font-weight:700;letter-spacing:.04em;text-transform:uppercase;font-size:11px;color:var(--muted,#6B6E76)}
+.md167-top button{white-space:nowrap}@media (max-width:900px){.md167-top{flex-wrap:wrap}}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.168 (Rafael, 02/12 19:21) · Movimento Diário › menus e folhas em branco
+   - Conferência: "Folha em Branco" (sem "A4"), na ordem Folha em Branco › Modelo Excel › Importar Excel › Handbook › Opções;
+     "+ Novo Fechamento" vai para o canto direito do título. IDs dos Relatórios sai daqui (vira "Controle de IDs" na aba
+     Relatório de Viagem). A Folha em Branco e o Handbook da Conferência são só do Movimento Diário; os do Relatório de
+     Viagem ficam na aba Relatório de Viagem (agvenFolhaBranco("rv") e agvHandbookImprimir("rv")).
+   - Movimento de Caixa: "Folha em Branco" (sem "A4").
+   - Folhas: a opção "Todas (em branco)" passa a "Em Branco"; Relatório de Viagem com a linha 1001 (F) (Fretamento);
+     Valor Unitário já impresso por trecho (Relatório de Viagem por linha e Movimento Diário por linha), pela tarifa do
+     Diário Oficial em vigor; no Relatório de Viagem "Em Branco", Ida/Volta alinhados à esquerda para escrever o trecho.
+   ===================================================================== */
+RV_LINHAS[AGV_F] = Object.assign({}, RV_LINHAS["1001"], { nome: "Fretamento · Direto", tr: RV_LINHAS["1001"].tr.slice(), tl: RV_LINHAS["1001"].tl.slice() });
+RV_BASE[AGV_F] = Object.assign({}, RV_LINHAS[AGV_F], { tr: RV_LINHAS[AGV_F].tr.slice(), tl: RV_LINHAS[AGV_F].tl.slice() });
+/* tarifa por sigla do trecho (Diário Oficial em vigor hoje) */
+function rv168Tarifas(cod) {
+  const m = new Map(); let ts = []; try { ts = agvenTrechos(cod, todayISO()) || []; } catch (e) { ts = []; }
+  ts.forEach(x => { const p = agvTrPartes(x.label); if (!p) return; const k = [rvSigla(p.a), rvSigla(p.b)].sort().join("|") + (/tarifa A/i.test(x.label) ? "|A" : ""); if (!m.has(k) && Number(x.valor) > 0) m.set(k, Number(x.valor)); });
+  return m;
+}
+const rv168Fmt = v => v > 0 ? v.toFixed(2).replace(".", ",") : "";
+function rv168Chave(sg, desc) { const a = String(sg || "").replace(/\s*×\s*/g, "×").split("×").map(s => s.trim()); return a.length === 2 ? a.sort().join("|") + (/\(A\)|tarifa A/i.test(desc || "") ? "|A" : "") : ""; }
+{ const v0 = rvViaHtml; rvViaHtml = function (cod) {
+    const t = tpl165(v0.apply(this, arguments)), c = t.content, branco = cod === "todas";
+    if (branco) { const sn = c.querySelector(".id .sn"); if (sn) { sn.style.textAlign = "left"; sn.style.margin = "0"; sn.style.alignSelf = "flex-start"; sn.style.paddingLeft = "4px"; sn.innerHTML = "☐ Ida&nbsp;&nbsp;&nbsp;☐ Volta"; } }
+    else { let tar = null; try { tar = rv168Tarifas(cod); } catch (e) {}
+      if (tar && tar.size) c.querySelectorAll("td.tr").forEach(td => { const sg = td.querySelector(".sg"); if (!sg) return; const tds = [...td.parentElement.children]; const k = rv168Chave(sg.textContent, td.textContent); const v = k ? tar.get(k) : 0; if (v > 0 && tds[3]) { tds[3].textContent = rv168Fmt(v); tds[3].classList.add("vu168"); } }); }
+    return t.innerHTML; }; }
+{ const d0 = rvDocHtml; rvDocHtml = function () { return d0.apply(this, arguments).replace("</style>", `td.vu168{font-size:11px!important;color:#1E3A6E;font-weight:700}.f2 td.vu168{font-size:10px!important}</style>`); }; }
+{ const r0 = agvResumoHtml; agvResumoHtml = function () {
+    const h = r0.apply(this, arguments), cod = AGV_RS_LIN; if (!cod) return h;
+    let tar = null; try { tar = rv168Tarifas(cod); } catch (e) {} if (!tar || !tar.size) return h;
+    const t = tpl165(h), c = t.content;
+    c.querySelectorAll("table.rs tbody tr").forEach(tr => { const b = tr.querySelector("td.trc b"); if (!b) return; const tds = [...tr.children]; const k = rv168Chave(b.textContent, tr.querySelector("td.trc span") ? tr.querySelector("td.trc span").textContent : ""); const v = k ? tar.get(k) : 0; const cel = tds[tds.length - 2]; if (v > 0 && cel) { cel.textContent = rv168Fmt(v); cel.classList.add("vu168"); } });
+    const st = document.createElement("style"); st.textContent = "td.vu168{color:#1E3A6E;font-weight:700;text-align:center}"; c.append(st);
+    return t.innerHTML; }; }
+/* janela da Folha em Branco: qual folha (md | rv); "Em Branco" no lugar de "Todas (em branco)" */
+{ const f0 = window.agvenFolhaBranco; window.agvenFolhaBranco = function (qual) {
+    const r = f0.apply(this, []);
+    try { const m = $("modal");
+      m.querySelectorAll('[data-fv="todas"]').forEach(b => { b.innerHTML = "<b>Em Branco</b>"; });
+      m.querySelectorAll(`[data-fk="cod"][data-fv="${AGV_F}"]`).forEach(b => { const a = m.querySelector('[data-fk="cod"][data-fv="1001"]'); if (a) a.insertAdjacentElement("afterend", b); });   /* 1000 · 1001 · 1001 (F) · 2000 */
+      if (qual === "rv" || qual === "md") { const alvo = m.querySelector(`[data-fk="f"][data-fv="${qual}"]`); if (alvo && !alvo.classList.contains("on")) alvo.click(); const fld = alvo && alvo.closest(".field"); if (fld) fld.style.display = "none"; const h = m.querySelector(".modal-head h2"); if (h) h.textContent = qual === "rv" ? "Relatório de Viagem para Imprimir" : "Movimento Diário para Imprimir"; }
+    } catch (e) {}
+    return r; }; }
+/* menus: ordem, nomes e "+ Novo Fechamento" no título */
+const MD168_ORD = ["agven-folha", "agmov-folha", "ag-xl-modelo", "ag-xl-imp", "ag-handbook", "lanc-opcoes", "primary"];
+function md168Rank(b) { const c = [...b.classList].find(x => MD168_ORD.includes(x)); if (c) return MD168_ORD.indexOf(c); if (/^Opções$/.test(b.textContent.trim())) return MD168_ORD.indexOf("lanc-opcoes"); if (/^Históricos$/.test(b.textContent.trim())) return -1; if (/Relatório do Mês/.test(b.textContent)) return 5.5; return 4.5; }
+{ const p0 = lancPaint; lancPaint = function (k) {
+    const r = p0.apply(this, arguments);
+    try {
+      if (k !== "agven" && k !== "agmov") return r;
+      if (LANC_ED && LANC_ED.k === k) return r;
+      const a = $(k === "agven" ? "agVenActions" : "agMovActions"); if (!a) return r;
+      a.querySelectorAll(".rvr-bt, .rv-bt").forEach(b => b.remove());
+      a.querySelectorAll(".agven-folha, .agmov-folha").forEach(b => { b.textContent = "Folha em Branco"; });
+      if (k === "agven") { const h = a.querySelector(".ag-handbook"); if (h) { h.setAttribute("onclick", "agvHandbookImprimir('resumo')"); h.title = "Como preencher o Movimento Diário, caixa por caixa (uma página, para imprimir ou salvar como PDF)"; } const f = a.querySelector(".agven-folha"); if (f) { f.setAttribute("onclick", "agvenFolhaBranco('md')"); f.title = "Movimento Diário em branco (todas as linhas ou por linha), 1 ou 2 por página"; } }
+      const bs = [...a.querySelectorAll(":scope > button")]; bs.sort((x, y) => md168Rank(x) - md168Rank(y)); bs.forEach(b => a.appendChild(b));
+      if (k === "agven" && session.modAtual === "pax") { const pa = $("paxActions"), novo = a.querySelector("button.primary"); if (pa && novo) { pa.innerHTML = ""; pa.appendChild(novo); novo.classList.add("md168-novo"); } }
+    } catch (e) { console.warn("md168 menu", e); }
+    return r; }; window.lancPaint = lancPaint; }
+/* ao sair da Conferência, o botão sai do título */
+{ const p0 = paintPax; paintPax = function () { const r = p0.apply(this, arguments); try { if (PAX_STATE.tab !== "conf") { const b = document.querySelector("#paxActions .md168-novo"); if (b) b.remove(); } } catch (e) {} return r; }; window.paintPax = paintPax; }
+/* =====================================================================
+   v0.14.169 (Rafael, 02/12 19:21) · Conferência › Novo Fechamento por viagem × trechos
+   - Cada linha principal é uma VIAGEM: ID · Linha · Horário · Sentido (pela Tabela de Horários, editável) · Motorista (RH) ·
+     Veículo (Frota) · Roleta inicial/final · Odômetro inicial/final · Qtde e Total (soma dos trechos) · Obs.
+   - Embaixo, a lista compacta dos trechos da linha (Diário Oficial): Origem → Destino · Tipo (Inteira) · Pagamento ·
+     Qtde · Valor unit. (tarifa, editável) · Total; "+" repete o trecho para outro tipo/pagamento; trecho sem quantidade
+     não é gravado.
+   - Tipo sem "Vale-Transporte" (vira Pagamento "Vale-Transporte"; registros antigos convertidos na leitura); Linha sem "Outra".
+   - Totais por forma: Dinheiro · Pix · Débito · Crédito · VT (colunas TotalDebito/TotalCredito/TotalVT via Configuração).
+   - Alertas de incoerência (roleta e odômetro contra o histórico do veículo) embaixo da viagem e na hora de salvar.
+   - No JSON gravado, a viagem é uma linha { vg: id, rid, l, h, sen, mot, vei, ri, rf, oi, of, o } e cada venda leva vk = id
+     (mais rid/l/h repetidos, como antes). Registros antigos (só vendas) ganham a viagem na leitura.
+   ===================================================================== */
+const AGV169 = { aberto: new Set(), obs: new Set(), seq: 0, hist: null, salvarHook: null };
+AG_VEN_TIPOS.splice(0, AG_VEN_TIPOS.length, "Inteira", "Meia (Estudante)", "Gratuidade Idoso", "Gratuidade PcD");
+if (!AG_VEN_FORMAS.includes("Vale-Transporte")) AG_VEN_FORMAS.push("Vale-Transporte");
+LISTS.ag_vendas.columns.push({ name: "TotalDebito", displayName: "Débito (R$)", number: money }, { name: "TotalCredito", displayName: "Crédito (R$)", number: money }, { name: "TotalVT", displayName: "Vale-transporte (R$)", number: money });
+const agv169EhVg = r => !!(r && r.vg);
+const agv169VT = r => { if (r && /vale-?transporte/i.test(String(r.t || ""))) { r.t = "Inteira"; r.f = "Vale-Transporte"; } return r; };
+function agv169NovoVg(ult) { AGV169.seq++; const d = LANC.agven; return Object.assign(d.linhaVazia(), { vg: "v" + Date.now().toString(36) + AGV169.seq, rid: "", l: ult ? ult.l || "" : "", h: "", sen: "", mot: ult ? ult.mot || "" : "", vei: ult ? ult.vei || "" : "", ri: "", rf: "", oi: "", of: "", o: "", tl: "", t: "", f: "", q: "", u: "" }); }
+function agv169Hash(s) { let h = 7; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0; return h.toString(36); }
+function agv169Sentido(l, h) { try { const serv = rvServDoRot(l); if (!serv || !h) return ""; const x = (HOR_STATE.itens || []).find(x => x.Ativo !== false && x.Horario === h && horPaxServs(x).includes(serv)); return x ? horSentidoDe(x) : ""; } catch (e) { return ""; } }
+function agv169Vendas(E, vg) { return E.linhas.map((r, i) => ({ r, i })).filter(({ r }) => !agv169EhVg(r) && r.vk === vg.vg); }
+function agv169Soma(E, vg) { let q = 0, v = 0; agv169Vendas(E, vg).forEach(({ r }) => { const n = Math.max(0, Math.round(lancNum(r.q))); q += n; v += n * lancNum(r.u); }); return { q, v: Math.round(v * 100) / 100 }; }
+function agv169Trecho(E, vg, label) {   /* venda nova de um trecho da viagem */
+  const d = LANC.agven, ct = d.cols.find(c => c.k === "tl"), r = Object.assign(d.linhaVazia(), { vk: vg.vg, rid: vg.rid || "", l: vg.l || "", h: vg.h || "", tl: label, t: "Inteira", f: "Dinheiro", q: "", u: "", _g: true });
+  AGV169.mudo = true; try { if (ct && ct.onChange) ct.onChange(r, E); } catch (e) {} finally { AGV169.mudo = false; }
+  return r;
+}
+function agv169Completar(E, vg) {   /* garante uma venda por trecho da linha (sem apagar as preenchidas) */
+  if (!vg.l) return;
+  let ops = []; try { ops = agvenTrechoOpts(vg, E) || []; } catch (e) { ops = []; }
+  const tem = new Set(agv169Vendas(E, vg).map(({ r }) => r.tl));
+  const novas = ops.filter(o => !tem.has(o)).map(o => agv169Trecho(E, vg, o));
+  if (!novas.length) return;
+  const vs = agv169Vendas(E, vg), at = vs.length ? vs[vs.length - 1].i : E.linhas.indexOf(vg);
+  E.linhas.splice(at + 1, 0, ...novas);
+}
+function agv169Norm(E) {   /* viagens + vendas em ordem; vendas órfãs ganham viagem pela chave ID|Linha|Horário */
+  const vgs = [], vendas = [];
+  E.linhas.forEach(r => { if (agv169EhVg(r)) vgs.push(r); else if (r.tl || r.vk || lancNum(r.q) > 0 || lancNum(r.u) > 0) vendas.push(agv169VT(r)); });
+  const porChave = new Map(); vgs.forEach(v => porChave.set(`${v.rid || ""}|${v.l || ""}|${v.h || ""}`, v));
+  vendas.forEach(r => { if (r.vk && vgs.some(v => v.vg === r.vk)) return; const k = `${r.rid || ""}|${r.l || ""}|${r.h || ""}`; let v = porChave.get(k); if (!v) { v = agv169NovoVg(); v.vg = "k" + agv169Hash(k); v.rid = r.rid || ""; v.l = r.l || ""; v.h = r.h || ""; v.sen = agv169Sentido(v.l, v.h); vgs.push(v); porChave.set(k, v); } r.vk = v.vg; });
+  if (!vgs.length) vgs.push(agv169NovoVg());
+  const out = []; vgs.forEach(v => { out.push(v); vendas.filter(r => r.vk === v.vg).forEach(r => out.push(r)); });
+  E.linhas.splice(0, E.linhas.length, ...out);
+  vgs.forEach(v => agv169Completar(E, v));
+  vendas.forEach(r => { if (r.tl && !r.s) { try { const x = agvenTrechos(agvenLinhaCod(r.l), E.cab && E.cab.Data).find(y => y.label === r.tl || semNaoOf(y.label) === semNaoOf(r.tl)); if (x) { r.s = x.secao; r.tl = x.label; } } catch (e) {} } });   /* registro antigo sem a seção: acha pelo trecho */
+}
+/* definição: vazio, validar, totais, gravar, ler */
+{ const A = LANC.agven, cl = A.cols.find(c => c.k === "l");
+  const op0 = cl.opts; cl.opts = () => op0().filter(o => o !== "Outra");
+  const lq0 = A.linhaVaziaQ; A.linhaVaziaQ = l => agv169EhVg(l) ? !(l.l || l.rid || l.h || l.mot || l.vei || l.ri !== "" || l.rf !== "" || l.oi !== "" || l.of !== "" || String(l.o || "").trim()) : (l.vk || l._g ? !(lancNum(l.q) > 0) : lq0(l));
+  const v0 = A.validar; A.validar = function (cab, linhas, ctx) {
+    const vgs = linhas.filter(agv169EhVg), vendas = linhas.filter(r => !agv169EhVg(r));
+    for (let i = 0; i < vgs.length; i++) { const v = vgs[i], n = `Viagem ${i + 1}`; if (!v.l) return `${n}: escolha a linha.`; const id = rvRelNorm(v.rid, cab.Data); if (id && !rvRelOk(id)) return `${n}: o ID do relatório é como NMB-${String(cab.Data || todayISO()).slice(2, 4)}-012.`;
+      if (v.h && !/^\d{2}:\d{2}$/.test(String(v.h))) return `${n}: horário no formato HH:MM.`; if (v.ri !== "" && v.rf !== "" && lancNum(v.rf) < lancNum(v.ri)) return `${n}: a roleta final é menor que a inicial.`; if (v.oi !== "" && v.of !== "" && lancNum(v.of) < lancNum(v.oi)) return `${n}: o odômetro final é menor que o inicial.`; }
+    const e = v0.call(this, cab, vendas, ctx);
+    if (e === "Adicione pelo menos uma linha de venda." && vgs.length) return vendas.length ? e : "Lance pelo menos um trecho com quantidade em alguma viagem.";
+    return e; };
+  const t0 = A.totais; A.totais = function (cab, linhas) { const vendas = linhas.filter(r => !agv169EhVg(r)), t = agVenTot(vendas), T = t0.call(this, cab, vendas); const i = T.findIndex(x => x.lbl === "Cartões"); const novos = [{ lbl: "Débito", val: fmtBRL(t.f["Débito"] || 0) }, { lbl: "Crédito", val: fmtBRL(t.f["Crédito"] || 0) }, { lbl: "VT", val: fmtBRL(t.f["Vale-Transporte"] || 0) }]; if (i >= 0) T.splice(i, 1, ...novos); else T.push(...novos); return T; };
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) {
+    const vgs = linhas.filter(agv169EhVg), vendas = linhas.filter(r => !agv169EhVg(r)).map(agv169VT);
+    vgs.forEach(v => { const id = rvRelNorm(v.rid, cab.Data); if (id) v.rid = id; vendas.filter(r => r.vk === v.vg).forEach(r => { r.rid = v.rid || ""; r.l = v.l || ""; r.h = v.h || ""; }); });
+    const f = g0.call(this, cab, vendas, obs), js = lancLinhasJson(f.Linhas);
+    js.forEach((o, i) => { const r = vendas[i]; if (r && r.vk) o.vk = r.vk; });
+    vgs.forEach(v => js.push({ vg: v.vg, rid: v.rid || "", l: v.l || "", h: v.h || "", sen: v.sen || "", mot: String(v.mot || "").trim(), vei: String(v.vei || "").trim(), ri: v.ri === "" ? "" : Math.round(lancNum(v.ri)), rf: v.rf === "" ? "" : Math.round(lancNum(v.rf)), oi: v.oi === "" ? "" : Math.round(lancNum(v.oi)), of: v.of === "" ? "" : Math.round(lancNum(v.of)), o: String(v.o || "").trim() }));
+    f.Linhas = JSON.stringify(js);
+    const t = agVenTot(vendas); f.TotalDebito = Math.round((t.f["Débito"] || 0) * 100) / 100; f.TotalCredito = Math.round((t.f["Crédito"] || 0) * 100) / 100; f.TotalVT = Math.round((t.f["Vale-Transporte"] || 0) * 100) / 100;
+    return f; };
+  const r0 = A.ler; A.ler = function (x) {
+    const r = r0.call(this, x), js = lancLinhasJson(x.Linhas), out = [];
+    js.forEach((o, i) => { if (o && o.vg) out.push(Object.assign(agv169NovoVg(), { vg: String(o.vg), rid: o.rid || "", l: o.l || "", h: o.h || "", sen: o.sen || "", mot: o.mot || "", vei: o.vei || "", ri: o.ri === 0 || o.ri ? Number(o.ri) : "", rf: o.rf === 0 || o.rf ? Number(o.rf) : "", oi: o.oi === 0 || o.oi ? Number(o.oi) : "", of: o.of === 0 || o.of ? Number(o.of) : "", o: o.o || "" })); else { const l = r.linhas[i]; if (l) { if (o && o.vk) l.vk = String(o.vk); out.push(agv169VT(l)); } } });
+    r.linhas = out; const E = { linhas: out, cab: r.cab }; agv169Norm(E); return r; };
+  const lv0 = A.linhaVazia; A.linhaVazia = ult => { const r = lv0(ult); if (ult && agv169EhVg(ult)) { r.l = ult.l || ""; r.rid = ult.rid || ""; r.h = ult.h || ""; r.vk = ult.vg; } else if (ult && ult.vk) r.vk = ult.vk; delete r.vg; return r; };
+}
+/* vendas e viagens no JSON: quem lê a lista ignora a viagem onde só interessa a venda */
+{ const t0 = agVenTot; agVenTot = function (linhas) { return t0.call(this, (linhas || []).filter(r => !agv169EhVg(r))); }; window.agVenTot = agVenTot; }
+/* histórico do veículo (roleta e odômetro) */
+function agv169Hist(E) {
+  const H = []; (AG_VEN_STATE.itens || []).forEach(x => { if (x.Status === "Rejeitado" || (E && E.id && String(x._id) === E.id)) return; const d = lancDataIso(x.Data); lancLinhasJson(x.Linhas).forEach(o => { if (o && o.vg && o.vei) H.push({ d, h: o.h || "", vei: String(o.vei).trim(), ri: o.ri, rf: o.rf, oi: o.oi, of: o.of, rid: o.rid || "" }); }); });
+  return H;
+}
+function agv169Checar(E, vg, H) {
+  const al = []; if (!vg.vei) { if (vg.ri !== "" && vg.rf !== "" && lancNum(vg.rf) < lancNum(vg.ri)) al.push("roleta final menor que a inicial"); if (vg.oi !== "" && vg.of !== "" && lancNum(vg.of) < lancNum(vg.oi)) al.push("odômetro final menor que o inicial"); return al; }
+  const data = (E.cab && E.cab.Data) || todayISO(), vei = String(vg.vei).trim();
+  const ant = (H || []).filter(x => x.vei === vei && (x.d < data || (x.d === data && (x.h || "") < (vg.h || ""))))
+    .concat(E.linhas.filter(r => agv169EhVg(r) && r !== vg && String(r.vei || "").trim() === vei && (r.h || "") < (vg.h || "")).map(r => ({ d: data, h: r.h || "", ri: r.ri, rf: r.rf, oi: r.oi, of: r.of, rid: r.rid || "" })))
+    .sort((a, b) => a.d.localeCompare(b.d) || (a.h || "").localeCompare(b.h || ""));
+  const ult = ant[ant.length - 1];
+  const n = v => v === "" || v == null ? null : Number(v);
+  if (n(vg.ri) != null && n(vg.rf) != null && n(vg.rf) < n(vg.ri)) al.push("roleta final menor que a inicial");
+  if (n(vg.oi) != null && n(vg.of) != null) { if (n(vg.of) < n(vg.oi)) al.push("odômetro final menor que o inicial"); else if (n(vg.of) - n(vg.oi) > 500) al.push(`${(n(vg.of) - n(vg.oi)).toLocaleString("pt-BR")} km numa viagem só`); }
+  if (ult) {
+    if (n(vg.ri) != null && n(ult.rf) != null && n(vg.ri) !== n(ult.rf)) al.push(`roleta inicial ${n(vg.ri).toLocaleString("pt-BR")} ≠ última final do carro ${vei} (${n(ult.rf).toLocaleString("pt-BR")} em ${fmtDate(ult.d)}${ult.h ? " " + ult.h : ""})`);
+    if (n(vg.oi) != null && n(ult.of) != null && n(vg.oi) !== n(ult.of)) al.push(`odômetro inicial ${n(vg.oi).toLocaleString("pt-BR")} ≠ último final do carro ${vei} (${n(ult.of).toLocaleString("pt-BR")} em ${fmtDate(ult.d)}${ult.h ? " " + ult.h : ""})`);
+  }
+  return al;
+}
+/* ---- editor ---- */
+const AGV169_GRID = "grid-template-columns: 30px 92px minmax(96px,1fr) 80px 74px minmax(140px,1.3fr) 92px 72px 72px 84px 84px 54px 90px 150px 34px";
+const AGV169_TGRID = "grid-template-columns: 30px minmax(220px,2fr) minmax(130px,1.1fr) minmax(120px,1fr) 70px 110px 100px 60px";
+function agv169Sel(i, k, v, ops, ph, dis, lbl) { const ls = ops.slice(); if (v && !ls.includes(v)) ls.unshift(v); return `<select class="lanc-in lanc-sel" data-i="${i}" data-c="${k}" ${dis} aria-label="${esc(lbl)}"><option value="">${esc(ph)}</option>${ls.map(o => `<option ${o === v ? "selected" : ""} value="${esc(o)}">${esc(o)}</option>`).join("")}</select>`; }
+function agv169Int(i, k, v, dis, lbl, ph) { return `<input class="lanc-in num" data-i="${i}" data-c="${k}" inputmode="numeric" autocomplete="off" value="${v === 0 || v ? esc(String(v)) : ""}" placeholder="${esc(ph || "")}" ${dis} aria-label="${esc(lbl)}">`; }
+function agv169SecaoHtml(E, ro) {
+  const d = LANC.agven, dis = ro ? "disabled" : "", cad = (typeof PX11 !== "undefined" && PX11.cad) || { veic: [], mot: [] };
+  const mots = (cad.mot && cad.mot.length ? cad.mot : lancMotoristas().mot.map(f => f.Title)), veis = cad.veic || [];
+  const H = AGV169.hist || (AGV169.hist = agv169Hist(E));
+  const cl = d.cols.find(c => c.k === "l"), ch = d.cols.find(c => c.k === "h");
+  const cel = (l, h) => `<div class="lanc-cell" data-l="${esc(l)}">${h}</div>`;
+  const vgs = E.linhas.map((r, i) => ({ r, i })).filter(({ r }) => agv169EhVg(r));
+  const head = `<div class="lanc-row lanc-head agv169-h" style="${AGV169_GRID}"><div>#</div><div>ID</div><div>Linha</div><div>Horário</div><div>Sentido</div><div>Motorista</div><div>Veículo</div><div class="r">Roleta ini.</div><div class="r">Roleta fim</div><div class="r">Odôm. ini.</div><div class="r">Odôm. fim</div><div class="r">Qtde</div><div class="r">Total</div><div></div><div></div></div>`;
+  const linhas = vgs.map(({ r: v, i }, n) => {
+    const s = agv169Soma(E, v), aberto = AGV169.aberto.has(v.vg) || (!ro && !v.l), vendas = agv169Vendas(E, v), al = agv169Checar(E, v, H);
+    const hOps = ch && ch.rowOpts ? ch.rowOpts(v, E) : [];
+    const desc = v.l ? linDesc165(agvenLinhaCod(v.l) === "1001" && String(v.l).startsWith(AGV_F) ? AGV_F : (agvenLinhaCod(v.l) || "")) : "";
+    const row = `<div class="lanc-row agv169-vg${aberto ? " on" : ""}" style="${AGV169_GRID}" data-vg="${esc(v.vg)}"><div class="lanc-idx">${n + 1}</div>
+      ${cel("ID", `<input class="lanc-in" data-i="${i}" data-c="rid" value="${esc(v.rid || "")}" placeholder="NMB-…" autocomplete="off" ${dis} aria-label="ID do relatório">`)}
+      ${cel("Linha", lancCelHtml(cl, v.l, i, ro) + (desc ? `<div class="sup agv169-ld" title="${esc(desc)}">${esc(desc)}</div>` : ""))}
+      ${cel("Horário", agv169Sel(i, "h", v.h || "", hOps, v.l && !hOps.length ? "sem horários" : "Horário…", dis, "Horário"))}
+      ${cel("Sentido", agv169Sel(i, "sen", v.sen || "", ["Ida", "Volta"], "—", dis, "Sentido"))}
+      ${cel("Motorista", agv169Sel(i, "mot", v.mot || "", mots, mots.length ? "—" : "sem cadastro", dis, "Motorista"))}
+      ${cel("Veículo", agv169Sel(i, "vei", v.vei || "", veis, veis.length ? "—" : "sem cadastro", dis, "Veículo"))}
+      ${cel("Roleta inicial", agv169Int(i, "ri", v.ri, dis, "Roleta inicial"))}${cel("Roleta final", agv169Int(i, "rf", v.rf, dis, "Roleta final"))}
+      ${cel("Odômetro inicial", agv169Int(i, "oi", v.oi, dis, "Odômetro inicial", "km"))}${cel("Odômetro final", agv169Int(i, "of", v.of, dis, "Odômetro final", "km"))}
+      ${cel("Qtde", `<div class="lanc-calc forte agv169-q" data-vg="${esc(v.vg)}">${s.q.toLocaleString("pt-BR")}</div>`)}${cel("Total", `<div class="lanc-calc forte agv169-t" data-vg="${esc(v.vg)}">${esc(fmtBRL(s.v))}</div>`)}
+      <div class="lanc-cell agv169-bt"><button type="button" class="btn mini ${aberto ? "primary" : ""}" onclick="agv169Toggle('${esc(v.vg)}')" title="${vendas.filter(({ r }) => lancNum(r.q) > 0).length} trecho(s) lançado(s)">Trechos ${aberto ? "▾" : "▸"}</button><button type="button" class="btn mini ${String(v.o || "").trim() ? "primary" : "ghost"}" onclick="agv169Obs('${esc(v.vg)}')" title="Observação desta viagem">Obs.</button></div>
+      <div class="lanc-del">${ro ? "" : `<button type="button" class="lanc-x" title="Remover esta viagem" onclick="agv169Del('${esc(v.vg)}')" ${vgs.length === 1 ? "disabled" : ""}>×</button>`}</div></div>`;
+    const alHtml = `<div class="agv169-al" data-vg="${esc(v.vg)}" ${al.length ? "" : 'style="display:none"'}>${al.length ? "⚠ " + esc(al.join(" · ")) + (AGV169.rncBtn ? AGV169.rncBtn(v, al) : "") : ""}</div>`;
+    const obs = AGV169.obs.has(v.vg) || String(v.o || "").trim() ? `<div class="agv169-obs"><label class="sup" for="agvo_${esc(v.vg)}">Observação da viagem</label><input class="lanc-in" id="agvo_${esc(v.vg)}" data-i="${i}" data-c="o" value="${esc(v.o || "")}" placeholder="Ex.: roleta travada no meio da viagem" ${dis}></div>` : "";
+    const trs = aberto ? `<div class="agv169-tr"><div class="lanc-row lanc-head" style="${AGV169_TGRID}"><div></div><div>Trecho (Origem → Destino)</div><div>Tipo</div><div>Pagamento</div><div class="r">Qtde</div><div class="r">Valor unit.</div><div class="r">Total</div><div></div></div>
+      ${vendas.length ? vendas.map(({ r, i: j }) => { const p = agvTrPartes(r.tl); const rot = p ? `${esc(semNaoOf(p.a))} <span class="agv169-seta">→</span> ${esc(semNaoOf(p.b))}${/tarifa A/i.test(p.suf || "") ? ' <span class="sup">(A)</span>' : ""}` : esc(semNaoOf(r.tl || "—"));
+        return `<div class="lanc-row agv169-v${lancNum(r.q) > 0 ? " on" : ""}" style="${AGV169_TGRID}" data-row="${j}"><div class="lanc-idx">↳</div><div class="lanc-cell agv169-tl" data-l="Trecho">${rot}</div>${["t", "f", "q", "u", "tot"].map(k => { const c = d.cols.find(x => x.k === k); return `<div class="lanc-cell" data-l="${esc(c.lbl)}">${lancCelHtml(c, c.calc ? c.calc(r) : r[k], j, ro)}</div>`; }).join("")}<div class="lanc-del">${ro ? "" : `<button type="button" class="lanc-x agv169-mais" title="Repetir este trecho (outro tipo ou pagamento)" onclick="agv169Mais(${j})">+</button><button type="button" class="lanc-x" title="Tirar esta linha" onclick="agv169DelVenda(${j})">×</button>`}</div></div>`; }).join("")
+        : `<div class="sup" style="padding:8px 12px">${v.l ? "Esta linha não tem trechos cadastrados no Diário Oficial." : "Escolha a linha para listar os trechos."}</div>`}
+      <div class="agv169-tr-pe"><span class="sup">Enter desce · Tab anda para o lado · trecho sem quantidade não é gravado</span><span class="grow"></span><button type="button" class="btn mini" onclick="agv169Toggle('${esc(v.vg)}')">Fechar trechos</button></div></div>` : "";
+    return row + alHtml + obs + trs;
+  }).join("");
+  return `<section class="lanc-card agv169"><div class="lanc-card-h"><h3>Viagens</h3><span class="sup">${vgs.length} viagem(ns) · abra "Trechos" para lançar as vendas de cada viagem</span></div>
+    <div class="lanc-grid agv169-grid">${head}${linhas}</div>
+    ${ro ? "" : `<button type="button" class="lanc-add" onclick="agv169Nova()">+ Nova viagem</button>`}</section>`;
+}
+function agv169Refresh(E) {   /* somas, totais e alertas sem repintar */
+  const body = $("agVenBody"); if (!body) return;
+  E.linhas.filter(agv169EhVg).forEach(v => { const s = agv169Soma(E, v); const q = body.querySelector(`.agv169-q[data-vg="${v.vg}"]`), t = body.querySelector(`.agv169-t[data-vg="${v.vg}"]`); if (q) q.textContent = s.q.toLocaleString("pt-BR"); if (t) t.textContent = fmtBRL(s.v);
+    const al = agv169Checar(E, v, AGV169.hist || []), el = body.querySelector(`.agv169-al[data-vg="${v.vg}"]`); if (el) { el.style.display = al.length ? "" : "none"; el.innerHTML = al.length ? "⚠ " + esc(al.join(" · ")) + (AGV169.rncBtn ? AGV169.rncBtn(v, al) : "") : ""; } });
+  lancTotaisRefresh();
+}
+function agv169Ligar(E, ro) {
+  const body = $("agVenBody"), sec = body && body.querySelector(".agv169"); if (!sec) return; const d = LANC.agven;
+  sec.querySelectorAll("[data-i][data-c]").forEach(el => {
+    if (el.classList.contains("lanc-calc")) return;
+    const i = Number(el.dataset.i), k = el.dataset.c, r = E.linhas[i]; if (!r) return;
+    const col = d.cols.find(x => x.k === k);
+    const ler = () => {
+      if (agv169EhVg(r)) {
+        if (["ri", "rf", "oi", "of"].includes(k)) r[k] = el.value.trim() === "" ? "" : Math.max(0, Math.round(lancNum(el.value)));
+        else r[k] = el.value;
+        if (k === "rid") { const n = rvRelNorm(r.rid, E.cab && E.cab.Data); if (rvEhId(n)) r.rid = n; }
+        if (k === "l") { r.h = ""; r.sen = ""; let ops = []; try { ops = agvenTrechoOpts(r, E) || []; } catch (e) {} let perdidas = 0; for (let j = E.linhas.length - 1; j >= 0; j--) { const x = E.linhas[j]; if (agv169EhVg(x) || x.vk !== r.vg) continue; if (!(lancNum(x.q) > 0) || !ops.includes(x.tl)) { if (lancNum(x.q) > 0) perdidas++; E.linhas.splice(j, 1); } else x.l = r.l; } if (perdidas) toast(`${perdidas} venda(s) de trechos da linha anterior saíram da viagem.`, 6000); agv169Completar(E, r); AGV169.aberto.add(r.vg); lancGuardarRascunho(); lancPintarEditor(); return; }
+        if (k === "h") { r.sen = agv169Sentido(r.l, r.h); agv169Vendas(E, r).forEach(({ r: x }) => { x.h = r.h; }); const s = sec.querySelector(`[data-i="${i}"][data-c="sen"]`); if (s) s.value = r.sen; }
+        if (k === "rid") agv169Vendas(E, r).forEach(({ r: x }) => { x.rid = r.rid; });
+      } else if (col) { r[k] = col.tipo === "money" ? lancNum(el.value) : col.tipo === "int" ? (el.value.trim() === "" ? "" : Math.max(0, Math.round(lancNum(el.value)))) : el.value; if (col.onChange) { AGV169.mudo = true; try { col.onChange(r, E); } catch (e) {} finally { AGV169.mudo = false; } const u = sec.querySelector(`[data-i="${i}"][data-c="u"]`); if (u && k !== "u") u.value = lancMoedaTxt(r.u); } lancCalcRefresh(i); const row = el.closest(".agv169-v"); if (row) row.classList.toggle("on", lancNum(r.q) > 0); }
+      agv169Refresh(E); lancGuardarRascunho();
+    };
+    if (["ri", "rf", "oi", "of"].includes(k) || (col && col.tipo === "int")) el.addEventListener("input", () => { const v = el.value.replace(/\D+/g, ""); if (v !== el.value) el.value = v; });
+    el.addEventListener(el.tagName === "SELECT" ? "change" : "input", ler);
+    if (col && col.tipo === "money") el.addEventListener("blur", () => { el.value = lancMoedaTxt(el.value); });
+    if (k === "rid") el.addEventListener("blur", () => { const n = rvRelNorm(el.value, E.cab && E.cab.Data); if (n && rvEhId(n) && n !== el.value) { el.value = n; ler(); } });
+    el.addEventListener("keydown", ev => { if (ev.key !== "Enter" || el.tagName === "SELECT") return; ev.preventDefault(); const rows = [...sec.querySelectorAll(".lanc-row:not(.lanc-head)")], me = el.closest(".lanc-row"), ix = rows.indexOf(me); for (let j = ix + 1; j < rows.length; j++) { const nx = rows[j].querySelector(`[data-c="${k}"]`) || rows[j].querySelector("input:not([disabled]),select:not([disabled])"); if (nx) { nx.focus(); return; } } });
+  });
+  try { sec.querySelectorAll('select[data-c="l"]').forEach(sel => selRico(sel, o => { const m = o.value.match(/^(.+?) - (.+)$/); return m ? { n: m[1], d: m[2] } : null; })); } catch (e) {}
+}
+window.agv169Toggle = vg => { if (AGV169.aberto.has(vg)) AGV169.aberto.delete(vg); else AGV169.aberto.add(vg); lancPintarEditor(); };
+window.agv169Obs = vg => { if (AGV169.obs.has(vg)) AGV169.obs.delete(vg); else AGV169.obs.add(vg); lancPintarEditor(); setTimeout(() => { const el = $(`agvo_${vg}`); if (el) el.focus(); }, 0); };
+window.agv169Nova = () => { const E = LANC_ED; if (!E) return; const vgs = E.linhas.filter(agv169EhVg), ult = vgs[vgs.length - 1]; const v = agv169NovoVg(ult); E.linhas.push(v); agv169Completar(E, v); AGV169.aberto.add(v.vg); lancPintarEditor(); lancGuardarRascunho(); const el = document.querySelector(`#agVenBody [data-vg="${v.vg}"] [data-c="rid"]`); if (el) el.focus(); };
+window.agv169Del = async vg => { const E = LANC_ED; if (!E) return; const v = E.linhas.find(r => agv169EhVg(r) && r.vg === vg); if (!v) return; const n = agv169Vendas(E, v).filter(({ r }) => lancNum(r.q) > 0).length;
+  if (n && !(await erpConfirmar({ titulo: "Remover viagem", html: `<p>Esta viagem tem <b>${n}</b> trecho(s) lançado(s). Remover mesmo assim?</p>`, sim: "Remover", perigo: true }))) return;
+  for (let j = E.linhas.length - 1; j >= 0; j--) { const x = E.linhas[j]; if (x === v || (!agv169EhVg(x) && x.vk === vg)) E.linhas.splice(j, 1); } if (!E.linhas.length) E.linhas.push(agv169NovoVg()); lancPintarEditor(); lancGuardarRascunho(); };
+window.agv169Mais = j => { const E = LANC_ED; if (!E) return; const r = E.linhas[j]; if (!r) return; const n = Object.assign({}, r, { q: "", _g: true }); delete n._auto; E.linhas.splice(j + 1, 0, n); lancPintarEditor(); lancGuardarRascunho(); const el = document.querySelector(`#agVenBody [data-i="${j + 1}"][data-c="t"]`); if (el) el.focus(); };
+window.agv169DelVenda = j => { const E = LANC_ED; if (!E) return; const r = E.linhas[j]; if (!r || agv169EhVg(r)) return; const irm = E.linhas.filter(x => !agv169EhVg(x) && x.vk === r.vk && x.tl === r.tl); if (irm.length > 1) E.linhas.splice(j, 1); else { r.q = ""; } lancPintarEditor(); lancGuardarRascunho(); };
+{ const p0 = lancPintarEditor; lancPintarEditor = function (soCampos) {
+    const E = LANC_ED; if (!E || E.k !== "agven") return p0.apply(this, arguments);
+    if (AGV169.mudo) return;
+    agv169Norm(E);
+    const body = $("agVenBody"), ae = document.activeElement, foco = ae && body && body.contains(ae) && ae.dataset && ae.dataset.c != null ? { i: ae.dataset.i, c: ae.dataset.c, id: ae.id } : null;
+    const r = p0.apply(this, arguments);
+    try { const nb = document.querySelector("#paxActions .md168-novo"); if (nb) nb.remove(); } catch (e) {}   /* com o editor aberto, o botão do título some */
+    try {
+      const d = LANC.agven, x = E.id ? d.state.itens.find(y => String(y._id) === E.id) : null, ro = !lancPodeEditarReg(d, x);
+      const card = body.querySelector(".lanc-grid") && body.querySelector(".lanc-grid").closest(".lanc-card"); if (card) { card.outerHTML = agv169SecaoHtml(E, ro); agv169Ligar(E, ro); }
+      if (foco) { const el = foco.id ? $(foco.id) : body.querySelector(`.agv169 [data-i="${foco.i}"][data-c="${foco.c}"]`); if (el) try { el.focus({ preventScroll: true }); } catch (e) {} }
+      if (typeof px11Cad === "function" && !(PX11 && PX11.cad) && !AGV169.cadPedido) { AGV169.cadPedido = true; px11Cad().then(() => { if (LANC_ED && LANC_ED.k === "agven") lancPintarEditor(); }).catch(() => {}); }
+    } catch (e) { console.warn("agv169 editor", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+{ const a0 = window.lancAbrir; window.lancAbrir = async function (k) { if (k === "agven") { AGV169.hist = null; AGV169.aberto.clear(); AGV169.obs.clear(); try { if (!(HOR_STATE.itens || []).length) await loadHor(); } catch (e) {} try { await agvenCarregarBil(); } catch (e) {} } return a0.apply(this, arguments); }; }
+/* a base do rascunho compara só o que o usuário digitou: sem linhas geradas (_g) e sem o sentido/tarifa derivados */
+function agv169BaseNorm(b) { try { const o = typeof b === "string" ? JSON.parse(b) : b; if (!o || !Array.isArray(o.linhas)) return b; const d = LANC.agven; return JSON.stringify(Object.assign({}, o, { linhas: o.linhas.filter(l => l && !l._g && !d.linhaVaziaQ(l)).map(l => { const c = Object.assign({}, l); if (c.vg && /^k/.test(String(c.vg))) delete c.sen; delete c._auto; delete c._g; return c; }) })); } catch (e) { return b; } }
+{ const m0 = lancRascMesmaBase; lancRascMesmaBase = function (baseStr, base) { if (m0.apply(this, arguments)) return true; if (!(LANC_ED && LANC_ED.k === "agven") && !(base && base.linhas && base.linhas.some(l => l && (l.vg || l.vk)))) return false; try { return agv169BaseNorm(baseStr) === agv169BaseNorm(base); } catch (e) { return false; } }; }
+/* salvar: alertas de incoerência antes da confirmação */
+{ const s0 = window.lancSalvar; window.lancSalvar = async function () {
+    const E = LANC_ED; if (E && E.k === "agven") {
+      const H = agv169Hist(E), probs = []; E.linhas.filter(agv169EhVg).forEach((v, n) => { const al = agv169Checar(E, v, H); if (al.length) probs.push({ v, n: n + 1, al }); });
+      if (probs.length) { const hook = AGV169.salvarHook; const ok = hook ? await hook(E, probs) : await erpConfirmar({ titulo: "Incoerências nas viagens", html: `<p>Confira antes de salvar:</p><ul class="agv169-ul">${probs.map(p => `<li><b>Viagem ${p.n}</b>${p.v.rid ? " · " + esc(p.v.rid) : ""}${p.v.vei ? " · carro " + esc(p.v.vei) : ""}: ${esc(p.al.join("; "))}</li>`).join("")}</ul>`, sim: "Salvar assim mesmo", nao: "Voltar e corrigir" }); if (!ok) return; }
+    }
+    return s0.apply(this, arguments); }; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.agv169-grid{overflow-x:auto}.agv169 .lanc-row{min-width:1320px}.agv169-tr .lanc-row{min-width:0}
+.agv169-vg.on{background:#F4F6FB}.agv169-ld{font-size:10.5px;line-height:1.1;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agv169-bt{display:flex;gap:4px;align-items:center}.agv169-bt .btn.mini{padding:4px 7px;white-space:nowrap}
+.agv169-al{background:#FFF3D6;border-left:3px solid #C97A00;color:#5a3a00;font-size:12px;padding:6px 10px;margin:-4px 0 6px 30px;border-radius:2px}
+.agv169-obs{padding:0 0 8px 30px}.agv169-obs label{display:block;margin-bottom:2px}
+.agv169-tr{margin:0 0 10px 30px;border:1px solid var(--line,#E3E6EE);border-radius:2px;background:#FAFBFE}
+.agv169-tr .lanc-row{border-bottom:1px solid #EEF0F6}.agv169-tr .lanc-row.lanc-head{background:#F1F3F8}.agv169-v.on{background:#EEF6EE}
+.agv169-tl{font-size:13px;display:flex;align-items:center;gap:4px}.agv169-seta{color:var(--orange,#D6421F);font-weight:700}
+.agv169-tr-pe{display:flex;align-items:center;gap:8px;padding:6px 10px}.agv169-mais{color:var(--navy,#0F1E3A)}
+.agv169-ul{margin:6px 0 0 18px;padding:0}.agv169-ul li{margin:4px 0}
+@media (max-width:900px){.agv169 .lanc-row{min-width:0}.agv169-tr,.agv169-al,.agv169-obs{margin-left:0}}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.170 (Rafael, 02/12 19:21) · Movimento Diário › RNC (Relatórios de Não Conformidade)
+   - Lista nova "Movimento Diário — RNC" (site Agentes, via Configuração): nº RNC-AA-NNN, data, fechamento, viagem (ID,
+     linha, horário), carro, motorista, campo, erro detectado, observação, situação (Rascunho · Enviada · Aprovada ·
+     Rejeitada · Cancelada), autor, aprovador e histórico.
+   - Conferência: ao salvar com incoerências, pergunta se registra RNC (rascunho) com os itens; cada alerta tem "Registrar RNC".
+   - Aba RNC: lista por situação, "+ Nova RNC", "Enviar rascunhos"; aprovação por administrador ou proprietário.
+   - Movimento de Caixa: ao salvar, lembra os rascunhos de RNC e oferece enviar.
+   ===================================================================== */
+LISTS.md_rnc = {
+  key: "md_rnc", displayName: "Movimento Diário — RNC", siteKey: "agentes", titleAs: "Nº",
+  description: "Movimento Diário · Relatórios de Não Conformidade da Conferência (roleta, odômetro, ID, trechos): rascunho → enviada → aprovada/rejeitada. Escrito pelo ERP.",
+  columns: [
+    { name: "Data", displayName: "Data", required: true, dateTime: dateOnly },
+    { name: "Fechamento", displayName: "Fechamento (protocolo)", text: { allowMultipleLines: false, maxLength: 60 } },
+    { name: "Viagem", displayName: "Viagem (ID · linha · horário)", text: { allowMultipleLines: false, maxLength: 160 } },
+    { name: "Veiculo", displayName: "Veículo", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "Motorista", displayName: "Motorista", text: { allowMultipleLines: false, maxLength: 100 } },
+    { name: "Campo", displayName: "Campo", text: { allowMultipleLines: false, maxLength: 60 } },
+    { name: "Erro", displayName: "Erro detectado", text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "Observacao", displayName: "Observação", text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "Situacao", displayName: "Situação", required: true, choice: choice(["Rascunho", "Enviada", "Aprovada", "Rejeitada", "Cancelada"]) },
+    { name: "Autor", displayName: "Autor", text: { allowMultipleLines: false, maxLength: 100 } },
+    { name: "AutorEmail", displayName: "Autor (e-mail)", text: { allowMultipleLines: false, maxLength: 120 } },
+    { name: "EnviadaEm", displayName: "Enviada em", dateTime: dateOnly },
+    { name: "Aprovador", displayName: "Aprovador", text: { allowMultipleLines: false, maxLength: 100 } },
+    { name: "DataAprovacao", displayName: "Data da decisão", dateTime: dateOnly },
+    { name: "MotivoRejeicao", displayName: "Motivo da rejeição", text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "Historico", displayName: "Histórico", text: { allowMultipleLines: true, textType: "plain" } }
+  ]
+};
+SETUP_ORDER.push("md_rnc");
+SETUP_TEXT.md_rnc = `Cria no site Agentes a lista "Movimento Diário — RNC" (vazia): Relatórios de Não Conformidade da Conferência (roleta, odômetro e outros erros apontados no lançamento), com rascunho, envio e aprovação. Usada em Movimento Diário › RNC.`;
+const RNC = { site: null, list: undefined, itens: [], ready: false, f: "", lendo: null };
+const RNC_ST = { Rascunho: "aguardando", Enviada: "pendente", Aprovada: "pago", Rejeitada: "vencido", Cancelada: "mut" };
+const rncEu = () => normEmail((session.me && (session.me.mail || session.me.userPrincipalName)) || "");
+const rncAdm = () => !!session.n1 || ["pax", "pax.rnc", "ag_conc"].some(k => { try { return permModulo(k) === "proprietario"; } catch (e) { return false; } });
+const rncEdita = () => { try { return !!session.n1 || ["editar", "proprietario"].includes(pagNivel("pax", "rnc")) || ["editar", "proprietario"].includes(permPagValor("pax", "conf") || window.permModuloSo("ag_conc")); } catch (e) { return !!session.n1; } };
+function rncPill(s) { return `<span class="pill st-${RNC_ST[s] || "pendente"}"><i></i>${esc(s || "—")}</span>`; }
+async function rncCarregar(force) {
+  if (RNC.lendo) return RNC.lendo;
+  RNC.lendo = (async () => {
+    if (!RNC.site) RNC.site = await SP.site(CONFIG.sites[LISTS.md_rnc.siteKey]);
+    if (force || RNC.list === undefined) { const ls = await SP.lists(RNC.site.id); RNC.list = ls.find(l => l.displayName === LISTS.md_rnc.displayName) || null; }
+    if (!RNC.list) { RNC.ready = false; RNC.itens = []; return; }
+    RNC.itens = (await SP.items(RNC.site.id, RNC.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})); RNC.ready = true;
+  })().finally(() => { RNC.lendo = null; });
+  return RNC.lendo;
+}
+function rncProxNum(data) { const aa = String(data || todayISO()).slice(2, 4); let n = 0; RNC.itens.forEach(x => { const m = String(x.Title || "").match(/^RNC-(\d{2})-(\d{3,})$/); if (m && m[1] === aa) n = Math.max(n, Number(m[2])); }); return `RNC-${aa}-${String(n + 1).padStart(3, "0")}`; }
+async function rncEscrever(fn) {   /* grava com a permissão da página (RNC ou Conferência) */
+  const m0 = session.modAtual, p0 = session.pagAtual;
+  const rnc = ["editar", "proprietario"].includes(pagNivel("pax", "rnc"));
+  session.modAtual = rnc ? "pax" : "ag_conc"; session.pagAtual = rnc ? "pax.rnc" : "ag_conc.ven";
+  try { return await fn(); } finally { session.modAtual = m0; session.pagAtual = p0; }
+}
+async function rncCriar(f, sit) {
+  await rncCarregar(true); if (!RNC.list) throw new Error('A lista "Movimento Diário — RNC" ainda não existe. Rode Sistema › Configuração › "Executar tudo".');
+  const num = rncProxNum(f.Data), hist = `${lancAgora()} · ${lancQuem()} · ${sit === "Enviada" ? "criou e enviou" : "criou (rascunho)"}`;
+  const campos = Object.assign({ Title: num, Situacao: sit || "Rascunho", Autor: lancQuem(), AutorEmail: rncEu(), Historico: hist }, f, sit === "Enviada" ? { EnviadaEm: todayISO() } : {});
+  await rncEscrever(() => SP.create(RNC.site.id, RNC.list.id, campos));
+  RNC.itens.push(Object.assign({ _id: "?" }, campos));
+  return num;
+}
+async function rncMudar(id, campos, acao) {
+  const x = RNC.itens.find(y => y._id === String(id)); if (!x) throw new Error("RNC não encontrada");
+  campos.Historico = `${x.Historico ? x.Historico + "\n" : ""}${lancAgora()} · ${lancQuem()} · ${acao}`;
+  await rncEscrever(() => SP.update(RNC.site.id, RNC.list.id, x._id, campos)); Object.assign(x, campos);
+}
+/* ---- a partir da Conferência ---- */
+function rncDeViagem(E, v, al, prot) { return { Data: (E.cab && E.cab.Data) || todayISO(), Fechamento: prot || "", Viagem: [v.rid, v.l ? String(v.l).replace(/ - .*$/, "") : "", v.h].filter(Boolean).join(" · "), Veiculo: String(v.vei || "").trim() || null, Motorista: String(v.mot || "").trim() || null, Campo: al.some(a => /odômetro/i.test(a)) && al.some(a => /roleta/i.test(a)) ? "Roleta e odômetro" : al.some(a => /odômetro/i.test(a)) ? "Odômetro" : al.some(a => /roleta/i.test(a)) ? "Roleta" : "Conferência", Erro: al.join("; "), Observacao: String(v.o || "").trim() || null }; }
+AGV169.rncBtn = (v, al) => ` <button type="button" class="btn mini" onclick="rncDaViagem('${esc(v.vg)}')" title="Registra um Relatório de Não Conformidade (rascunho) com estes itens">Registrar RNC</button>`;
+window.rncDaViagem = async vg => { const E = LANC_ED; if (!E) return; const v = E.linhas.find(r => agv169EhVg(r) && r.vg === vg); if (!v) return; const al = agv169Checar(E, v, AGV169.hist || []); if (!al.length) { toast("Esta viagem não tem incoerência apontada."); return; }
+  const prot = E.id ? (LANC.agven.state.itens.find(y => String(y._id) === E.id) || {}).Title : "";
+  const r = await erpConfirmar({ titulo: "Registrar RNC", html: `<p><b>${esc(v.rid || "viagem sem ID")}</b>${v.vei ? " · carro " + esc(v.vei) : ""}${v.mot ? " · " + esc(v.mot) : ""}</p><ul class="agv169-ul">${al.map(a => `<li>${esc(a)}</li>`).join("")}</ul><label class="sup" for="cfObs">Observação (opcional)</label><textarea id="cfObs" data-cf="obs" class="lanc-in lanc-ta" rows="2" placeholder="O que aconteceu, segundo o motorista ou a agência">${esc(v.o || "")}</textarea><p class="sup">Fica como rascunho na aba RNC até você enviar${prot ? "" : " (o fechamento ainda não foi salvo: o protocolo entra depois)"}.</p>`, sim: "Registrar rascunho", volta: true });
+  if (!r) return;
+  try { const f = rncDeViagem(E, v, al, prot); if (r.obs != null && String(r.obs).trim()) f.Observacao = String(r.obs).trim(); const num = await rncCriar(f, "Rascunho"); toast(`${num} registrada como rascunho. Envie pela aba RNC.`, 6000); }
+  catch (e) { toast("Não foi possível registrar a RNC: " + e.message, 8000); } };
+AGV169.salvarHook = async (E, probs) => {
+  window.__rncChk = true;
+  const r = await erpConfirmar({ titulo: "Incoerências nas viagens", html: `<p>Confira antes de salvar:</p><ul class="agv169-ul">${probs.map(p => `<li><b>Viagem ${p.n}</b>${p.v.rid ? " · " + esc(p.v.rid) : ""}${p.v.vei ? " · carro " + esc(p.v.vei) : ""}: ${esc(p.al.join("; "))}</li>`).join("")}</ul><label class="chk" style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="cfRnc" checked onchange="window.__rncChk = this.checked"> Registrar RNC (rascunho) com estes itens — uma por viagem, para enviar depois do fechamento do caixa</label>`, sim: "Salvar assim mesmo", nao: "Voltar e corrigir" });
+  if (!r) return false;
+  AGV169.rncPend = window.__rncChk ? probs.map(p => ({ v: Object.assign({}, p.v), al: p.al.slice() })) : null;
+  return true; };
+{ const g0 = lancGravar; lancGravar = async function (campos, msgOk) {
+    const E = LANC_ED, ehVen = E && E.k === "agven", pend = ehVen ? AGV169.rncPend : null; if (ehVen) AGV169.rncPend = null;
+    const x = ehVen && E.id ? LANC.agven.state.itens.find(y => String(y._id) === E.id) : null, prot = (campos && campos.Title) || (x && x.Title) || "", cab = ehVen ? Object.assign({}, E.cab) : null;
+    const r = await g0.apply(this, arguments);
+    if (pend && pend.length) { let n = 0; for (const p of pend) { try { await rncCriar(rncDeViagem({ cab }, p.v, p.al, prot), "Rascunho"); n++; } catch (e) { toast("RNC não registrada: " + e.message, 8000); break; } } if (n) toast(`${n} RNC registrada(s) como rascunho — envie pela aba RNC.`, 6000); }
+    return r; }; window.lancGravar = lancGravar; }
+/* ---- aba RNC ---- */
+MD167.render.rnc = function (body) {
+  body.innerHTML = `${md167Topo()}<div class="md167-conf"><div class="px133-bar"><span class="sup">Relatórios de Não Conformidade: erros apontados na Conferência (roleta, odômetro, ID) ficam como rascunho até serem enviados; aprovação por administrador ou proprietário do módulo</span><span class="grow"></span><div class="page-actions" id="rncActions"></div></div><div id="rncBody"><div class="cap-empty"><p>Carregando…</p></div></div></div>`;
+  rncCarregar(true).then(() => rncPintar()).catch(e => { const b = $("rncBody"); if (b) b.innerHTML = `<div class="cap-empty"><h3>Não foi possível carregar</h3><p>${esc(e.message)}</p></div>`; });
+};
+function rncMinhasRasc() { const eu = rncEu(); return RNC.itens.filter(x => x.Situacao === "Rascunho" && (rncAdm() || !x.AutorEmail || normEmail(x.AutorEmail) === eu)); }
+function rncPintar() {
+  const body = $("rncBody"), acts = $("rncActions"); if (!body) return;
+  if (!RNC.ready) { if (acts) acts.innerHTML = ""; body.innerHTML = `<div class="cap-empty"><h3>A lista "Movimento Diário — RNC" ainda não existe</h3><p>Rode Sistema › Configuração › "Executar tudo na ordem" (site Agentes).</p></div>`; return; }
+  const its = RNC.itens.slice().sort((a, b) => String(b.Data || "").localeCompare(String(a.Data || "")) || String(b.Title || "").localeCompare(String(a.Title || ""))), rasc = rncMinhasRasc();
+  if (acts) acts.innerHTML = `${rasc.length && rncEdita() ? `<button class="btn" onclick="rncEnviarTodas()" title="Envia os rascunhos para aprovação">Enviar rascunhos (${rasc.length})</button>` : ""}${rncEdita() ? `<button class="btn primary" onclick="rncForm()">+ Nova RNC</button>` : ""}`;
+  const n = s => its.filter(x => x.Situacao === s).length;
+  const kpi = (s, cls, lbl, sub) => `<button class="kpi ${cls} ${RNC.f === s ? "on" : ""}" onclick="RNC.f = RNC.f === '${s}' ? '' : '${s}'; rncPintar()"><div class="lbl">${lbl}</div><div class="val">${s ? n(s) : its.length}</div><div class="sub">${sub}</div></button>`;
+  const vis = RNC.f ? its.filter(x => x.Situacao === RNC.f) : its.filter(x => x.Situacao !== "Cancelada");
+  body.innerHTML = `<div class="cap-kpis cap-kpis-5">${kpi("", "", "Todas", "RNC")}${kpi("Rascunho", "", "Rascunhos", "ainda não enviadas")}${kpi("Enviada", "hoje", "Enviadas", "aguardando decisão")}${kpi("Aprovada", "pago", "Aprovadas", "não conformidade confirmada")}${kpi("Rejeitada", "venc", "Rejeitadas", "sem procedência")}</div>
+    ${vis.length ? `<div class="table-wrap"><table class="cap-table lanc-lista"><thead><tr><th>Nº</th><th>Data</th><th>Viagem</th><th>Carro</th><th>Motorista</th><th>Campo</th><th>Erro detectado</th><th>Autor</th><th>Situação</th><th></th></tr></thead><tbody>${vis.map(x => `<tr onclick="rncForm(${jsArg(x._id)})" title="Abrir"><td class="nw"><b>${esc(x.Title || "")}</b></td><td class="nw">${esc(fmtDate(lancDataIso(x.Data)))}</td><td>${esc(x.Viagem || "—")}${x.Fechamento ? `<div class="sup">${esc(x.Fechamento)}</div>` : ""}</td><td class="nw">${esc(x.Veiculo || "—")}</td><td>${esc(x.Motorista || "—")}</td><td class="nw">${esc(x.Campo || "—")}</td><td class="sup">${esc(String(x.Erro || "").slice(0, 140))}</td><td>${esc(x.Autor || "—")}</td><td>${rncPill(x.Situacao)}${x.Aprovador ? `<div class="sup">por ${esc(x.Aprovador)}</div>` : ""}</td><td class="act nw">${x.Situacao === "Rascunho" && rncEdita() ? `<button class="btn mini" onclick="event.stopPropagation(); rncEnviar(${jsArg(x._id)})">Enviar</button>` : ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="cap-empty"><h3>Nenhuma RNC${RNC.f ? " nesta situação" : ""}</h3><p>As RNC nascem na Conferência (alertas de roleta e odômetro) ou por "+ Nova RNC".</p></div>`}
+    <p class="cap-dica">Rascunho: quem lançou edita e envia. Enviada: administrador ou proprietário do módulo aprova ou rejeita. Cancelar uma RNC a tira da lista sem apagar o registro.</p>`;
+}
+window.rncForm = id => {
+  const x = id ? RNC.itens.find(y => y._id === String(id)) : null, novo = !x, sit = x ? x.Situacao : "Rascunho";
+  const dono = !x || rncAdm() || !x.AutorEmail || normEmail(x.AutorEmail) === rncEu();
+  const edita = rncEdita() && (novo || (sit === "Rascunho" && dono) || (rncAdm() && sit !== "Cancelada")), dis = edita ? "" : "disabled";
+  const cad = (typeof PX11 !== "undefined" && PX11.cad) || { veic: [], mot: [] }; if (!PX11.cad) try { px11Cad(); } catch (e) {}
+  const sel = (idv, v, ops, ph) => { const ls = ops.slice(); if (v && !ls.includes(v)) ls.unshift(v); return `<select class="lanc-in lanc-sel" id="${idv}" ${dis}><option value="">${ph}</option>${ls.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`; };
+  openModal(x ? `${x.Title} · ${sit}` : "Nova RNC", `<div class="form-grid">
+    <div class="field"><label>Data<span class="req">*</span></label><input class="lanc-in" type="date" id="rnData" value="${esc(x ? lancDataIso(x.Data) : todayISO())}" ${dis}></div>
+    <div class="field"><label>Fechamento (protocolo)</label><input class="lanc-in" id="rnFech" value="${esc(x ? x.Fechamento || "" : "")}" placeholder="VEN-…" ${dis}></div>
+    <div class="field full"><label>Viagem (ID · linha · horário)</label><input class="lanc-in" id="rnViag" value="${esc(x ? x.Viagem || "" : "")}" placeholder="NMB-26-012 · 1000 · 05:15" ${dis}></div>
+    <div class="field"><label>Veículo</label>${sel("rnVei", x ? x.Veiculo || "" : "", cad.veic || [], "—")}</div>
+    <div class="field"><label>Motorista</label>${sel("rnMot", x ? x.Motorista || "" : "", (cad.mot && cad.mot.length ? cad.mot : lancMotoristas().mot.map(f => f.Title)), "—")}</div>
+    <div class="field"><label>Campo</label>${sel("rnCampo", x ? x.Campo || "" : "", ["Roleta", "Odômetro", "Roleta e odômetro", "ID do relatório", "Trechos / valores", "Conferência", "Outro"], "Escolha…")}</div>
+    <div class="field full"><label>Erro detectado<span class="req">*</span></label><textarea class="lanc-in lanc-ta" id="rnErro" rows="2" ${dis}>${esc(x ? x.Erro || "" : "")}</textarea></div>
+    <div class="field full"><label>Observação</label><textarea class="lanc-in lanc-ta" id="rnObs" rows="2" ${dis}>${esc(x ? x.Observacao || "" : "")}</textarea></div>
+    ${x ? `<div class="field full"><div class="lanc-statusbox">${rncPill(sit)}<span>Autor: <b>${esc(x.Autor || "—")}</b>${x.EnviadaEm ? ` · enviada em ${esc(fmtDate(lancDataIso(x.EnviadaEm)))}` : ""}${x.Aprovador ? ` · ${sit === "Rejeitada" ? "rejeitada" : "decidida"} por <b>${esc(x.Aprovador)}</b>${x.DataAprovacao ? " em " + esc(fmtDate(lancDataIso(x.DataAprovacao))) : ""}` : ""}</span>${x.MotivoRejeicao ? `<span class="venc-txt">Motivo: ${esc(x.MotivoRejeicao)}</span>` : ""}</div>${x.Historico ? `<details class="lanc-hist"><summary>Histórico</summary><pre>${esc(x.Historico)}</pre></details>` : ""}</div>` : ""}
+  </div><div class="err-msg" id="rnErr" style="display:none"></div>`, async () => {
+    if (!edita) return true;
+    const g = k => ($(k) ? $(k).value.trim() : ""), err = m => { $("rnErr").style.display = "block"; $("rnErr").textContent = m; return false; };
+    if (!g("rnData")) return err("Informe a data."); if (!g("rnErro")) return err("Descreva o erro detectado.");
+    const f = { Data: g("rnData"), Fechamento: g("rnFech") || null, Viagem: g("rnViag") || null, Veiculo: g("rnVei") || null, Motorista: g("rnMot") || null, Campo: g("rnCampo") || null, Erro: g("rnErro"), Observacao: g("rnObs") || null };
+    if (x) await rncMudar(x._id, f, "editou"); else await rncCriar(f, "Rascunho");
+    toast(x ? "RNC gravada." : "RNC registrada como rascunho."); rncPintar(); return true;
+  });
+  const foot = document.querySelector("#modal .modal-foot"); if (foot) {
+    const bt = (t, cls, fn) => { const b = document.createElement("button"); b.className = "btn " + cls; b.textContent = t; b.onclick = fn; foot.insertBefore(b, foot.firstChild); };
+    if (x && sit === "Rascunho" && dono && rncEdita()) { bt("Enviar", "ok-solid", () => rncEnviar(x._id, true)); bt("Cancelar RNC", "danger-ghost", () => rncCancelar(x._id)); }
+    if (x && sit === "Enviada" && rncAdm()) { bt("Aprovar", "ok-solid", () => rncDecidir(x._id, "Aprovada")); bt("Rejeitar", "danger-ghost", () => rncDecidir(x._id, "Rejeitada")); }
+    if (!edita) { const s = $("mSave"); if (s) s.style.display = "none"; }
+  }
+};
+window.rncEnviar = async (id, fecha) => { const x = RNC.itens.find(y => y._id === String(id)); if (!x || x.Situacao !== "Rascunho") return;
+  if (!(await erpConfirmar({ titulo: "Enviar RNC", html: `<p>Enviar <b>${esc(x.Title)}</b> para aprovação? Depois de enviada, só administrador ou proprietário decide.</p>`, sim: "Enviar" }))) return;
+  try { await rncMudar(id, { Situacao: "Enviada", EnviadaEm: todayISO() }, "enviou"); toast(`${x.Title} enviada.`); if (fecha) closeModal(); rncPintar(); } catch (e) { toast("Não foi possível enviar: " + e.message, 8000); } };
+window.rncEnviarTodas = async () => { const rs = rncMinhasRasc(); if (!rs.length) return;
+  if (!(await erpConfirmar({ titulo: "Enviar rascunhos", html: `<p>Enviar <b>${rs.length}</b> RNC em rascunho para aprovação?</p><ul class="agv169-ul">${rs.map(x => `<li>${esc(x.Title)} · ${esc(x.Viagem || "")} · ${esc(String(x.Erro || "").slice(0, 80))}</li>`).join("")}</ul>`, sim: "Enviar todas" }))) return;
+  let n = 0; for (const x of rs) { try { await rncMudar(x._id, { Situacao: "Enviada", EnviadaEm: todayISO() }, "enviou"); n++; } catch (e) { toast("Parou em " + x.Title + ": " + e.message, 8000); break; } }
+  toast(`${n} RNC enviada(s).`); rncPintar(); };
+window.rncCancelar = async id => { const x = RNC.itens.find(y => y._id === String(id)); if (!x) return; if (!(await erpConfirmar({ titulo: "Cancelar RNC", html: `<p>Cancelar <b>${esc(x.Title)}</b>? Ela sai da lista (o registro fica no histórico).</p>`, sim: "Cancelar RNC", perigo: true }))) return;
+  try { await rncMudar(id, { Situacao: "Cancelada" }, "cancelou"); closeModal(); toast("RNC cancelada."); rncPintar(); } catch (e) { toast("Não foi possível cancelar: " + e.message, 8000); } };
+window.rncDecidir = async (id, sit) => { const x = RNC.itens.find(y => y._id === String(id)); if (!x || !rncAdm()) return;
+  const r = sit === "Rejeitada" ? await erpConfirmar({ titulo: "Rejeitar RNC", html: `<p>Informe o motivo — ele aparece para quem registrou.</p><textarea data-cf="motivo" class="lanc-in lanc-ta" rows="3" aria-label="Motivo"></textarea>`, sim: "Rejeitar", perigo: true, validar: v => String(v.motivo || "").trim() ? "" : "Informe o motivo." }) : await erpConfirmar({ titulo: "Aprovar RNC", html: `<p>Confirmar a não conformidade <b>${esc(x.Title)}</b>?</p>`, sim: "Aprovar" });
+  if (!r) return; const mot = r && typeof r === "object" ? String(r.motivo || "").trim() : "";
+  try { await rncMudar(id, Object.assign({ Situacao: sit, Aprovador: lancQuem(), DataAprovacao: todayISO() }, sit === "Rejeitada" ? { MotivoRejeicao: mot } : { MotivoRejeicao: null }), sit === "Rejeitada" ? "rejeitou: " + mot.slice(0, 120) : "aprovou"); closeModal(); toast(sit === "Rejeitada" ? "RNC rejeitada." : "RNC aprovada."); rncPintar(); } catch (e) { toast("Não foi possível decidir: " + e.message, 8000); } };
+/* Movimento de Caixa: ao salvar, lembra os rascunhos */
+{ const g0 = lancGravar; lancGravar = async function (campos, msgOk) {
+    const E = LANC_ED, ehMov = E && E.k === "agmov";
+    const r = await g0.apply(this, arguments);
+    if (ehMov && rncEdita()) { try { await rncCarregar(true); const rs = rncMinhasRasc(); if (rs.length) { const ok = await erpConfirmar({ titulo: "RNC em rascunho", html: `<p>Você tem <b>${rs.length}</b> RNC em rascunho da Conferência. Enviar agora para aprovação?</p><ul class="agv169-ul">${rs.map(x => `<li>${esc(x.Title)} · ${esc(x.Viagem || "")} · ${esc(String(x.Erro || "").slice(0, 80))}</li>`).join("")}</ul>`, sim: "Enviar agora", nao: "Deixar para depois" }); if (ok) { let n = 0; for (const x of rs) { try { await rncMudar(x._id, { Situacao: "Enviada", EnviadaEm: todayISO() }, "enviou"); n++; } catch (e) { break; } } toast(`${n} RNC enviada(s).`); } } } catch (e) {} }
+    return r; }; window.lancGravar = lancGravar; }
+/* guarda de escrita: a lista de RNC segue a permissão da página RNC (ou da Conferência) */
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path) {
+    if (RNC.list && String(path || "").includes(RNC.list.id)) { const m0 = session.modAtual, p0 = session.pagAtual; const rnc = ["editar", "proprietario"].includes(pagNivel("pax", "rnc")); session.modAtual = rnc ? "pax" : "ag_conc"; session.pagAtual = rnc ? "pax.rnc" : "ag_conc.ven"; try { return g0.apply(this, arguments); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+    return g0.apply(this, arguments); }; }
+/* =====================================================================
+   v0.14.171 (Rafael, 02/12 19:21) · Movimento Diário › aba Relatório de Viagem
+   - "+ Novo Relatório": registro do relatório preenchido pelo motorista — ID (NMB-AA-NNN), data, linha, horário, sentido,
+     motorista, veículo, foto(s) do documento e observação. Lista nova "Movimento Diário — Relatórios de Viagem" (site
+     Agentes, via Configuração); as fotos vão para a biblioteca de documentos do site Agentes, em
+     Relatórios de Viagem/AAAA/AAAA-MM/<ID>_<n>.ext.
+   - A aba leva a Folha em Branco do Relatório de Viagem (com 1001 (F)), o Handbook do Relatório de Viagem e o
+     "Controle de IDs" (ex-IDs dos Relatórios).
+   - A tabela mostra se o ID já passou pela Conferência (e em que fechamento).
+   ===================================================================== */
+LISTS.md_rv = {
+  key: "md_rv", displayName: "Movimento Diário — Relatórios de Viagem", siteKey: "agentes", titleAs: "ID",
+  description: "Movimento Diário · relatórios de viagem preenchidos pelos motoristas: ID, data, linha, horário, motorista, veículo e a foto do documento (biblioteca do site). Escrito pelo ERP.",
+  columns: [
+    { name: "Data", displayName: "Data", required: true, dateTime: dateOnly },
+    { name: "Linha", displayName: "Linha", text: { allowMultipleLines: false, maxLength: 40 } },
+    { name: "Horario", displayName: "Horário", text: { allowMultipleLines: false, maxLength: 10 } },
+    { name: "Sentido", displayName: "Sentido", text: { allowMultipleLines: false, maxLength: 10 } },
+    { name: "Motorista", displayName: "Motorista", text: { allowMultipleLines: false, maxLength: 100 } },
+    { name: "Veiculo", displayName: "Veículo", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "Fotos", displayName: "Fotos (JSON)", text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "Observacao", displayName: "Observação", text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "Autor", displayName: "Registrado por", text: { allowMultipleLines: false, maxLength: 100 } },
+    { name: "Historico", displayName: "Histórico", text: { allowMultipleLines: true, textType: "plain" } }
+  ]
+};
+SETUP_ORDER.push("md_rv");
+SETUP_TEXT.md_rv = `Cria no site Agentes a lista "Movimento Diário — Relatórios de Viagem" (vazia): controle dos relatórios preenchidos pelos motoristas, com a foto do documento na biblioteca do site. Usada em Movimento Diário › Relatório de Viagem.`;
+const MRV = { site: null, list: undefined, drive: null, itens: [], ready: false, f: "", lendo: null, fotos: [] };
+const mrvAdm = () => !!session.n1 || ["pax", "pax.rv", "ag_conc"].some(k => { try { return permModulo(k) === "proprietario"; } catch (e) { return false; } });
+const mrvEdita = () => { try { return !!session.n1 || ["editar", "proprietario"].includes(pagNivel("pax", "rv")); } catch (e) { return !!session.n1; } };
+async function mrvCarregar(force) {
+  if (MRV.lendo) return MRV.lendo;
+  MRV.lendo = (async () => {
+    if (!MRV.site) MRV.site = await SP.site(CONFIG.sites[LISTS.md_rv.siteKey]);
+    if (force || MRV.list === undefined) { const ls = await SP.lists(MRV.site.id); MRV.list = ls.find(l => l.displayName === LISTS.md_rv.displayName) || null; }
+    if (!MRV.list) { MRV.ready = false; MRV.itens = []; return; }
+    MRV.itens = (await SP.items(MRV.site.id, MRV.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})); MRV.ready = true;
+    try { if (!AG_VEN_STATE.ready) await loadAgVen(); } catch (e) {}
+  })().finally(() => { MRV.lendo = null; });
+  return MRV.lendo;
+}
+async function mrvEscrever(fn) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "pax"; session.pagAtual = "pax.rv"; try { return await fn(); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+function mrvFotos(x) { try { const v = JSON.parse(x.Fotos || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+async function mrvDrive() { if (MRV.drive) return MRV.drive; if (!MRV.site) MRV.site = await SP.site(CONFIG.sites[LISTS.md_rv.siteKey]); MRV.drive = await graph(`/sites/${MRV.site.id}/drive?$select=id,name`); return MRV.drive; }
+async function mrvEnviarFotos(id, data, arquivos) {
+  const drive = await mrvDrive(), base = String(data || todayISO()), pasta = `Relatórios de Viagem/${base.slice(0, 4)}/${base.slice(0, 7)}`, out = [];
+  await docGarantirPasta(drive, pasta);
+  for (let i = 0; i < arquivos.length; i++) { const a = arquivos[i]; if (a.size > 20 * 1024 * 1024) throw new Error(`${a.name}: arquivo acima de 20 MB`); const nome = `${docNomeSeguro(id)}_${Date.now().toString(36)}${i ? "-" + (i + 1) : ""}${docExt(a.name) || ".jpg"}`; const r = await SP.upload(drive.id, docEncode(pasta), nome, a); out.push({ nome, url: r.webUrl || "", id: r.id || "", d: drive.id, em: new Date().toISOString(), por: lancQuem() }); }
+  return out;
+}
+function mrvConf(id) { try { return rvIdNaConferencia(id); } catch (e) { return null; } }
+/* ---- aba ---- */
+MD167.render.rv = function (body) {
+  body.innerHTML = `${md167Topo()}<div class="md167-conf"><div class="px133-bar"><span class="sup">Relatórios de Viagem preenchidos pelos motoristas: registre o ID e a foto do documento; a tabela mostra o que já passou pela Conferência</span><span class="grow"></span><div class="page-actions" id="mrvActions"></div></div><div id="mrvBody"><div class="cap-empty"><p>Carregando…</p></div></div></div>`;
+  mrvCarregar(true).then(() => mrvPintar()).catch(e => { const b = $("mrvBody"); if (b) b.innerHTML = `<div class="cap-empty"><h3>Não foi possível carregar</h3><p>${esc(e.message)}</p></div>`; });
+};
+function mrvPintar() {
+  const body = $("mrvBody"), acts = $("mrvActions"); if (!body) return;
+  if (acts) acts.innerHTML = `<button class="btn ghost" onclick="agvenFolhaBranco('rv')" title="Relatório de Viagem em branco, por linha ou Em Branco, 1 ou 2 por página">Folha em Branco</button><button class="btn ghost" onclick="agvHandbookImprimir('rv')" title="Como preencher o Relatório de Viagem (uma página)">Handbook</button><button class="btn ghost" onclick="rvIdsAbrir()" title="Cada ID impresso × situação: acha o relatório que não voltou">Controle de IDs</button>${mrvEdita() && MRV.ready ? `<button class="btn primary" onclick="mrvForm()">+ Novo Relatório</button>` : ""}`;
+  if (!MRV.ready) { body.innerHTML = `<div class="cap-empty"><h3>A lista "Movimento Diário — Relatórios de Viagem" ainda não existe</h3><p>Rode Sistema › Configuração › "Executar tudo na ordem" (site Agentes). A Folha em Branco, o Handbook e o Controle de IDs já funcionam.</p></div>`; return; }
+  const its = MRV.itens.slice().sort((a, b) => String(b.Data || "").localeCompare(String(a.Data || "")) || String(b.Title || "").localeCompare(String(a.Title || "")));
+  const comFoto = its.filter(x => mrvFotos(x).length).length, conf = its.filter(x => mrvConf(x.Title)).length;
+  const kpi = (k, cls, lbl, val, sub) => `<button class="kpi ${cls} ${MRV.f === k ? "on" : ""}" onclick="MRV.f = MRV.f === '${k}' ? '' : '${k}'; mrvPintar()"><div class="lbl">${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></button>`;
+  const vis = its.filter(x => MRV.f === "semfoto" ? !mrvFotos(x).length : MRV.f === "semconf" ? !mrvConf(x.Title) : MRV.f === "conf" ? !!mrvConf(x.Title) : true);
+  body.innerHTML = `<div class="cap-kpis">${kpi("", "", "Registrados", its.length, "relatórios")}${kpi("semfoto", "venc", "Sem foto", its.length - comFoto, "anexar o documento")}${kpi("semconf", "hoje", "Sem conferência", its.length - conf, "ainda não lançados na Conferência")}${kpi("conf", "pago", "Conferidos", conf, "ID encontrado num fechamento")}</div>
+    ${vis.length ? `<div class="table-wrap"><table class="cap-table lanc-lista"><thead><tr><th>ID</th><th>Data</th><th>Linha</th><th>Horário</th><th>Motorista</th><th>Veículo</th><th>Fotos</th><th>Conferência</th><th>Registrado por</th><th></th></tr></thead><tbody>${vis.map(x => { const fs = mrvFotos(x), c = mrvConf(x.Title); return `<tr onclick="mrvForm(${jsArg(x._id)})" title="Abrir"><td class="nw"><b>${esc(x.Title || "")}</b></td><td class="nw">${esc(fmtDate(lancDataIso(x.Data)))}</td><td class="nw">${esc(x.Linha || "—")}</td><td class="nw">${esc(x.Horario || "—")}${x.Sentido ? ` <span class="sup">${esc(x.Sentido)}</span>` : ""}</td><td>${esc(x.Motorista || "—")}</td><td class="nw">${esc(x.Veiculo || "—")}</td><td class="nw">${fs.length ? fs.map((f, i) => `<a href="${esc(f.url || "#")}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="${esc(f.nome || "")}">📷 ${i + 1}</a>`).join(" ") : `<span class="pill st-vencido"><i></i>sem foto</span>`}</td><td>${c ? `<span class="pill st-pago"><i></i>${esc(c.st || "Conferido")}</span><div class="sup">${esc(fmtDate(c.data))}${c.h ? " " + esc(c.h) : ""}</div>` : `<span class="pill st-pendente"><i></i>Falta lançar</span>`}</td><td>${esc(x.Autor || "—")}</td><td class="act nw">${mrvAdm() ? `<button class="btn mini ghost danger" onclick="event.stopPropagation(); mrvExcluir(${jsArg(x._id)})">Excluir</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="cap-empty"><h3>Nenhum relatório${MRV.f ? " neste filtro" : ""}</h3><p>${mrvEdita() ? 'Clique em "+ Novo Relatório" e anexe a foto do documento preenchido.' : "Aguarde a equipe registrar os primeiros."}</p></div>`}
+    <p class="cap-dica">Fotos na biblioteca do site Agentes (Relatórios de Viagem/ano/mês). Excluir: administrador ou proprietário do módulo.</p>`;
+}
+window.mrvForm = id => {
+  const x = id ? MRV.itens.find(y => y._id === String(id)) : null, edita = mrvEdita(), dis = edita ? "" : "disabled";
+  const cad = (typeof PX11 !== "undefined" && PX11.cad) || { veic: [], mot: [] }; if (!PX11.cad) try { px11Cad().then(() => { if ($("mrvFotoBox")) { const m = $("mrvMot"), v = $("mrvVei"); if (m && v) { const c = PX11.cad || {}; const op = (sel, ls) => { const at = sel.value; sel.innerHTML = `<option value="">—</option>` + (ls || []).map(o => `<option ${o === at ? "selected" : ""}>${esc(o)}</option>`).join(""); if (at && ![...sel.options].some(o => o.value === at)) { sel.insertAdjacentHTML("beforeend", `<option selected>${esc(at)}</option>`); } }; op(m, c.mot); op(v, c.veic); } } }); } catch (e) {}
+  const sel = (idv, v, ops, ph) => { const ls = (ops || []).slice(); if (v && !ls.includes(v)) ls.unshift(v); return `<select class="lanc-in lanc-sel" id="${idv}" ${dis}><option value="">${ph}</option>${ls.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`; };
+  const linhas = rs158Linhas().map(l => l.cod), fs = x ? mrvFotos(x) : []; MRV.fotos = [];
+  openModal(x ? `Relatório ${x.Title}` : "Novo Relatório de Viagem", `<div class="form-grid">
+    <div class="field"><label>ID do relatório<span class="req">*</span></label><input class="lanc-in" id="mrvId" value="${esc(x ? x.Title || "" : "")}" placeholder="NMB-26-012 (ou só 12)" ${x ? "disabled" : dis}><div class="hint">O número impresso no documento; "12" vira NMB-AA-012</div></div>
+    <div class="field"><label>Data<span class="req">*</span></label><input class="lanc-in" type="date" id="mrvData" value="${esc(x ? lancDataIso(x.Data) : todayISO())}" ${dis}></div>
+    <div class="field"><label>Linha</label>${sel("mrvLin", x ? x.Linha || "" : "", linhas, "—")}</div>
+    <div class="field"><label>Horário</label><input class="lanc-in" id="mrvHor" value="${esc(x ? x.Horario || "" : "")}" placeholder="HH:MM" ${dis}></div>
+    <div class="field"><label>Sentido</label>${sel("mrvSen", x ? x.Sentido || "" : "", ["Ida", "Volta"], "—")}</div>
+    <div class="field"><label>Motorista</label>${sel("mrvMot", x ? x.Motorista || "" : "", cad.mot && cad.mot.length ? cad.mot : lancMotoristas().mot.map(f => f.Title), "—")}</div>
+    <div class="field"><label>Veículo</label>${sel("mrvVei", x ? x.Veiculo || "" : "", cad.veic, "—")}</div>
+    <div class="field full"><label>Foto do documento preenchido</label><div id="mrvFotoBox">${fs.length ? `<ul class="pb-hist">${fs.map((f, i) => `<li><a href="${esc(f.url || "#")}" target="_blank" rel="noopener">📷 ${esc(f.nome || "foto " + (i + 1))}</a> <span class="sup">${esc(f.por || "")}${f.em ? " · " + esc(new Date(f.em).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })) : ""}</span></li>`).join("")}</ul>` : `<div class="sup">Nenhuma foto ainda.</div>`}</div>${edita ? `<input type="file" id="mrvArq" accept="image/*,.pdf" multiple capture="environment" style="margin-top:6px"><div class="hint">Tire a foto pelo celular ou escolha o arquivo (JPG, PNG ou PDF, até 20 MB cada). Sobe ao salvar.</div>` : ""}</div>
+    <div class="field full"><label>Observação</label><textarea class="lanc-in lanc-ta" id="mrvObs" rows="2" ${dis}>${esc(x ? x.Observacao || "" : "")}</textarea></div>
+    ${x ? `<div class="field full">${(() => { const c = mrvConf(x.Title); return `<div class="lanc-statusbox">${c ? `<span class="pill st-pago"><i></i>Conferido</span><span>Lançado na Conferência em ${esc(fmtDate(c.data))}${c.h ? " · " + esc(c.h) : ""}${c.linha ? " · " + esc(c.linha) : ""}</span>` : `<span class="pill st-pendente"><i></i>Falta lançar</span><span>Este ID ainda não aparece em nenhum fechamento da Conferência</span>`}</div>`; })()}${x.Historico ? `<details class="lanc-hist"><summary>Histórico</summary><pre>${esc(x.Historico)}</pre></details>` : ""}</div>` : ""}
+  </div><div class="err-msg" id="mrvErr" style="display:none"></div>`, async () => {
+    if (!edita) return true;
+    const g = k => ($(k) ? $(k).value.trim() : ""), err = m => { $("mrvErr").style.display = "block"; $("mrvErr").textContent = m; return false; };
+    const data = g("mrvData"); if (!data) return err("Informe a data.");
+    const id = x ? x.Title : rvRelNorm(g("mrvId"), data); if (!id || !rvEhId(id)) return err(`Informe o ID como NMB-${data.slice(2, 4)}-012 (ou só o número).`);
+    if (!x && MRV.itens.some(y => y.Title === id)) return err(`${id} já está registrado.`);
+    const hor = g("mrvHor"); if (hor && !/^\d{2}:\d{2}$/.test(hor)) return err("Horário no formato HH:MM.");
+    const arq = $("mrvArq") ? [...$("mrvArq").files] : [];
+    let fotos = x ? mrvFotos(x) : [];
+    if (arq.length) { try { fotos = fotos.concat(await mrvEscrever(() => mrvEnviarFotos(id, data, arq))); } catch (e) { return err("A foto não subiu: " + e.message); } }
+    const f = { Data: data, Linha: g("mrvLin") || null, Horario: hor || null, Sentido: g("mrvSen") || null, Motorista: g("mrvMot") || null, Veiculo: g("mrvVei") || null, Fotos: JSON.stringify(fotos), Observacao: g("mrvObs") || null };
+    const hist = `${lancAgora()} · ${lancQuem()} · ${x ? "editou" : "registrou"}${arq.length ? ` · ${arq.length} foto(s)` : ""}`;
+    if (x) { f.Historico = (x.Historico ? x.Historico + "\n" : "") + hist; await mrvEscrever(() => SP.update(MRV.site.id, MRV.list.id, x._id, f)); Object.assign(x, f); }
+    else { Object.assign(f, { Title: id, Autor: lancQuem(), Historico: hist }); const r = await mrvEscrever(() => SP.create(MRV.site.id, MRV.list.id, f)); MRV.itens.push(Object.assign({ _id: String((r && r.id) || "?") }, f)); }
+    toast(x ? "Relatório gravado." : `Relatório ${id} registrado.`); mrvPintar(); return true;
+  });
+  if (!edita) { const s = $("mSave"); if (s) s.style.display = "none"; }
+  const idEl = $("mrvId"); if (idEl && !x) idEl.addEventListener("blur", () => { const n = rvRelNorm(idEl.value, $("mrvData").value); if (n && rvEhId(n)) idEl.value = n; });
+};
+window.mrvExcluir = async id => { const x = MRV.itens.find(y => y._id === String(id)); if (!x || !mrvAdm()) return;
+  if (!(await erpConfirmar({ titulo: "Excluir relatório", html: `<p>Excluir o registro <b>${esc(x.Title)}</b>? As fotos continuam na biblioteca do site.</p>`, sim: "Excluir", perigo: true }))) return;
+  try { await mrvEscrever(() => graph(`/sites/${MRV.site.id}/lists/${MRV.list.id}/items/${x._id}`, { method: "DELETE" })); MRV.itens = MRV.itens.filter(y => y !== x); toast("Registro excluído."); mrvPintar(); } catch (e) { toast("Não foi possível excluir: " + e.message, 8000); } };
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path) {
+    if (MRV.list && String(path || "").includes(MRV.list.id)) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "pax"; session.pagAtual = "pax.rv"; try { return g0.apply(this, arguments); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+    return g0.apply(this, arguments); }; }
+{ const f0 = rvIdNaConferencia; rvIdNaConferencia = function (id) { const its = AG_VEN_STATE.itens; AG_VEN_STATE.itens = (its || []).filter(x => x.Status !== "Rejeitado"); try { return f0.apply(this, arguments); } finally { AG_VEN_STATE.itens = its; } }; }   /* fechamento rejeitado não conta como conferido */
+/* Controle de IDs: nome novo na janela */
+{ const a0 = window.rvIdsAbrir; window.rvIdsAbrir = function () { const r = a0.apply(this, arguments); try { const h = document.querySelector("#modal .modal-head h2"); if (h) h.textContent = "Controle de IDs · Relatórios de Viagem"; } catch (e) {} return r; }; }
+/* =====================================================================
+   v0.14.172 (Rafael, 02/12 19:21) · Movimento de Caixa integrado às Conferências
+   - No movimento do dia, as vendas das Conferências do mesmo dia e agência entram sozinhas: "Caixa de passagens" =
+     entrada do total em Dinheiro; Pix, Débito, Crédito e Lançamento de VT = uma entrada e uma saída do mesmo valor
+     (registram a venda; não ficam no caixa). As linhas automáticas são travadas (c: 1 no JSON) e se atualizam ao
+     abrir ou ao trocar a data/agência enquanto o movimento pode ser editado.
+   - Linhas manuais: só os históricos cadastrados de Entradas e Saídas (sem "Outros (digitar)…" e sem o grupo
+     Cartão, Pix e VT, que agora é automático).
+   ===================================================================== */
+const AGC172 = { lendo: false, tentou: false };
+{ const a0 = window.lancAbrir; window.lancAbrir = async function (k) { if (k === "agmov") AGC172.tentou = false; return a0.apply(this, arguments); }; }
+function agc172Conf(E) {
+  const data = E.cab && E.cab.Data, sub = normName((E.cab && E.cab.SubAgencia) || ""); if (!data) return [];
+  return (AG_VEN_STATE.itens || []).filter(x => lancDataIso(x.Data) === data && x.Status !== "Rejeitado" && (!sub || normName(x.Agencia || "") === sub));
+}
+function agc172Totais(cs) {
+  const t = { n: cs.length, din: 0, pix: 0, deb: 0, cred: 0, vt: 0, pas: 0, val: 0 };
+  cs.forEach(x => { let f = null; if (x.TotalDebito == null && x.TotalCredito == null && x.TotalVT == null) { try { f = agVenTot(lancLinhasJson(x.Linhas).filter(o => o && !o.vg).map(o => agv169VT(Object.assign({}, o)))).f; } catch (e) { f = null; } }
+    t.din += f ? (f.Dinheiro || 0) : Number(x.TotalDinheiro || 0); t.pix += f ? (f.Pix || 0) : Number(x.TotalPix || 0); t.deb += f ? (f["Débito"] || 0) : Number(x.TotalDebito || 0); t.cred += f ? (f["Crédito"] || 0) : Number(x.TotalCredito || 0); t.vt += f ? (f["Vale-Transporte"] || 0) : Number(x.TotalVT || 0); t.pas += Number(x.TotalPassagens || 0); t.val += Number(x.TotalValor || 0); });
+  Object.keys(t).forEach(k => { t[k] = Math.round(t[k] * 100) / 100; }); return t;
+}
+function agc172Nome(q, padrao) { try { const o = aghOpcoes().find(o => normName(o.n) === normName(q)); return o ? o.n : padrao; } catch (e) { return padrao; } }
+function agc172Linhas(E) {
+  const t = agc172Totais(agc172Conf(E)), L = [], r2 = v => Math.round(v * 100) / 100;
+  if (t.din > 0) L.push({ h: agc172Nome("caixa de passagens", "Caixa de passagens"), e: r2(t.din), s: "", c: 1 });
+  [["pix", "Pix"], ["deb", "Débito"], ["cred", "Crédito"], ["vt", "Lançamento de VT"]].forEach(([k, n]) => { if (t[k] > 0) { const h = agc172Nome(n, n); L.push({ h, e: r2(t[k]), s: "", c: 1 }); L.push({ h, e: "", s: r2(t[k]), c: 1 }); } });
+  return L;
+}
+function agc172Sync(E, force) {   /* troca as linhas automáticas pelas atuais: movimento novo sempre; existente só por pedido (botão ou troca de data/agência) */
+  const d = LANC.agmov, x = E.id ? d.state.itens.find(y => String(y._id) === E.id) : null; if (!lancPodeEditarReg(d, x)) return false;
+  if (E.id && !force) return false;
+  if (E.id && force && !E.linhas.some(l => l.c) && E.linhas.some(l => !d.linhaVaziaQ(l))) return false;   /* lançado antes da integração: as vendas estão nas linhas manuais */
+  const antes = JSON.stringify(E.linhas.filter(l => l.c)), novas = agc172Linhas(E);
+  if (antes === JSON.stringify(novas)) return false;
+  const manuais = E.linhas.filter(l => !l.c); E.linhas.splice(0, E.linhas.length, ...novas, ...(manuais.length ? manuais : [d.linhaVazia()]));
+  return true;
+}
+{ const A = LANC.agmov;
+  const lq0 = A.linhaVaziaQ; A.linhaVaziaQ = l => l && l.c ? !(lancNum(l.e) || lancNum(l.s)) : lq0(l);
+  const r0 = A.ler; A.ler = function (x) { const r = r0.call(this, x), js = lancLinhasJson(x.Linhas); r.linhas.forEach((l, i) => { if (js[i] && js[i].c) l.c = 1; }); return r; };
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) { const f = g0.call(this, cab, linhas, obs), js = lancLinhasJson(f.Linhas); js.forEach((o, i) => { if (linhas[i] && linhas[i].c) o.c = 1; }); f.Linhas = JSON.stringify(js); return f; };
+  ["Data", "SubAgencia"].forEach(k => { const f = A.cab.find(c => c.k === k); if (!f) return; const on0 = f.onChange; f.onChange = E => { const r = on0 ? on0(E) : undefined; try { agc172Sync(E, true); lancPintarEditor(); } catch (e) {} return r; }; });   /* repinta sempre: o painel das Conferências do dia segue a data e a agência */
+}
+function agc172Painel(E) {
+  const cs = agc172Conf(E), t = agc172Totais(cs), ag = (E.cab && E.cab.SubAgencia) || "";
+  if (!AG_VEN_STATE.ready && AGC172.lendo) return `<div class="agc172"><span class="sup">Lendo as Conferências do dia…</span></div>`;
+  if (!cs.length) return `<div class="agc172"><b>Conferências do dia:</b> <span class="sup">nenhum fechamento de vendas em ${esc(E.cab && E.cab.Data ? fmtDate(E.cab.Data) : "—")}${ag ? " · " + esc(ag) : " (escolha a agência)"}. As vendas entram aqui sozinhas quando a Conferência for lançada.</span></div>`;
+  const it = (l, v) => `<span class="agc172-it"><span class="l">${l}</span><b>${esc(fmtBRL(v))}</b></span>`;
+  let aviso = "";
+  if (E.id) { const d = LANC.agmov, x = d.state.itens.find(y => String(y._id) === E.id), pode = lancPodeEditarReg(d, x), temC = E.linhas.some(l => l.c), atual = JSON.stringify(agc172Linhas(E)), grav = JSON.stringify(E.linhas.filter(l => l.c));
+    if (!temC && E.linhas.some(l => !d.linhaVaziaQ(l))) aviso = `<div class="agc172-av">Movimento lançado antes da integração: as vendas do dia estão nas linhas lançadas à mão (nada entra em dobro).</div>`;
+    else if (atual !== grav) aviso = `<div class="agc172-av">As Conferências do dia mudaram depois desta gravação — as linhas automáticas não foram atualizadas sozinhas (gravadas: ${esc(fmtBRL(E.linhas.filter(l => l.c).reduce((s, l) => s + lancNum(l.e), 0)))} de entradas · agora: ${esc(fmtBRL(agc172Linhas(E).reduce((s, l) => s + lancNum(l.e), 0)))}).${pode ? ` <button type="button" class="btn mini" onclick="agc172Atualizar()">Atualizar linhas automáticas</button>` : " Só administrador ou proprietário atualiza."}</div>`; }
+  return `<div class="agc172"><b>Conferências do dia:</b> ${cs.length} fechamento(s) · ${t.pas.toLocaleString("pt-BR")} passagem(ns) · ${esc(fmtBRL(t.val))}${cs.some(x => x.Status === "Pendente") ? ' <span class="pill st-pendente"><i></i>há pendente de aprovação</span>' : ""}<div class="agc172-l">${it("Dinheiro", t.din)}${it("Pix", t.pix)}${it("Débito", t.deb)}${it("Crédito", t.cred)}${it("VT", t.vt)}</div><span class="sup">Dinheiro entra no caixa; Pix, Débito, Crédito e VT entram e saem no mesmo valor (registro da venda). Linhas travadas: vêm da Conferência.</span>${aviso}</div>`;
+}
+window.agc172Atualizar = () => { const E = LANC_ED; if (!E || E.k !== "agmov") return; if (agc172Sync(E, true)) { lancGuardarRascunho(); lancPintarEditor(); toast("Linhas automáticas atualizadas pelas Conferências do dia."); } };
+{ const p0 = lancPintarEditor; lancPintarEditor = function (soCampos) {
+    const E = LANC_ED; if (!E || E.k !== "agmov") return p0.apply(this, arguments);
+    if (!AG_VEN_STATE.ready && !AGC172.lendo && !AGC172.tentou) { AGC172.lendo = true; AGC172.tentou = true; Promise.resolve().then(() => loadAgVen()).catch(() => {}).finally(() => { AGC172.lendo = false; if (LANC_ED && LANC_ED.k === "agmov") lancPintarEditor(); }); }   /* uma tentativa por abertura (lista ausente ou falha não pode virar laço) */
+    try { agc172Sync(E); } catch (e) {}
+    const r = p0.apply(this, arguments);
+    try { const body = $("agMovBody"), card = body && [...body.querySelectorAll(".lanc-card")].find(c => c.querySelector(".lanc-grid")); if (card) { const old = card.querySelector(".agc172"); if (old) old.remove(); const h = card.querySelector(".lanc-card-h"); if (h) h.insertAdjacentHTML("afterend", agc172Painel(E)); }
+      E.linhas.forEach((l, i) => { if (!l.c) return; const row = body.querySelector(`.lanc-row[data-row="${i}"]`); if (!row) return; row.classList.add("agc172-row"); row.querySelectorAll("input,select,button").forEach(el => { el.disabled = true; }); const c = row.querySelector(".agh-cel"); if (c) c.insertAdjacentHTML("beforeend", `<span class="agc172-tag" title="Vem da Conferência do dia">Conferência</span>`); });
+    } catch (e) { console.warn("agc172", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+/* históricos manuais: só Entradas e Saídas cadastradas */
+{ const s0 = aghSelectHtml; aghSelectHtml = function (l0, i, ro) {
+    const t = tpl165(s0.apply(this, arguments)), c = t.content, sel = c.querySelector("select"); if (!sel) return t.innerHTML;
+    const o = sel.querySelector(`option[value="${AGH_OUTRO}"]`); if (o && !o.selected) o.remove();
+    sel.querySelectorAll("optgroup").forEach(g => { if (/Cartão, Pix e VT/.test(g.label) && !g.querySelector("option[selected]")) g.remove(); });
+    const txt = c.querySelector("input.agh-txt"); if (txt && !l0.c && aghLinha(l0).o === AGH_OUTRO && !aghLimpa(aghLinha(l0).c)) { aghLinha(l0).o = ""; }
+    return t.innerHTML; }; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.agc172{background:#F4F6FB;border-left:3px solid var(--navy,#0F1E3A);padding:8px 12px;margin:0 0 10px;font-size:13px;border-radius:2px}.agc172-l{display:flex;gap:14px;flex-wrap:wrap;margin:6px 0 4px}.agc172-it .l{color:#6B6E76;margin-right:6px;font-size:12px}
+.agc172-av{margin-top:6px;padding:6px 8px;background:#FFF3D6;border-left:3px solid #C97A00;font-size:12px;color:#5a3a00}.agc172-row{background:#F4F6FB}.agc172-tag{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:700;color:var(--navy,#0F1E3A);background:#E3E8F3;padding:2px 6px;border-radius:2px;white-space:nowrap}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.173 (Rafael, 02/12 19:21) · Movimento Diário › Banco de Dados (da Conferência)
+   - Tabela plana, como uma lista do SharePoint: uma linha por venda (trecho × tipo × pagamento), com os dados do
+     fechamento e da viagem repetidos em cada linha (data, agência, turno, vendedor, ID, linha, horário, sentido,
+     motorista, veículo, roletas, odômetros). Viagem sem venda aparece com os campos de venda vazios.
+   - Filtros: mês, situação, linha e busca; exportar para Excel com as mesmas colunas (para dashboards).
+   - Administradores e proprietários editam qualquer linha (janela): a alteração regrava o fechamento inteiro, com os
+     totais recalculados e o histórico.
+   ===================================================================== */
+const BDC = { mes: todayISO().slice(0, 7), st: "", lin: "", q: "" };
+const BDC_COLS = [["prot", "Fechamento"], ["st", "Situação"], ["data", "Data"], ["ag", "Agência"], ["mun", "Município"], ["turno", "Turno"], ["vend", "Vendedor(a)"], ["rid", "ID"], ["l", "Linha"], ["h", "Horário"], ["sen", "Sentido"], ["mot", "Motorista"], ["vei", "Veículo"], ["ri", "Roleta ini."], ["rf", "Roleta fim"], ["oi", "Odôm. ini."], ["of", "Odôm. fim"], ["ori", "Origem"], ["des", "Destino"], ["t", "Tipo"], ["f", "Pagamento"], ["q", "Qtde"], ["u", "Valor unit."], ["tot", "Total"]];
+const bdcAdm = () => !!session.n1 || ["pax", "pax.bd", "ag_conc"].some(k => { try { return permModulo(k) === "proprietario"; } catch (e) { return false; } });
+const BDC_CACHE = new Map();
+function bdcLinhas() {
+  const out = []; (AG_VEN_STATE.itens || []).forEach(x => {
+    const ck = `${x._id}|${x.Status}|${String(x.Linhas || "").length}|${String(x.Historico || "").length}`; let r = BDC_CACHE.get(ck); if (!r) { r = LANC.agven.ler(x); BDC_CACHE.set(ck, r); } const L = r.linhas, base = { xid: x._id, prot: x.Title || "", st: x.Status || "", data: lancDataIso(x.Data), ag: x.Agencia || "", mun: x.Municipio || "", turno: x.Turno || "", vend: x.Vendedor || "" };
+    let vg = null, nVen = 0;
+    const vgDados = v => ({ vg: v.vg, rid: v.rid || "", l: String(v.l || "").replace(/ - .*$/, ""), h: v.h || "", sen: v.sen || "", mot: v.mot || "", vei: v.vei || "", ri: v.ri, rf: v.rf, oi: v.oi, of: v.of });
+    L.forEach((o, i) => {
+      if (agv169EhVg(o)) { if (vg && !nVen) out.push(Object.assign({}, base, vgDados(vg), { i: L.indexOf(vg), ori: "", des: "", t: "", f: "", q: "", u: "", tot: "" })); vg = o; nVen = 0; return; }
+      if (!(lancNum(o.q) > 0)) return;
+      const p = agvTrPartes(o.tl), q = Math.round(lancNum(o.q)), u = lancNum(o.u);
+      out.push(Object.assign({}, base, vg ? vgDados(vg) : { rid: o.rid || "", l: String(o.l || "").replace(/ - .*$/, ""), h: o.h || "" }, { i, ori: p ? semNaoOf(p.a) : semNaoOf(o.tl || ""), des: p ? semNaoOf(p.b) + (/tarifa A/i.test(p.suf || "") ? " (A)" : "") : "", t: o.t || "", f: o.f || "", q, u, tot: Math.round(q * u * 100) / 100 })); nVen++;
+    });
+    if (vg && !nVen) out.push(Object.assign({}, base, vgDados(vg), { i: L.indexOf(vg), ori: "", des: "", t: "", f: "", q: "", u: "", tot: "" }));
+  });
+  return out.sort((a, b) => b.data.localeCompare(a.data) || a.prot.localeCompare(b.prot) || (a.h || "").localeCompare(b.h || "") || a.i - b.i);
+}
+function bdcFiltra(rs) { const q = normName(BDC.q || ""); return rs.filter(r => (!BDC.mes || r.data.startsWith(BDC.mes)) && (!BDC.st || r.st === BDC.st) && (!BDC.lin || r.l === BDC.lin) && (!q || normName(BDC_COLS.map(([k]) => r[k]).join(" ")).includes(q))); }
+const bdcFmt = (k, v) => v === "" || v == null ? "" : k === "data" ? fmtDate(v) : (k === "u" || k === "tot") ? fmtBRL(v) : String(v);
+MD167.render.bd = function (body) {
+  body.innerHTML = `${md167Topo()}<div class="md167-conf"><div class="px133-bar"><span class="sup">Banco de Dados da Conferência: uma linha por venda, com os dados do fechamento e da viagem repetidos — para conferir, editar e exportar para dashboards</span><span class="grow"></span><div class="page-actions" id="bdcActions"></div></div><div id="bdcBody"><div class="cap-empty"><p>Carregando…</p></div></div></div>`;
+  (AG_VEN_STATE.ready ? Promise.resolve() : loadAgVen()).then(() => bdcPintar()).catch(e => { const b = $("bdcBody"); if (b) b.innerHTML = `<div class="cap-empty"><h3>Não foi possível carregar</h3><p>${esc(e.message)}</p></div>`; });
+};
+function bdcPintar() {
+  const body = $("bdcBody"), acts = $("bdcActions"); if (!body) return;
+  const todas = bdcLinhas(), rs = bdcFiltra(todas), meses = [...new Set(todas.map(r => r.data.slice(0, 7)))].sort().reverse(), linhas = [...new Set(todas.map(r => r.l).filter(Boolean))].sort();
+  if (acts) acts.innerHTML = `<button class="btn" onclick="bdcExcel()" title="Exporta as linhas filtradas, com as mesmas colunas">Exportar Excel</button><button class="btn ghost" onclick="loadAgVen(true).then(bdcPintar)" title="Relê os fechamentos">Atualizar</button>`;
+  const tq = rs.reduce((s, r) => s + (Number(r.q) || 0), 0), tv = rs.reduce((s, r) => s + (Number(r.tot) || 0), 0), adm = bdcAdm();
+  body.innerHTML = `<div class="bdc-f"><label>Mês<select class="lanc-in lanc-sel" id="bdcMes"><option value="">Todos</option>${meses.map(m => `<option value="${m}" ${m === BDC.mes ? "selected" : ""}>${esc(mesLabel(m))}</option>`).join("")}</select></label>
+    <label>Situação<select class="lanc-in lanc-sel" id="bdcSt"><option value="">Todas</option>${["Pendente", "Aprovado", "Rejeitado"].map(s => `<option ${s === BDC.st ? "selected" : ""}>${s}</option>`).join("")}</select></label>
+    <label>Linha<select class="lanc-in lanc-sel" id="bdcLin"><option value="">Todas</option>${linhas.map(l => `<option ${l === BDC.lin ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></label>
+    <label style="flex:1;min-width:200px">Buscar<input class="lanc-in" id="bdcQ" value="${esc(BDC.q)}" placeholder="ID, vendedor, carro, motorista, trecho…"></label>
+    <span class="sup bdc-n"><b>${rs.length}</b> linha(s) · ${tq.toLocaleString("pt-BR")} passagem(ns) · ${esc(fmtBRL(tv))}</span></div>
+    ${rs.length ? `<div class="table-wrap bdc-wrap"><table class="cap-table bdc-t"><thead><tr>${BDC_COLS.map(([k, l]) => `<th class="${["q", "u", "tot", "ri", "rf", "oi", "of"].includes(k) ? "right" : ""}">${esc(l)}</th>`).join("")}${adm ? "<th></th>" : ""}</tr></thead><tbody>${rs.map((r, n) => `<tr>${BDC_COLS.map(([k]) => `<td class="${k === "st" ? "" : ["q", "u", "tot", "ri", "rf", "oi", "of"].includes(k) ? "right nw" : ["data", "h", "rid", "prot", "l", "vei"].includes(k) ? "nw" : ""}">${k === "st" ? lancPill(r.st) : esc(bdcFmt(k, r[k]))}</td>`).join("")}${adm ? `<td class="act nw"><button class="btn mini" onclick="bdcEditar(${jsArg(r.xid)}, ${r.i})">Editar</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : `<div class="cap-empty"><h3>Nenhuma linha</h3><p>Nada conferido com estes filtros.</p></div>`}
+    <p class="cap-dica">Cada linha é uma venda (trecho × tipo × pagamento) do fechamento; os dados da viagem se repetem nas linhas dela. ${adm ? "Editar regrava o fechamento inteiro, com os totais recalculados." : "Editar: administrador ou proprietário do módulo."}</p>`;
+  const on = (id, k, ev) => { const el = $(id); if (el) el.addEventListener(ev || "change", () => { BDC[k] = el.value; if (k === "q") erpDeb("bdc", bdcPintar, 250); else bdcPintar(); }); };
+  on("bdcMes", "mes"); on("bdcSt", "st"); on("bdcLin", "lin"); on("bdcQ", "q", "input");
+  if (BDC.q) { const q = $("bdcQ"); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }
+}
+window.bdcExcel = async () => {
+  const rs = bdcFiltra(bdcLinhas()); if (!rs.length) { toast("Nada para exportar com estes filtros."); return; }
+  const { wb } = await xlsxNovo(), ws = wb.addWorksheet("Conferência");
+  ws.columns = BDC_COLS.map(([k, l]) => ({ header: l, key: k, width: ["mot", "vend", "ori", "des"].includes(k) ? 26 : ["prot", "ag", "rid", "t", "f"].includes(k) ? 16 : 11 }));
+  rs.forEach(r => { const o = {}; BDC_COLS.forEach(([k]) => { o[k] = k === "data" ? (r.data ? dLocal(r.data) : null) : (["q", "u", "tot", "ri", "rf", "oi", "of"].includes(k) ? (r[k] === "" || r[k] == null ? null : Number(r[k])) : r[k]); }); ws.addRow(o); });
+  ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }; ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F1E3A" } }; ws.views = [{ state: "frozen", ySplit: 1 }]; ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: BDC_COLS.length } };
+  ws.getColumn("data").numFmt = "dd/mm/yyyy"; ["u", "tot"].forEach(k => { ws.getColumn(k).numFmt = '"R$" #,##0.00'; });
+  ws.addRow([]); ws.addRow([`Transportadora Nova Macabu · ERP NMB · Movimento Diário › Banco de Dados · exportado em ${lancAgora()}`]);
+  await xlsxBaixar(wb, `Movimento Diario - Banco de Dados${BDC.mes ? " - " + BDC.mes : ""} - Nova Macabu - ${todayISO()}.xlsx`); toast("Planilha exportada.");
+};
+window.bdcEditar = (xid, i) => {
+  if (!bdcAdm()) return; const d = LANC.agven, x = d.state.itens.find(y => String(y._id) === String(xid)); if (!x) return;
+  const r = d.ler(x), L = r.linhas, o = L[i]; if (!o) return; const vg = agv169EhVg(o) ? o : L.find(v => agv169EhVg(v) && v.vg === o.vk), venda = agv169EhVg(o) ? null : o;
+  const cad = (typeof PX11 !== "undefined" && PX11.cad) || { veic: [], mot: [] }; if (!PX11.cad) try { px11Cad(); } catch (e) {}
+  const sel = (id, v, ops, ph) => { const ls = (ops || []).slice(); if (v && !ls.includes(v)) ls.unshift(v); return `<select class="lanc-in lanc-sel" id="${id}"><option value="">${ph || "—"}</option>${ls.map(z => `<option ${z === v ? "selected" : ""}>${esc(z)}</option>`).join("")}</select>`; };
+  const inp = (id, v, ph, tipo) => `<input class="lanc-in" id="${id}" value="${esc(v === 0 || v ? String(v) : "")}" placeholder="${esc(ph || "")}" ${tipo === "num" ? 'inputmode="numeric"' : ""}>`;
+  openModal(`Editar · ${x.Title || ""} · ${fmtDate(lancDataIso(x.Data))}`, `<div class="form-grid">
+    ${vg ? `<div class="field"><label>ID</label>${inp("bdeRid", vg.rid, "NMB-…")}</div><div class="field"><label>Horário</label>${inp("bdeH", vg.h, "HH:MM")}</div><div class="field"><label>Sentido</label>${sel("bdeSen", vg.sen, ["Ida", "Volta"])}</div>
+      <div class="field"><label>Motorista</label>${sel("bdeMot", vg.mot, cad.mot && cad.mot.length ? cad.mot : lancMotoristas().mot.map(f => f.Title))}</div><div class="field"><label>Veículo</label>${sel("bdeVei", vg.vei, cad.veic)}</div>
+      <div class="field"><label>Roleta inicial</label>${inp("bdeRi", vg.ri, "", "num")}</div><div class="field"><label>Roleta final</label>${inp("bdeRf", vg.rf, "", "num")}</div><div class="field"><label>Odômetro inicial</label>${inp("bdeOi", vg.oi, "km", "num")}</div><div class="field"><label>Odômetro final</label>${inp("bdeOf", vg.of, "km", "num")}</div>` : ""}
+    ${venda ? `<div class="field full"><label>Trecho</label><input class="lanc-in" value="${esc(semNaoOf(venda.tl || ""))}" disabled></div><div class="field"><label>Tipo</label>${sel("bdeT", venda.t, AG_VEN_TIPOS, "Selecione…")}</div><div class="field"><label>Pagamento</label>${sel("bdeF", venda.f, AG_VEN_FORMAS, "Selecione…")}</div><div class="field"><label>Qtde</label>${inp("bdeQ", venda.q, "0", "num")}</div><div class="field"><label>Valor unitário</label>${inp("bdeU", lancMoedaTxt(venda.u), "0,00")}</div>` : ""}
+    <div class="field full"><div class="hint">A alteração regrava o fechamento ${esc(x.Title || "")} (${esc(x.Status || "")}) com os totais recalculados e fica no histórico. Quantidade 0 apaga a venda.</div></div>
+  </div><div class="err-msg" id="bdeErr" style="display:none"></div>`, async () => {
+    const g = k => ($(k) ? $(k).value.trim() : ""), err = m => { $("bdeErr").style.display = "block"; $("bdeErr").textContent = m; return false; };
+    if (vg) { const id = rvRelNorm(g("bdeRid"), r.cab.Data); if (g("bdeRid") && !rvEhId(id)) return err("ID como NMB-26-012."); if (g("bdeH") && !/^\d{2}:\d{2}$/.test(g("bdeH"))) return err("Horário no formato HH:MM.");
+      Object.assign(vg, { rid: id || "", h: g("bdeH"), sen: g("bdeSen"), mot: g("bdeMot"), vei: g("bdeVei"), ri: g("bdeRi") === "" ? "" : Math.round(lancNum(g("bdeRi"))), rf: g("bdeRf") === "" ? "" : Math.round(lancNum(g("bdeRf"))), oi: g("bdeOi") === "" ? "" : Math.round(lancNum(g("bdeOi"))), of: g("bdeOf") === "" ? "" : Math.round(lancNum(g("bdeOf"))) }); L.filter(z => !agv169EhVg(z) && z.vk === vg.vg).forEach(z => { z.rid = vg.rid; z.h = vg.h; }); }
+    if (venda) { if (!g("bdeT")) return err("Escolha o tipo."); if (!g("bdeF")) return err("Escolha o pagamento."); Object.assign(venda, { t: g("bdeT"), f: g("bdeF"), q: Math.max(0, Math.round(lancNum(g("bdeQ")))), u: lancNum(g("bdeU")) }); }
+    const linhas = L.filter(z => !d.linhaVaziaQ(z)); const E0 = LANC_ED; LANC_ED = { k: "agven", id: String(x._id), cab: r.cab, linhas: L }; let e = ""; try { e = d.validar(r.cab, linhas, { novo: false, base: r }); } finally { LANC_ED = E0; } if (e) return err(e);
+    await lancCols(d); const campos = d.gravar(r.cab, linhas, r.obs); campos.Historico = `${x.Historico ? x.Historico + "\n" : ""}${lancAgora()} · ${lancQuem()} · editou pelo Banco de Dados`; lancFiltrarCampos(d, campos);
+    const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "ag_conc"; session.pagAtual = "ag_conc.ven"; try { await SP.update(d.state.site.id, d.state.list.id, x._id, campos); } finally { session.modAtual = m0; session.pagAtual = p0; }
+    await loadAgVen(true); toast("Fechamento regravado."); bdcPintar(); return true;
+  });
+};
+(() => { const st = document.createElement("style"); st.textContent = `
+.bdc-f{display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;margin:0 0 12px}.bdc-f label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700}.bdc-f .lanc-in{min-width:140px}.bdc-n{align-self:center;margin-left:auto}
+.bdc-wrap{overflow:auto;max-height:70vh}.bdc-t{min-width:2400px;font-size:12.5px}.bdc-t th{position:sticky;top:0;z-index:1;white-space:nowrap}.bdc-t td{padding:5px 8px}.bdc-t .right{text-align:right}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.174 (Rafael, 02/12 19:21) · Movimento Diário › Painel (dashboard executivo)
+   - No padrão do Painel de Operação: período (mês), indicadores, gráficos lidos das Conferências (fechamentos de vendas),
+     dos Relatórios de Viagem registrados e das RNC.
+   - Indicadores: passagens, receita, por forma de pagamento, por linha, por dia, por vendedor/agência, situação dos
+     fechamentos; Controle de Roletas por veículo (giros = roleta final − inicial × passagens vendidas no carro);
+     Controle de Odômetro (km rodados por veículo, último odômetro, viagens sem leitura, incoerências apontadas).
+   ===================================================================== */
+const MDP = { mes: todayISO().slice(0, 7), lendo: false };
+function mdpDados() {
+  const its = (AG_VEN_STATE.itens || []).filter(x => x.Status !== "Rejeitado" && lancDataIso(x.Data).startsWith(MDP.mes));
+  const D = { n: its.length, pend: its.filter(x => x.Status === "Pendente").length, pas: 0, val: 0, f: { Dinheiro: 0, Pix: 0, "Débito": 0, "Crédito": 0, "Vale-Transporte": 0 }, linha: {}, dia: {}, vend: {}, ag: {}, tipo: {}, vg: [], viagens: 0, semVei: 0 };
+  its.forEach(x => {
+    const js = lancLinhasJson(x.Linhas), vendas = js.filter(o => o && !o.vg).map(o => agv169VT(Object.assign({}, o)));
+    const t = agVenTot(vendas); D.pas += t.q; D.val += t.v; Object.keys(D.f).forEach(k => { D.f[k] += t.f[k] || 0; });
+    const dia = lancDataIso(x.Data); D.dia[dia] = D.dia[dia] || { q: 0, v: 0 }; D.dia[dia].q += t.q; D.dia[dia].v += t.v;
+    const ve = x.Vendedor || "—"; D.vend[ve] = (D.vend[ve] || 0) + t.v; const ag = x.Agencia || "—"; D.ag[ag] = (D.ag[ag] || 0) + t.v;
+    vendas.forEach(o => { const q = Math.max(0, Math.round(lancNum(o.q))), v = q * lancNum(o.u), l = String(o.l || "").replace(/ - .*$/, "") || "—"; D.linha[l] = D.linha[l] || { q: 0, v: 0 }; D.linha[l].q += q; D.linha[l].v += v; const tp = o.t || "—"; D.tipo[tp] = (D.tipo[tp] || 0) + q; });
+    const vgs = js.filter(o => o && o.vg); D.viagens += vgs.length;
+    vgs.forEach(v => { const vd = vendas.filter(o => o.vk === v.vg); const q = vd.reduce((s, o) => s + Math.max(0, Math.round(lancNum(o.q))), 0); if (!v.vei) D.semVei++; D.vg.push({ d: dia, h: v.h || "", vei: String(v.vei || "").trim(), mot: v.mot || "", l: String(v.l || "").replace(/ - .*$/, ""), ri: v.ri, rf: v.rf, oi: v.oi, of: v.of, q, rid: v.rid || "" }); });
+    { const chaves = new Set(vendas.filter(o => !o.vk || !vgs.some(v => v.vg === o.vk)).map(o => `${o.rid || ""}|${o.l || ""}|${o.h || ""}`)); D.viagens += chaves.size; }   /* vendas sem viagem (registros antigos) */
+  });
+  const n = v => v === "" || v == null ? null : Number(v);
+  D.rol = {}; D.odo = {};
+  D.vg.forEach(v => { if (!v.vei) return; const r = D.rol[v.vei] = D.rol[v.vei] || { giros: 0, pas: 0, viagens: 0, semLeitura: 0, dif: 0 }; r.viagens++; r.pas += v.q; if (n(v.ri) != null && n(v.rf) != null && n(v.rf) >= n(v.ri)) { r.giros += n(v.rf) - n(v.ri); } else r.semLeitura++;
+    const o = D.odo[v.vei] = D.odo[v.vei] || { km: 0, viagens: 0, semLeitura: 0, ult: null, ultD: "", quebras: 0, ant: null }; o.viagens++; if (n(v.oi) != null && n(v.of) != null && n(v.of) >= n(v.oi)) { o.km += n(v.of) - n(v.oi); } else o.semLeitura++; });
+  Object.keys(D.rol).forEach(k => { D.rol[k].dif = D.rol[k].giros - D.rol[k].pas; });
+  Object.keys(D.odo).forEach(k => { const vs = D.vg.filter(v => v.vei === k && n(v.oi) != null).sort((a, b) => a.d.localeCompare(b.d) || a.h.localeCompare(b.h)); let ant = null; vs.forEach(v => { if (ant != null && n(v.oi) !== ant) D.odo[k].quebras++; ant = n(v.of) != null ? n(v.of) : ant; if (n(v.of) != null) { D.odo[k].ult = n(v.of); D.odo[k].ultD = v.d; } }); });
+  D.rv = (MRV.itens || []).filter(x => lancDataIso(x.Data).startsWith(MDP.mes)); D.rvConf = D.rv.filter(x => mrvConf(x.Title)).length; D.rvFoto = D.rv.filter(x => mrvFotos(x).length).length;
+  D.rnc = (RNC.itens || []).filter(x => lancDataIso(x.Data).startsWith(MDP.mes) && x.Situacao !== "Cancelada"); D.rncAb = D.rnc.filter(x => ["Rascunho", "Enviada"].includes(x.Situacao)).length;
+  return D;
+}
+MD167.render.mdpainel = function (body) {
+  body.innerHTML = `${md167Topo()}<div class="md167-conf"><div class="px133-bar"><span class="sup">Painel do Movimento Diário: o que foi conferido no mês, por forma de pagamento, linha, dia e vendedor; roletas e odômetro por veículo</span><span class="grow"></span><div class="page-actions" id="mdpActions"></div></div><div id="mdpBody"><div class="cap-empty"><p>Carregando…</p></div></div></div>`;
+  MDP.lendo = true;
+  Promise.all([AG_VEN_STATE.ready ? Promise.resolve() : loadAgVen(), rncCarregar().catch(() => {}), mrvCarregar().catch(() => {}), erpLib("d3").catch(() => {})]).then(() => { MDP.lendo = false; mdpPintar(); }).catch(e => { MDP.lendo = false; const b = $("mdpBody"); if (b) b.innerHTML = `<div class="cap-empty"><h3>Não foi possível carregar</h3><p>${esc(e.message)}</p></div>`; });
+};
+function mdpPintar() {
+  const body = $("mdpBody"), acts = $("mdpActions"); if (!body) return;
+  const meses = [...new Set((AG_VEN_STATE.itens || []).map(x => lancDataIso(x.Data).slice(0, 7)).filter(Boolean))].sort().reverse(); if (!meses.includes(MDP.mes)) meses.unshift(MDP.mes);
+  if (acts) acts.innerHTML = `<select class="lanc-in lanc-sel" id="mdpMes" aria-label="Mês">${meses.map(m => `<option value="${m}" ${m === MDP.mes ? "selected" : ""}>${esc(mesLabel(m))}</option>`).join("")}</select><button class="btn" onclick="window.print()" title="Imprime o painel">Imprimir</button><button class="btn ghost" onclick="loadAgVen(true).then(mdpPintar)">Atualizar</button>`;
+  const D = mdpDados(), kpi = (lbl, val, sub, cls) => `<div class="kpi static ${cls || ""}"><div class="lbl">${esc(lbl)}</div><div class="val">${val}</div><div class="sub">${esc(sub || "")}</div></div>`;
+  const tm = D.pas ? D.val / D.pas : 0, fPct = k => D.val ? Math.round(D.f[k] / D.val * 100) : 0;
+  const card = (id, cls, tit, sub) => `<div class="mdp-card ${cls}"><h3 class="mdp-h">${esc(tit)}</h3>${sub ? `<p class="sup">${esc(sub)}</p>` : ""}<div class="mdp-chart" data-mdp="${id}"></div></div>`;
+  const rolRows = Object.entries(D.rol).sort((a, b) => b[1].giros - a[1].giros), odoRows = Object.entries(D.odo).sort((a, b) => b[1].km - a[1].km);
+  body.innerHTML = `<div class="cap-kpis cap-kpis-6">${kpi("Passagens conferidas", D.pas.toLocaleString("pt-BR"), `${D.n} fechamento(s) · ${D.viagens} viagem(ns)`)}${kpi("Receita conferida", fmtBRL(D.val), `ticket médio ${fmtBRL(tm)}`, "pago")}${kpi("Dinheiro", fmtBRL(D.f.Dinheiro), `${fPct("Dinheiro")}% da receita`)}${kpi("Pix + cartões + VT", fmtBRL(D.f.Pix + D.f["Débito"] + D.f["Crédito"] + D.f["Vale-Transporte"]), `Pix ${fPct("Pix")}% · Déb ${fPct("Débito")}% · Créd ${fPct("Crédito")}% · VT ${fPct("Vale-Transporte")}%`)}${kpi("Pendentes de aprovação", D.pend, "fechamentos", D.pend ? "hoje" : "")}${kpi("RNC abertas", D.rncAb, `${D.rnc.length} no mês`, D.rncAb ? "venc" : "")}</div>
+    <div class="mdp-row">${card("dia", "mdp-c8", "Passagens por dia", "Conferências do mês · barras = passagens · número = receita")}${card("forma", "mdp-c4", "Por forma de pagamento", "Receita do mês")}</div>
+    <div class="mdp-row">${card("linha", "mdp-c4", "Por linha", "Passagens vendidas")}${card("tipo", "mdp-c4", "Por tipo de passagem", "Quantidade")}${card("vend", "mdp-c4", "Por vendedor(a)", "Receita conferida")}</div>
+    <h2 class="mdp-st">Controle de Roletas <small>por veículo · giros = roleta final − inicial</small></h2>
+    <div class="mdp-row">${card("rol", "mdp-c6", "Giros de roleta por veículo", "Comparado com as passagens vendidas no carro")}<div class="mdp-card mdp-c6"><h3 class="mdp-h">Roletas × passagens</h3>${rolRows.length ? `<div class="table-wrap"><table class="cap-table"><thead><tr><th>Veículo</th><th class="right">Viagens</th><th class="right">Giros</th><th class="right">Passagens</th><th class="right">Diferença</th><th class="right">Sem leitura</th></tr></thead><tbody>${rolRows.map(([k, r]) => `<tr><td><b>${esc(k)}</b></td><td class="right">${r.viagens}</td><td class="right">${r.giros.toLocaleString("pt-BR")}</td><td class="right">${r.pas.toLocaleString("pt-BR")}</td><td class="right ${r.dif ? "venc-txt" : ""}"><b>${(r.dif > 0 ? "+" : "") + r.dif.toLocaleString("pt-BR")}</b></td><td class="right">${r.semLeitura || ""}</td></tr>`).join("")}</tbody></table></div>` : `<div class="sup">Nenhuma viagem com veículo e roleta no mês. ${D.semVei ? D.semVei + " viagem(ns) sem veículo." : ""}</div>`}</div></div>
+    <h2 class="mdp-st">Controle de Odômetro <small>por veículo · km = odômetro final − inicial</small></h2>
+    <div class="mdp-row">${card("odo", "mdp-c6", "Km rodados por veículo", "Soma das viagens com leitura")}<div class="mdp-card mdp-c6"><h3 class="mdp-h">Odômetro por veículo</h3>${odoRows.length ? `<div class="table-wrap"><table class="cap-table"><thead><tr><th>Veículo</th><th class="right">Viagens</th><th class="right">Km no mês</th><th class="right">Km/viagem</th><th class="right">Último odômetro</th><th class="right">Quebras</th><th class="right">Sem leitura</th></tr></thead><tbody>${odoRows.map(([k, o]) => `<tr><td><b>${esc(k)}</b></td><td class="right">${o.viagens}</td><td class="right">${o.km.toLocaleString("pt-BR")}</td><td class="right">${o.viagens - o.semLeitura ? Math.round(o.km / (o.viagens - o.semLeitura)).toLocaleString("pt-BR") : "—"}</td><td class="right">${o.ult != null ? `${o.ult.toLocaleString("pt-BR")} <span class="sup">${esc(fmtDate(o.ultD))}</span>` : "—"}</td><td class="right ${o.quebras ? "venc-txt" : ""}">${o.quebras || ""}</td><td class="right">${o.semLeitura || ""}</td></tr>`).join("")}</tbody></table></div><p class="sup">Quebra = odômetro inicial diferente do final da viagem anterior do mesmo carro.</p>` : `<div class="sup">Nenhuma viagem com veículo e odômetro no mês.</div>`}</div></div>
+    <div class="mdp-row"><div class="mdp-card mdp-c6"><h3 class="mdp-h">Relatórios de Viagem</h3><div class="cap-kpis cap-kpis-3" style="margin:0">${kpi("Registrados", D.rv.length, "no mês")}${kpi("Com foto", D.rvFoto, `${D.rv.length - D.rvFoto} sem foto`)}${kpi("Conferidos", D.rvConf, `${D.rv.length - D.rvConf} falta lançar`, D.rv.length && D.rvConf === D.rv.length ? "pago" : "")}</div></div>
+      <div class="mdp-card mdp-c6"><h3 class="mdp-h">RNC no mês</h3><div class="cap-kpis cap-kpis-4" style="margin:0">${["Rascunho", "Enviada", "Aprovada", "Rejeitada"].map(s => kpi(s, D.rnc.filter(x => x.Situacao === s).length, "", s === "Enviada" && D.rnc.some(x => x.Situacao === s) ? "hoje" : "")).join("")}</div></div></div>
+    <p class="cap-dica">Fonte: Conferências (fechamentos não rejeitados), Relatórios de Viagem registrados e RNC do mês escolhido.</p>`;
+  const sel = $("mdpMes"); if (sel) sel.addEventListener("change", () => { MDP.mes = sel.value; mdpPintar(); });
+  mdpGraficos(D);
+}
+function mdpGraficos(D) {
+  if (!window.d3) return;
+  const el = id => document.querySelector(`[data-mdp="${id}"]`), bar = (id, rows, o) => { const e = el(id); if (e) tiBarrasH(e, rows, Object.assign({ vazio: "Sem dados no mês." }, o || {})); };
+  bar("forma", Object.entries(D.f).filter(([, v]) => v > 0).map(([k, v]) => ({ rot: k === "Vale-Transporte" ? "VT" : k, v })), { fmt: v => fmtBRL(v), cor: "#0F1E3A" });
+  bar("linha", Object.entries(D.linha).sort((a, b) => b[1].q - a[1].q).map(([k, v]) => ({ rot: k, v: v.q, tip: [fmtBRL(v.v)] })), { cor: "#1E3A6E" });
+  bar("tipo", Object.entries(D.tipo).sort((a, b) => b[1] - a[1]).map(([k, v]) => ({ rot: k, v })), { cor: "#5B7BB5" });
+  bar("vend", Object.entries(D.vend).sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k, v]) => ({ rot: k, v })), { fmt: v => fmtBRL(v), cor: "#D6421F" });
+  bar("rol", Object.entries(D.rol).sort((a, b) => b[1].giros - a[1].giros).map(([k, r]) => ({ rot: k, v: r.giros, tip: [`${r.pas} passagem(ns) vendidas`], cor: r.dif ? "#C97A00" : "#2F7D4F" })), { vazio: "Nenhuma viagem com veículo e roleta." });
+  bar("odo", Object.entries(D.odo).sort((a, b) => b[1].km - a[1].km).map(([k, o]) => ({ rot: k, v: o.km, tip: [`${o.viagens} viagem(ns)`], cor: o.quebras ? "#C97A00" : "#0F1E3A" })), { fmt: v => v.toLocaleString("pt-BR") + " km", vazio: "Nenhuma viagem com veículo e odômetro." });
+  const e = el("dia"); if (!e) return; const dias = Object.entries(D.dia).sort((a, b) => a[0].localeCompare(b[0])); if (!dias.length) { e.innerHTML = `<div class="dp-msg">Sem conferências no mês.</div>`; return; }
+  e.replaceChildren(); const W = e.clientWidth || 600, H = 220, m = { t: 18, r: 10, b: 28, l: 40 };
+  const s = d3.select(e).append("svg").attr("width", W).attr("height", H).attr("role", "img").attr("aria-label", "Passagens por dia");
+  const x = d3.scaleBand().domain(dias.map(d => d[0])).range([m.l, W - m.r]).padding(0.25), y = d3.scaleLinear().domain([0, d3.max(dias, d => d[1].q) || 1]).nice().range([H - m.b, m.t]);
+  s.append("g").attr("transform", `translate(0,${H - m.b})`).call(d3.axisBottom(x).tickFormat(d => String(Number(d.slice(8, 10))))).selectAll("text").style("font-size", "10px");
+  s.append("g").attr("transform", `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4)).selectAll("text").style("font-size", "10px");
+  const tp = typeof dipTip === "function" ? dipTip(e) : null;
+  s.selectAll("rect.b").data(dias).join("rect").attr("class", "b").attr("x", d => x(d[0])).attr("width", x.bandwidth()).attr("y", d => y(d[1].q)).attr("height", d => H - m.b - y(d[1].q)).attr("rx", 2).style("fill", "#0F1E3A")
+    .on("mousemove", (ev, d) => tp && tp.show(ev, [fmtDate(d[0]), `${d[1].q} passagem(ns)`, fmtBRL(d[1].v)])).on("mouseleave", () => tp && tp.hide());
+  if (dias.length <= 16) s.selectAll("text.v").data(dias).join("text").attr("class", "v").attr("x", d => x(d[0]) + x.bandwidth() / 2).attr("y", d => y(d[1].q) - 4).attr("text-anchor", "middle").style("font-size", "9.5px").style("fill", "#1D242B").text(d => d[1].q ? d[1].q : "");
+}
+(() => { const st = document.createElement("style"); st.textContent = `
+.mdp-row{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;margin:0 0 14px}.mdp-card{background:#fff;border:1px solid var(--line,#E3E6EE);border-radius:2px;padding:14px;min-width:0;display:flex;flex-direction:column;gap:6px}
+.mdp-c4{grid-column:span 4}.mdp-c6{grid-column:span 6}.mdp-c8{grid-column:span 8}.mdp-c12{grid-column:span 12}@media (max-width:1100px){.mdp-c4,.mdp-c6{grid-column:span 6}}@media (max-width:760px){.mdp-c4,.mdp-c6,.mdp-c8{grid-column:span 12}}
+.mdp-h{margin:0;font-size:14px}.mdp-chart{min-height:60px}.mdp-st{font-size:16px;margin:18px 0 10px}.mdp-st small{font-weight:400;color:#6B6E76;font-size:12px;margin-left:8px}
+.cap-kpis-3{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}.cap-kpis-4{grid-template-columns:repeat(auto-fit,minmax(110px,1fr))}
+@media print{.md167-topo,.px133-bar .page-actions,#paxActions{display:none!important}}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.175 (Rafael, 02/12 19:21) · Impressão A4 do fechamento e do movimento de caixa salvos
+   - Botão "Imprimir (A4)" no registro aberto (Conferência e Movimento de Caixa) e na lista: o fechamento de vendas
+     (identificação, viagens com motorista, veículo, roletas e odômetros, vendas por trecho, totais por forma de
+     pagamento, observações, histórico) e o movimento de caixa (identificação, lançamentos, saldo), com as linhas de
+     assinatura do colaborador, do conferente e da aprovação.
+   ===================================================================== */
+function imp175Sit(x) { return x.Status === "Aprovado" ? ["Aprovado", "ok"] : x.Status === "Rejeitado" ? ["Rejeitado", "warn"] : ["Pendente de aprovação", "neutro"]; }
+function imp175Assin(x, quem) { return printAssin([[quem, x[quem === "Caixa" ? "Caixa" : "Vendedor"] || "", "nome e assinatura"], ["Conferido por · Financeiro", "", "nome, assinatura e data"], [x.Status === "Aprovado" ? "Aprovado por" : "Aprovação", x.Status === "Aprovado" ? x.Aprovador || "" : "", x.Status === "Aprovado" && x.DataAprovacao ? `em ${fmtDate(lancDataIso(x.DataAprovacao))}` : "administrador ou proprietário do módulo"]]); }
+window.agvenImprimir = id => {
+  const d = LANC.agven, x = d.state.itens.find(y => String(y._id) === String(id)); if (!x) { toast("Registro não encontrado."); return; }
+  const r = d.ler(x), L = r.linhas, vgs = L.filter(agv169EhVg), t = agVenTot(L), st = imp175Sit(x);
+  const n = v => v === "" || v == null ? "—" : Number(v).toLocaleString("pt-BR");
+  const via = vgs.map((v, i) => { const vd = L.filter(o => !agv169EhVg(o) && o.vk === v.vg && lancNum(o.q) > 0), s = agv169Soma({ linhas: L }, v), al = []; if (v.ri !== "" && v.rf !== "" && lancNum(v.rf) < lancNum(v.ri)) al.push("roleta");
+    return `<table class="blk"><thead><tr><th class="tit" colspan="8">Viagem ${i + 1}${v.rid ? ` · ${esc(v.rid)}` : ""} · linha ${esc(String(v.l || "").replace(/ - .*$/, "") || "—")}${v.h ? " · " + esc(v.h) : ""}${v.sen ? " · " + esc(v.sen) : ""}</th></tr>
+      <tr><th>Motorista</th><th>Veículo</th><th class="r">Roleta inicial</th><th class="r">Roleta final</th><th class="r">Giros</th><th class="r">Odômetro inicial</th><th class="r">Odômetro final</th><th class="r">Km</th></tr></thead>
+      <tbody><tr><td>${esc(v.mot || "—")}</td><td>${esc(v.vei || "—")}</td><td class="r">${n(v.ri)}</td><td class="r">${n(v.rf)}</td><td class="r">${v.ri !== "" && v.rf !== "" ? n(lancNum(v.rf) - lancNum(v.ri)) : "—"}</td><td class="r">${n(v.oi)}</td><td class="r">${n(v.of)}</td><td class="r">${v.oi !== "" && v.of !== "" ? n(lancNum(v.of) - lancNum(v.oi)) : "—"}</td></tr>
+      ${vd.length ? `<tr><th class="sub" colspan="3">Trecho</th><th class="sub">Tipo</th><th class="sub">Pagamento</th><th class="sub r">Qtde</th><th class="sub r">Valor unit.</th><th class="sub r">Total</th></tr>${vd.map(o => { const p = agvTrPartes(o.tl), q = Math.round(lancNum(o.q)), u = lancNum(o.u); return `<tr><td colspan="3">${p ? `${esc(semNaoOf(p.a))} → ${esc(semNaoOf(p.b))}${/tarifa A/i.test(p.suf || "") ? " (A)" : ""}` : esc(semNaoOf(o.tl || "—"))}</td><td>${esc(o.t || "")}</td><td>${esc(o.f || "")}</td><td class="r">${q}</td><td class="r">${esc(fmtBRL(u))}</td><td class="r">${esc(fmtBRL(q * u))}</td></tr>`; }).join("")}<tr class="tot"><td colspan="5">Total da viagem</td><td class="r">${s.q}</td><td></td><td class="r">${esc(fmtBRL(s.v))}</td></tr>` : `<tr><td colspan="8" class="mut">Sem venda lançada nesta viagem.</td></tr>`}
+      ${String(v.o || "").trim() ? `<tr><td colspan="8"><b>Obs.:</b> ${esc(v.o)}</td></tr>` : ""}</tbody></table>`; }).join("");
+  const soltas = L.filter(o => !agv169EhVg(o) && !vgs.some(v => v.vg === o.vk) && lancNum(o.q) > 0);
+  const html = `<div class="pg">${printCab(`Fechamento de Vendas <b>${esc(fmtDate(r.cab.Data))}</b>`, `${esc(r.cab.Agencia || "")}${r.cab.Municipio ? " · " + esc(r.cab.Municipio) : ""}${r.cab.Turno ? " · " + esc(r.cab.Turno) : ""} · ${esc(r.cab.Vendedor || "")}`, { doc: x.Title || "—", stamp: st[0], stampCls: st[1] })}
+    ${printKpis([["Passagens", t.q.toLocaleString("pt-BR")], ["Total vendido", fmtBRL(t.v)], ["Dinheiro", fmtBRL(t.f.Dinheiro || 0)], ["Pix", fmtBRL(t.f.Pix || 0)], ["Débito", fmtBRL(t.f["Débito"] || 0)], ["Crédito", fmtBRL(t.f["Crédito"] || 0)], ["VT", fmtBRL(t.f["Vale-Transporte"] || 0)]])}
+    ${printSec("Viagens e vendas", `${vgs.length} viagem(ns)`, 1)}${via}
+    ${soltas.length ? `<table class="t"><thead><tr><th>ID</th><th>Linha</th><th>Horário</th><th>Trecho</th><th>Tipo</th><th>Pagamento</th><th class="r">Qtde</th><th class="r">Valor unit.</th><th class="r">Total</th></tr></thead><tbody>${soltas.map(o => `<tr><td>${esc(o.rid || "")}</td><td>${esc(String(o.l || "").replace(/ - .*$/, ""))}</td><td>${esc(o.h || "")}</td><td>${esc(semNaoOf(o.tl || ""))}</td><td>${esc(o.t || "")}</td><td>${esc(o.f || "")}</td><td class="r">${Math.round(lancNum(o.q))}</td><td class="r">${esc(fmtBRL(lancNum(o.u)))}</td><td class="r">${esc(fmtBRL(Math.round(lancNum(o.q)) * lancNum(o.u)))}</td></tr>`).join("")}</tbody></table>` : ""}
+    ${printSec("Conferência do dinheiro", "", 2)}<table class="t"><tbody><tr><td class="h" style="width:30%">Dinheiro conferido (R$)</td><td style="height:26px"></td><td class="h" style="width:20%">Diferença (R$)</td><td></td></tr></tbody></table>
+    ${r.obs ? `${printSec("Observações", "", 3)}<div class="obs">${esc(r.obs)}</div>` : ""}
+    ${x.MotivoRejeicao ? `<div class="obs"><b>Motivo da rejeição:</b> ${esc(x.MotivoRejeicao)}</div>` : ""}
+    ${imp175Assin(Object.assign({}, x, { Vendedor: r.cab.Vendedor }), "Vendedor")}
+    ${x.Historico ? `<p class="rod" style="display:block"><b>Histórico:</b> ${esc(String(x.Historico).split("\n").slice(-4).join(" · "))}</p>` : ""}
+    ${printRodape("Movimento Diário › Conferência")}</div>`;
+  printDoc({ titulo: `Fechamento de Vendas ${fmtDate(r.cab.Data)} ${x.Title || ""}`, html, fonte: 10.5 });
+};
+window.agmovImprimir = id => {
+  const d = LANC.agmov, x = d.state.itens.find(y => String(y._id) === String(id)); if (!x) { toast("Registro não encontrado."); return; }
+  const r = d.ler(x), L = r.linhas.filter(l => !d.linhaVaziaQ(l)), ent = L.reduce((s, l) => s + lancNum(l.e), 0), sai = L.reduce((s, l) => s + lancNum(l.s), 0), ant = lancNum(r.cab.SaldoAnterior), st = imp175Sit(x);
+  const html = `<div class="pg">${printCab(`Movimento de Caixa <b>${esc(fmtDate(r.cab.Data))}</b>`, `${esc(r.cab.SubAgencia || "")}${r.cab.Municipio ? " · " + esc(r.cab.Municipio) : ""}${r.cab.Turno ? " · " + esc(r.cab.Turno) : ""} · caixa ${esc(r.cab.Caixa || "")}`, { doc: x.Title || "—", stamp: st[0], stampCls: st[1] })}
+    ${printKpis([["Saldo anterior", fmtBRL(ant)], ["Entradas", fmtBRL(ent), "", "pos"], ["Saídas", fmtBRL(sai), "", "neg"], ["Saldo atual", fmtBRL(ant + ent - sai), "", ant + ent - sai < 0 ? "neg" : ""]])}
+    ${printSec("Lançamentos", `${L.length} linha(s)`, 1)}<table class="t"><thead><tr><th class="c" style="width:28px">#</th><th>Histórico</th><th style="width:90px">Origem</th><th class="r" style="width:110px">Entrada</th><th class="r" style="width:110px">Saída</th></tr></thead><tbody>${L.map((l, i) => `<tr><td class="c">${i + 1}</td><td>${esc(l.h || "")}</td><td class="mut">${l.c ? "Conferência" : "manual"}</td><td class="r">${lancNum(l.e) ? esc(fmtBRL(lancNum(l.e))) : ""}</td><td class="r">${lancNum(l.s) ? esc(fmtBRL(lancNum(l.s))) : ""}</td></tr>`).join("")}<tr class="tot"><td></td><td colspan="2">Totais</td><td class="r">${esc(fmtBRL(ent))}</td><td class="r">${esc(fmtBRL(sai))}</td></tr></tbody></table>
+    ${printSec("Conferência do dinheiro", "", 2)}<table class="t"><tbody><tr><td class="h" style="width:30%">Dinheiro contado (R$)</td><td style="height:26px"></td><td class="h" style="width:20%">Diferença (R$)</td><td></td></tr></tbody></table>
+    ${r.obs ? `${printSec("Observações", "", 3)}<div class="obs">${esc(r.obs)}</div>` : ""}
+    ${x.MotivoRejeicao ? `<div class="obs"><b>Motivo da rejeição:</b> ${esc(x.MotivoRejeicao)}</div>` : ""}
+    ${imp175Assin(Object.assign({}, x, { Caixa: r.cab.Caixa }), "Caixa")}
+    ${printRodape("Movimento Diário › Movimento de Caixa")}</div>`;
+  printDoc({ titulo: `Movimento de Caixa ${fmtDate(r.cab.Data)} ${x.Title || ""}`, html, fonte: 10.5 });
+};
+/* botões: no registro aberto e na lista */
+{ const p0 = lancPintarEditor; lancPintarEditor = function () { const r = p0.apply(this, arguments); try { const E = LANC_ED; if (!E || !E.id || (E.k !== "agven" && E.k !== "agmov")) return r; const body = $(LANC[E.k].bodyId), top = body && body.querySelector(".lanc-top"); if (top && !top.querySelector(".imp175")) { const g = top.querySelector(".grow"); const h = `<button type="button" class="btn ghost imp175" onclick="${E.k === "agven" ? "agvenImprimir" : "agmovImprimir"}(${jsArg(E.id)})" title="Imprime o registro em A4 para assinatura">Imprimir (A4)</button>`; if (g) g.insertAdjacentHTML("afterend", h); else top.insertAdjacentHTML("beforeend", h); } } catch (e) {} return r; }; window.lancPintarEditor = lancPintarEditor; }
+{ const p0 = lancPaint; lancPaint = function (k) { const r = p0.apply(this, arguments); try { if ((k !== "agven" && k !== "agmov") || (LANC_ED && LANC_ED.k === k)) return r; const body = $(LANC[k].bodyId); if (!body) return r;
+    body.querySelectorAll("table.lanc-lista tbody tr").forEach(tr => { const m = String(tr.getAttribute("onclick") || "").match(/lancAbrir\('\w+', (.+)\)$/); const td = tr.querySelector("td.act"); if (!m || !td || td.querySelector(".imp175")) return; td.insertAdjacentHTML("afterbegin", `<button class="btn mini ghost imp175" onclick="event.stopPropagation(); ${k === "agven" ? "agvenImprimir" : "agmovImprimir"}(${m[1].replace(/&#39;/g, "'")})" title="Imprimir em A4 para assinatura">Imprimir</button> `); }); } catch (e) {} return r; }; window.lancPaint = lancPaint; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -62720,6 +63723,16 @@ CONFIG.version = "v0.14.162";   /* Movimento Diário: "Adicionar linha em branco
 CONFIG.version = "v0.14.163";   /* Movimento Diário: tipos de passagem e turnos com iniciais maiúsculas (Gratuidade Idoso, Vale-Transporte, 1º Turno) */
 CONFIG.version = "v0.14.164";   /* Movimento de Caixa: folha em branco refeita (ID, 12 linhas, 1 ou 2 por página, legenda curta) e handbook de uma página */
 CONFIG.version = "v0.14.165";   /* folhas em branco (Movimento Diário por trecho, Relatório de Viagem em branco), IDs dos Relatórios com edição e comentários, Estatística: colunas, descrição da linha e Descartar */
+CONFIG.version = "v0.14.166";   /* Diário Oficial › Trechos: Observação sai da tabela; no cadastro vira comentários com nome e data, editáveis por administradores e proprietários */
+CONFIG.version = "v0.14.167";   /* Movimento Diário: abas Relatório de Viagem · Conferência · Movimento de Caixa · Central de Comando · Banco de Dados · RNC · Painel; Movimento de Caixa vira aba; Controle de Roletas sai do menu */
+CONFIG.version = "v0.14.168";   /* Movimento Diário: menus (Folha em Branco, ordem, + Novo Fechamento no título), Em Branco, Relatório de Viagem 1001 (F), valor unitário impresso por trecho, Ida/Volta à esquerda no Em Branco */
+CONFIG.version = "v0.14.169";   /* Conferência: Novo Fechamento por viagem (ID, Linha, Horário, Sentido, Motorista, Veículo, Roleta, Odômetro) com trechos compactos; VT em Pagamento; sem Outra; totais Débito/Crédito/VT; alertas de incoerência */
+CONFIG.version = "v0.14.170";   /* Movimento Diário › RNC: lista Movimento Diário — RNC, rascunho → enviada → aprovada/rejeitada; registro a partir dos alertas da Conferência; lembrete ao salvar o Movimento de Caixa */
+CONFIG.version = "v0.14.171";   /* Movimento Diário › Relatório de Viagem: + Novo Relatório com foto do documento (lista e biblioteca do site Agentes), Folha em Branco e Handbook do Relatório de Viagem, Controle de IDs */
+CONFIG.version = "v0.14.172";   /* Movimento de Caixa integrado: vendas das Conferências do dia entram sozinhas (Dinheiro = entrada; Pix, Débito, Crédito e VT = entrada e saída); manuais só com históricos cadastrados */
+CONFIG.version = "v0.14.173";   /* Movimento Diário › Banco de Dados da Conferência: tabela plana (uma linha por venda, viagem repetida), filtros, edição por administrador/proprietário e Excel */
+CONFIG.version = "v0.14.174";   /* Movimento Diário › Painel: dashboard executivo das Conferências (passagens, receita, formas de pagamento, linhas, dias, vendedores), Controle de Roletas e de Odômetro por veículo, Relatórios de Viagem e RNC */
+CONFIG.version = "v0.14.175";   /* Conferência e Movimento de Caixa: Imprimir (A4) do registro salvo, com assinaturas */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

@@ -61312,6 +61312,74 @@ input[type="date"],input[type="month"],input[type="time"],input[type="datetime-l
 }
 .px2 .px2-rel{letter-spacing:0!important}`; document.head.appendChild(st); }
 
+/* =====================================================================
+   v0.14.150 (Rafael, 02/12 09:50) · ID do Relatório de Viagem: folha A4, trava de repetição e acompanhamento
+   1. Resumo do Movimento Diário (A4): colunas ID e Horário na tabela.
+   2. Conferência: o mesmo ID não entra em dois fechamentos — ao salvar (e ao importar), o ERP diz em qual fechamento o ID já
+      está. Dentro do mesmo fechamento o ID pode repetir (um relatório tem várias linhas de venda).
+   3. Conferência › "IDs dos Relatórios": cada ID impresso × conferido × lançado na Estatística, com a situação
+      (Não voltou · Falta lançar · Lançado sem conferência · Completo), filtro por situação e impressão.
+   ===================================================================== */
+{ const r0 = agvResumoHtml; agvResumoHtml = function () {
+    let h = r0.apply(this, arguments);
+    h = h.replace(/<table class="rs"><colgroup>[\s\S]*?<\/colgroup>/, `<table class="rs"><colgroup><col style="width:10.5%"><col style="width:6%"><col style="width:7%"><col style="width:11.5%"><col style="width:11.5%">${'<col style="width:3.5%">'.repeat(4)}${'<col style="width:3.8%">'.repeat(5)}<col style="width:5%"><col style="width:8%"><col style="width:8.5%"></colgroup>`)
+      .replace('<th rowspan="2">Linha</th>', '<th rowspan="2">ID</th><th rowspan="2">Linha</th><th rowspan="2">Horário</th>')
+      .split('<tr><td></td><td></td><td></td><td class="ck">').join('<tr><td></td><td></td><td></td><td></td><td></td><td class="ck">')
+      .replace('<td colspan="3" style="text-align:left">Totais</td>', '<td colspan="5" style="text-align:left">Totais</td>')
+      .replace('<div class="rs-leg">', '<div class="rs-leg"><b>ID:</b> nº do Relatório de Viagem &nbsp;·&nbsp; ');
+    return h; }; }
+/* ---- 2 · mesmo ID em dois fechamentos ---- */
+function rvIdOnde(id, foraId) {
+  for (const x of (AG_VEN_STATE.itens || [])) { if (foraId && String(x._id) === String(foraId)) continue;
+    if (lancLinhasJson(x.Linhas).some(o => o && o.rid === id)) return x; }
+  return null;
+}
+{ const A = LANC.agven, v0 = A.validar; A.validar = function (cab, linhas, ctx) { const e = v0.apply(this, arguments); if (e) return e;
+    const meu = ctx && !ctx.xl && LANC_ED && LANC_ED.k === "agven" ? LANC_ED.id : null, vistos = new Set();
+    for (let i = 0; i < linhas.length; i++) { const id = rvRelNorm(linhas[i].rid, cab.Data); if (!id || vistos.has(id)) continue; vistos.add(id);
+      const x = rvIdOnde(id, meu); if (x) return `Linha ${i + 1}: o ID ${id} já está no fechamento de ${fmtDate(lancDataIso(x.Data))}${x.Vendedor ? " (" + x.Vendedor + ")" : ""}. Cada relatório entra em um fechamento só.`; }
+    return ""; }; }
+/* ---- 3 · acompanhamento dos IDs ---- */
+const RVR = { f: "" };
+const RVR_ST = { nv: ["Não voltou", "bad"], fl: ["Falta lançar", "warn"], sc: ["Lançado sem conferência", "warn"], ok: ["Completo", "ok"] };
+async function rvIdsDados() {
+  const m = new Map(), pega = id => { let o = m.get(id); if (!o) { o = { id, imp: null, conf: null, lanc: null }; m.set(id, o); } return o; };
+  let p = null; try { p = await erpParamLer("rv_ids", true); } catch (e) {}
+  ((p && p.valor && p.valor.faixas) || []).forEach(f => { for (let n = Number(f.de); n <= Number(f.ate) && n - Number(f.de) < 500; n++) pega(`${RV_ID_PRE}-${f.aa}-${String(n).padStart(3, "0")}`).imp = { linha: f.linha || "", por: f.por || "", em: f.em || "" }; });
+  try { if (!AG_VEN_STATE.ready) await loadAgVen(); } catch (e) {}
+  (AG_VEN_STATE.itens || []).forEach(x => lancLinhasJson(x.Linhas).forEach(o => { if (o && rvEhId(o.rid)) { const r = pega(o.rid); if (!r.conf) r.conf = { data: lancDataIso(x.Data), linha: agvenLinhaCod(o.l) || String(o.l || "").split(" ")[0], h: o.h || "", st: x.Status || "" }; } }));
+  try { if (!PAX_STATE.ready) await loadPax(); } catch (e) {}
+  (PAX_STATE.itens || []).forEach(x => { if (rvEhId(x.Relatorio)) { const r = pega(x.Relatorio); if (!r.lanc) r.lanc = { data: x.Data, linha: paxLinhaNum(x.Servico) || x.Servico || "", h: x.Horario || "", sent: x.Sentido || "" }; } });
+  const num = id => { const q = id.split("-"); return Number(q[1]) * 1e6 + Number(q[2]); };
+  return [...m.values()].map(r => Object.assign(r, { st: r.conf && r.lanc ? "ok" : r.conf ? "fl" : r.lanc ? "sc" : "nv" })).sort((a, b) => num(b.id) - num(a.id));
+}
+function rvIdsTabela(rs) {
+  const dt = v => v ? fmtDate(String(v).slice(0, 10)) : "—";
+  return `<table class="tbl rvr-t" style="width:100%;text-align:left"><thead><tr><th style="text-align:left">ID</th><th style="text-align:left">Impresso</th><th style="text-align:left">Conferência</th><th style="text-align:left">Estatística</th><th style="text-align:left">Situação</th></tr></thead><tbody>${rs.map(r => `<tr>
+    <td style="white-space:nowrap;font-weight:700">${esc(r.id)}</td>
+    <td>${r.imp ? `${dt(r.imp.em)} · linha ${esc(r.imp.linha)}<div class="sup">${esc(r.imp.por)}</div>` : `<span class="sup">não impresso pelo ERP</span>`}</td>
+    <td>${r.conf ? `${dt(r.conf.data)} · ${esc(r.conf.linha)}${r.conf.h ? " · " + esc(r.conf.h) : ""}<div class="sup">${esc(r.conf.st)}</div>` : "—"}</td>
+    <td>${r.lanc ? `${dt(r.lanc.data)} · ${esc(r.lanc.linha)}${r.lanc.h ? " · " + esc(r.lanc.h) : ""} ${esc(r.lanc.sent)}` : "—"}</td>
+    <td><span class="pill ${RVR_ST[r.st][1]}">${RVR_ST[r.st][0]}</span></td></tr>`).join("") || `<tr><td colspan="5" class="sup" style="text-align:center;padding:18px">Nenhum ID nesta situação.</td></tr>`}</tbody></table>`;
+}
+window.rvIdsAbrir = async () => {
+  modal(`<div class="modal-head"><h2>IDs dos Relatórios de Viagem</h2><button class="x" onclick="closeModal()">×</button></div><div class="modal-body" id="rvrBody"><p class="sup">Lendo…</p></div><div class="modal-foot"><button class="btn" onclick="rvIdsImprimir()">Imprimir</button><button class="btn primary" onclick="closeModal()">Fechar</button></div>`);
+  try { $("modal").classList.add("wide"); } catch (e) {}
+  RVR.dados = await rvIdsDados(); RVR.f = RVR.dados.some(r => r.st === "nv") ? "nv" : ""; rvIdsPinta();
+};
+function rvIdsPinta() {
+  const b = $("rvrBody"); if (!b) return; const D = RVR.dados || [], n = k => D.filter(r => r.st === k).length;
+  b.innerHTML = `<p class="sup" style="margin-top:0">Impresso pelo ERP → Conferência (ID na linha de venda) → Estatística de Passageiros (coluna Relatório). Mostra as impressões mais recentes guardadas e tudo o que já foi conferido ou lançado com ID.</p>
+    <div class="chips" style="margin:10px 0 14px;display:flex;gap:8px;flex-wrap:wrap">${[["", "Todos", D.length]].concat(Object.keys(RVR_ST).map(k => [k, RVR_ST[k][0], n(k)])).map(([k, t, q]) => `<button class="chip${RVR.f === k ? " on" : ""}" data-rvr="${k}">${t} <b>${q}</b></button>`).join("")}</div>
+    <div style="max-height:56vh;overflow:auto">${rvIdsTabela(D.filter(r => !RVR.f || r.st === RVR.f))}</div>`;
+  b.querySelectorAll("[data-rvr]").forEach(c => { c.onclick = () => { RVR.f = c.dataset.rvr; rvIdsPinta(); }; });
+}
+window.rvIdsImprimir = () => { const D = (RVR.dados || []).filter(r => !RVR.f || r.st === RVR.f);
+  printDoc({ titulo: "IDs dos Relatorios de Viagem" + (RVR.f ? " - " + RVR_ST[RVR.f][0] : ""), html: `<div class="pg">${printCab("IDs dos Relatórios de Viagem", RVR.f ? RVR_ST[RVR.f][0] : "Todos")}${rvIdsTabela(D)}${printRodape()}</div>`, fonte: 10, css: `.rvr-t{border-collapse:collapse}.rvr-t th,.rvr-t td{border:1px solid #9AA3B2;padding:4px 6px;text-align:left;font-size:10px;vertical-align:top}.rvr-t th{background:#1E3A6E;color:#fff}.sup{font-size:8.5px;color:#444}.pill{font-weight:700}` }); };
+{ const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments);
+    try { if (k === "agven" && !(LANC_ED && LANC_ED.k === "agven")) { const a = $("agVenActions"), rv = a && a.querySelector(".rv-bt"); if (rv && !a.querySelector(".rvr-bt")) rv.insertAdjacentHTML("afterend", `<button class="btn ghost rvr-bt" onclick="rvIdsAbrir()" title="Cada ID impresso × conferido × lançado: acha o relatório que não voltou">IDs dos Relatórios</button>`); } } catch (e) {}
+    return r; }; }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61586,6 +61654,7 @@ CONFIG.version = "v0.14.146";   /* Relatório de Viagem (2 por folha, siglas e t
 CONFIG.version = "v0.14.147";   /* Relatório de Viagem: nenhum texto passa do limite da caixa (Sentido e Conferência) */
 CONFIG.version = "v0.14.148";   /* Relatório de Viagem sem o campo "Encostou às" */
 CONFIG.version = "v0.14.149";   /* ID do Relatório de Viagem (NMB-AA-NNN) ligando Conferência e Estatística; caixa de data no iPhone */
+CONFIG.version = "v0.14.150";   /* ID do relatório: folha A4, trava de repetição entre fechamentos e acompanhamento dos IDs */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

@@ -4334,6 +4334,12 @@ async function setupList(def, cb) {
       try { await graph(`/sites/${site.id}/lists/${list.id}/columns/${ex.id}`, { method: "PATCH", body: { displayName: col.displayName } }); ex.displayName = col.displayName; finish(s, "ok", "Só o título; os dados ficam"); }
       catch (e) { finish(s, "warn", `${e.message}. Os dados não mudam; o título pode ser trocado no SharePoint.`); }
     }
+    if (ex && col.aumentarTexto && col.text && ex.text && Number(ex.text.maxLength || 0) < Number(col.text.maxLength)) {   /* v0.14.149: texto que precisa de mais caracteres */
+      const s = push(`len-${col.name}`, `Aumentar "${col.displayName}" para ${col.text.maxLength} caracteres`);
+      try { await graph(`/sites/${site.id}/lists/${list.id}/columns/${ex.id}`, { method: "PATCH", body: { text: Object.assign({}, ex.text, { maxLength: col.text.maxLength }) } }); finish(s, "ok", "Os dados ficam"); }
+      catch (e) { finish(s, "warn", `${e.message}. Ajuste manual: SharePoint → configurações da lista → coluna "${col.displayName}" → número máximo de caracteres = ${col.text.maxLength}.`); }
+      continue;
+    }
     if (ex) {
       if (col.update && col.choice) {
         const s = push(`upd-${col.name}`, `Atualizar opções de "${col.displayName}"`);
@@ -53982,7 +53988,7 @@ RJ_CARDS.push({ chave: "rj_chamados", nome: "Chamados RJ", desc: "Abertura e aco
    em "Financeiro — Passageiros", as colunas Nº do relatório, Ticket Agência e Trechos · detalhe.
    ===================================================================== */
 LISTS.pax.columns.push(
-  { name: "Relatorio",     displayName: "Nº do relatório",          text: { allowMultipleLines: false, maxLength: 5 } },
+  { name: "Relatorio",     displayName: "Nº do relatório",          text: { allowMultipleLines: false, maxLength: 20 }, aumentarTexto: true },
   { name: "TicketAgencia", displayName: "Ticket Agência",           number: integer(0, null) },
   { name: "TrechosDet",    displayName: "Trechos · detalhe (JSON)", text: { allowMultipleLines: true, textType: "plain" } });
 const PX2_ST = ["Em lançamento", "Enviado", "Aprovado", "Devolvido"];
@@ -54126,9 +54132,9 @@ function px2DetSoma(det) { const s = { t: 0, f: 0, g: 0 }; Object.values(det || 
 const px2DetTxt = det => JSON.stringify(Object.keys(det || {}).sort().map(k => [k, Number(det[k].t) || 0, Number(det[k].f) || 0, Number(det[k].g) || 0]).filter(a => a[1] || a[2] || a[3]));
 function px2Vals(l) {   /* valores atuais da linha da folha: { rel, t, f, g, det, erro } */
   const rel = String(l.rel || "").trim(), tem = px2DetTem(l.det);
-  if (tem) { const s = px2DetSoma(l.det), gx = px2Int(l.gx); return { rel, t: s.t, f: s.f, g: s.g + (gx || 0), det: l.det, gx: gx || 0, erro: Number.isNaN(gx) || (rel !== "" && !/^\d{5}$/.test(rel)), vazio: false }; }
+  if (tem) { const s = px2DetSoma(l.det), gx = px2Int(l.gx); return { rel, t: s.t, f: s.f, g: s.g + (gx || 0), det: l.det, gx: gx || 0, erro: Number.isNaN(gx) || (rel !== "" && !rvRelOk(rel)), vazio: false }; }
   const t = px2Int(l.tk), f = px2Int(l.pag), g = px2Int(l.grat);
-  return { rel, t: t || 0, f: f || 0, g: g || 0, det: null, gx: 0, erro: [t, f, g].some(Number.isNaN) || (rel !== "" && !/^\d{5}$/.test(rel)), vazio: t == null && f == null && g == null && rel === "" };
+  return { rel, t: t || 0, f: f || 0, g: g || 0, det: null, gx: 0, erro: [t, f, g].some(Number.isNaN) || (rel !== "" && !rvRelOk(rel)), vazio: t == null && f == null && g == null && rel === "" };
 }
 function px2Efet(l) {   /* o que vale para a linha agora: digitado, soma dos trechos ou, em branco, o que está gravado */
   const v = px2Vals(l), b = l.b || { rel: "", t: 0, f: 0, g: 0 }; if (px2DetTem(l.det)) return { rel: v.rel, t: v.t, f: v.f, g: v.g, det: l.det };
@@ -54262,7 +54268,7 @@ paxLoteHtml = function () {
       : `<div class="lanc-cell pl-fixo">${esc(paxLoteServRot(l.serv))}</div><div class="lanc-cell pl-fixo px2-od" title="${esc(ori)}">${esc(ori)}</div><div class="lanc-cell pl-fixo px2-od" title="${esc(des)}">${esc(des)}</div><div class="lanc-cell pl-fixo pl-hora">${esc(l.hora)}${l.serv === "Fretamento" ? " (F)" : ""}</div><div class="lanc-cell pl-fixo">${esc(l.sent)}</div>`;
     const num = (k, val, rot) => `<div class="lanc-cell"><input class="lanc-in num px2-n${tem ? " px2-soma" : ""}" inputmode="numeric" maxlength="4" data-k="${k}" value="${esc(tem ? String(val) : (l[k] || ""))}" ${tem ? 'readonly tabindex="-1" title="Soma dos trechos: altere em Trechos"' : ""} ${dis} aria-label="${rot} ${esc(l.hora)}"></div>`;
     return `${cab}<div class="lanc-row pl-row px2-row" data-i="${i}">
-      <div class="lanc-cell"><input class="lanc-in px2-rel" inputmode="numeric" maxlength="5" data-k="rel" value="${esc(l.rel || "")}" placeholder="00000" ${dis} aria-label="Nº do relatório ${esc(l.hora)}"></div>${fixo}
+      <div class="lanc-cell"><input class="lanc-in px2-rel" autocapitalize="characters" maxlength="13" data-k="rel" value="${esc(l.rel || "")}" placeholder="ID" ${dis} aria-label="Nº do relatório ${esc(l.hora)}"></div>${fixo}
       ${num("tk", v.t, "Ticket Agência")}${num("pag", v.f, "Fechamento do Motorista")}${num("grat", v.g, "Gratuidades")}
       <div class="lanc-calc pl-tot">—</div>
       <div class="lanc-cell"><button type="button" class="btn sm px2-btr${tem ? " on" : ""}" onclick="px2TrechosDaFolha(${i})" title="Lançar por trecho (Ticket Agência, Fechamento do Motorista e Gratuidades)">${tem ? `${nTr} ${nTr === 1 ? "trecho" : "trechos"}` : "+ Trechos"}</button></div>
@@ -54319,7 +54325,7 @@ paxLoteRodape = function () {
     const ch = row.querySelector(".pl-st"); if (ch) { const fora = l.fora && (st === "igual" || !st);
       ch.className = "pl-st " + (fora ? "igual fora" : st || "vz"); ch.innerHTML = fora ? "Fora da Tabela" : st === "novo" || st === "alt" || st === "erro" ? `<i class="px2-dot"></i>${{ novo: "Nova", alt: "Alterada", erro: "Confira" }[st]}` : st === "igual" ? "Gravada" : "";
       ch.title = fora ? "Gravada, mas não existe na Tabela de Horários para este dia" : st === "erro" ? "Use números inteiros; relatório com 5 números; horário HH:MM" : st === "novo" || st === "alt" ? "Ainda não gravada" : ""; }
-    const rl = row.querySelector(".px2-rel"); if (rl) rl.classList.toggle("ruim", !!(l.rel && !/^\d{5}$/.test(l.rel))); });
+    const rl = row.querySelector(".px2-rel"); if (rl) rl.classList.toggle("ruim", !!(l.rel && !rvRelOk(l.rel))); });
   document.querySelectorAll(".px2-chips .chip").forEach(ch => { const k = ch.dataset.l, tem = k ? sujas.has(k) : sujas.size > 0, d = ch.querySelector(".px2-dot"); if (d) d.remove(); if (tem) ch.insertAdjacentHTML("afterbegin", `<i class="px2-dot" title="Há viagem digitada e ainda não gravada"></i>`); });
   px2RascPinta();
 };
@@ -54327,10 +54333,10 @@ paxLoteWire = function () {
   const gridEl = $("paxLoteGrid"); if (!gridEl) return;
   const pega = e => { const el = e.target, row = el.closest("[data-i]"); if (!row || !el.dataset || !el.dataset.k) return null; return { el, l: PAX_UI.lote ? PAX_UI.lote.linhas[Number(row.dataset.i)] : null, row }; };
   const muda = e => { const o = pega(e); if (!o || !o.l || o.el.readOnly) return; const k = o.el.dataset.k;
-    if (k === "rel" || k === "tk" || k === "pag" || k === "grat") { const lim = o.el.value.replace(/\D+/g, ""); if (lim !== o.el.value) o.el.value = lim; }
+    if (k === "rel") { const lim = o.el.value.toUpperCase().replace(/[^A-Z0-9-]+/g, ""); if (lim !== o.el.value) o.el.value = lim; } else if (k === "tk" || k === "pag" || k === "grat") { const lim = o.el.value.replace(/\D+/g, ""); if (lim !== o.el.value) o.el.value = lim; }
     o.l[k] = o.el.value.trim(); if ((k === "serv" || k === "sent") && e.type === "change") { PAX_UI._mantemRolagem = true; paintPax(); } else paxLoteRodape(); px2RascAgendar(); };
   gridEl.addEventListener("input", muda); gridEl.addEventListener("change", muda);
-  gridEl.addEventListener("focusout", e => { const o = pega(e); if (!o || !o.l || o.el.dataset.k !== "rel") return; const v = o.el.value.trim(); if (v && v.length < 5 && /^\d+$/.test(v)) { o.el.value = o.l.rel = v.padStart(5, "0"); paxLoteRodape(); px2RascAgendar(); } });
+  gridEl.addEventListener("focusout", e => { const o = pega(e); if (!o || !o.l || o.el.dataset.k !== "rel") return; const v = o.el.value.trim(), nv = rvRelNorm(v, PAX_UI.lote && PAX_UI.lote.data); if (v && nv !== v) { o.el.value = o.l.rel = nv; paxLoteRodape(); px2RascAgendar(); } });
   gridEl.addEventListener("keydown", e => { if (e.key !== "Enter" && e.key !== "ArrowDown" && e.key !== "ArrowUp") return; const o = pega(e); if (!o || o.el.tagName !== "INPUT") return;
     const todos = [...gridEl.querySelectorAll(`input[data-k="${o.el.dataset.k}"]:not([readonly]):not([disabled])`)], i = todos.indexOf(o.el), nx = todos[i + (e.key === "ArrowUp" ? -1 : 1)]; if (nx) { e.preventDefault(); nx.focus(); nx.select(); } });
   paxLoteRodape();
@@ -54992,7 +54998,7 @@ function px3Montar(wbk, arquivo) {
     if (!data || !serv || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora || "") || !sent) { erros.push(`Aba ${aba}, linha ${n}: ${!data ? "Data" : !serv ? "Linha" : !sent ? "Sentido" : "Horário"} não reconhecido(a).`); return null; }
     const idv = c("id"), id = idv == null || String(idv).trim() === "" ? "" : String(idv).trim().replace(/\.0+$/, ""), k = `${data}|${serv}|${hora}|${sent}`;
     let v = viagens.get(k); if (!v) { v = { k, data, serv, hora, sent, id: "", rel: "", tot: null, solto: null, det: {}, gx: 0, ruim: "" }; viagens.set(k, v); } if (id && !v.id) v.id = id;
-    const rl = c("relatorio"), rs = rl == null ? "" : String(rl).trim().replace(/\.0+$/, ""); if (rs) { if (/^\d{1,5}$/.test(rs)) v.rel = v.rel || rs.padStart(5, "0"); else v.ruim = v.ruim || "relatório deve ter até 5 números"; }
+    const rl = c("relatorio"), rs = rl == null ? "" : String(rl).trim().replace(/\.0+$/, ""); if (rs) { if (/^\d{1,5}$/.test(rs)) v.rel = v.rel || rs.padStart(5, "0"); else if (rvEhId(rvRelNorm(rs, data))) v.rel = v.rel || rvRelNorm(rs, data); else v.ruim = v.ruim || "relatório deve ter até 5 números"; }
     return { v, c }; };
   abas.forEach(a => { const V = px3N(a.nome) === "viagens";
     a.t.linhas.forEach((r, i) => { const o = chaveDe(r, a.t.cab, a.nome, i + 1); if (!o) return; const t = px3Num(o.c("ticket agencia")), f = px3Num(o.c("fechamento do motorista")), g = px3Num(o.c("gratuidades"));
@@ -55167,7 +55173,7 @@ function px4BarWire() {
   $("px4QV").onchange = e => { q.vk = e.target.value; q.o = ""; q.d = ""; px4BarPinta("px4QO"); };
   $("px4QO").onchange = e => { q.o = e.target.value; q.d = ""; px4BarPinta("px4QD"); };
   $("px4QD").onchange = e => { q.d = e.target.value; px4BarPinta("px4QT"); };
-  b.addEventListener("input", e => { if (e.target.classList.contains("px4-n")) { const lim = e.target.value.replace(/\D+/g, ""); if (lim !== e.target.value) e.target.value = lim; } });
+  b.addEventListener("input", e => { if (e.target.classList.contains("px4-n") && e.target.id !== "px4QR") { const lim = e.target.value.replace(/\D+/g, ""); if (lim !== e.target.value) e.target.value = lim; } });
   b.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.classList.contains("px4-n")) { e.preventDefault(); px4Registrar(); } });
   $("px4QOk").onclick = px4Registrar;
 }
@@ -55177,11 +55183,11 @@ function px4Registrar() {
   const l = L.linhas.find(x => px4VK(x) === q.vk); if (!l) return;
   const t = px2Int($("px4QT").value), f = px2Int($("px4QF").value), g = px2Int($("px4QG").value), rel = $("px4QR").value.trim();
   if ([t, f, g].some(Number.isNaN)) return msg("Use números inteiros (zero ou mais).");
-  if (rel && !/^\d{1,5}$/.test(rel)) return msg("O relatório tem até 5 números.");
+  if (rel && !rvRelOk(rvRelNorm(rel, L.data))) return msg("Relatório: use o ID impresso (ex.: NMB-26-012) ou o número antigo, de 5 algarismos.");
   const k = `${q.o} X ${q.d}`, det = Object.assign({}, px2DetTem(l.det) ? l.det : {}), tinha = !!det[k];
   if (!(t || f || g) && !tinha) return msg("Informe os passageiros do trecho.");
   if (t || f || g) det[k] = { t: t || 0, f: f || 0, g: g || 0 }; else delete det[k];
-  l.det = det; if (rel) l.rel = rel.padStart(5, "0"); px4Soma(l); PX4.exp.add(q.vk);
+  l.det = det; if (rel) l.rel = rvRelNorm(rel, L.data); px4Soma(l); PX4.exp.add(q.vk);
   const nome = px2KeyNome(k); q.o = ""; q.d = ""; PAX_UI._mantemRolagem = true; paintPax(); px2RascAgendar();
   toast(t || f || g ? `${l.hora} ${l.sent} · ${nome}: ${(t || 0) + (f || 0) + (g || 0)} passageiro(s) ${tinha ? "atualizado(s)" : "registrado(s)"}. Falta Gravar.` : `${l.hora} ${l.sent} · ${nome}: lançamento retirado. Falta Gravar.`, 5000);
   const o = $("px4QO"); if (o) o.focus();
@@ -55628,7 +55634,7 @@ function px5Montar(wbk, arquivo) {
     if (!data || !serv || !/^([01]\d|2[0-3]):[0-5]\d$/.test(hora || "") || !sent) { erros.push(`Aba ${aba}, linha ${n}: ${!data ? "Data" : !serv ? "Linha" : !sent ? "Sentido" : "Horário"} não reconhecido(a).`); return null; }
     const idv = c("id"), id = idv == null || String(idv).trim() === "" ? "" : String(idv).trim().replace(/\.0+$/, ""), k = `${data}|${serv}|${hora}|${sent}`;
     let v = viagens.get(k); if (!v) { v = { k, data, serv, hora, sent, id: "", rel: "", tot: null, solto: null, det: {}, gx: 0, ruim: "", veic: "", mot: "", gInf: false }; viagens.set(k, v); } if (id && !v.id) v.id = id;
-    const rl = c("relatorio"), rs = rl == null ? "" : String(rl).trim().replace(/\.0+$/, ""); if (rs) { if (/^\d{1,5}$/.test(rs)) v.rel = v.rel || rs.padStart(5, "0"); else v.ruim = v.ruim || "relatório deve ter até 5 números"; }
+    const rl = c("relatorio"), rs = rl == null ? "" : String(rl).trim().replace(/\.0+$/, ""); if (rs) { if (/^\d{1,5}$/.test(rs)) v.rel = v.rel || rs.padStart(5, "0"); else if (rvEhId(rvRelNorm(rs, data))) v.rel = v.rel || rvRelNorm(rs, data); else v.ruim = v.ruim || "relatório deve ter até 5 números"; }
     const ve = String(c("veiculo") == null ? "" : c("veiculo")).trim().replace(/\.0+$/, ""), mo = String(c("motorista") == null ? "" : c("motorista")).trim();
     if (ve && !v.veic) v.veic = ve.slice(0, 30); if (mo && !v.mot) v.mot = mo.slice(0, 120);
     const ob = String(c("observacoes") == null ? "" : c("observacoes")).trim().slice(0, 800); if (ob && !(v.obs || (v.obs = [])).includes(ob)) v.obs.push(ob);   /* v0.14.104: vai para as observações do horário */
@@ -56091,7 +56097,7 @@ Object.assign(window, { PX9, px9Dados });
   paxPorTrecho = function () { return String(t0.apply(this, arguments)).replace(/(<span class="l"><b>[^<]*<\/b>) <small class="sup">[^<]*<\/small>/g, "$1"); }; }
 
 /* ---------- 3a · Relatório obrigatório ---------- */
-const px10SemRel = l => !/^\d{1,5}$/.test(String(l.rel == null ? "" : l.rel).trim());
+const px10SemRel = l => !rvRelOk(rvRelNorm(l.rel));
 { const s0 = window.paxLoteSalvar;
   window.paxLoteSalvar = async function () {
     try { const L = PAX_UI.lote; if (L && !px2Travado(L.data)) {
@@ -56105,7 +56111,7 @@ const px10SemRel = l => !/^\d{1,5}$/.test(String(l.rel == null ? "" : l.rel).tri
     return s0.apply(this, arguments); }; }
 { const r0 = px4Registrar;
   px4Registrar = async function () { const L = PAX_UI.lote, q = PX4.q, l = L && q && q.vk ? L.linhas.find(x => px4VK(x) === q.vk) : null, rq = $("px4QR");
-    if (l && px10SemRel(l) && !(rq && /^\d{1,5}$/.test(rq.value.trim()))) { const m = $("px4QMsg"); if (m) { m.textContent = "Informe o nº do Relatório (obrigatório para lançar)."; m.classList.add("err"); } if (rq) { rq.classList.add("ruim"); rq.focus(); } return; }
+    if (l && px10SemRel(l) && !(rq && rvRelOk(rvRelNorm(rq.value)))) { const m = $("px4QMsg"); if (m) { m.textContent = "Informe o nº do Relatório (obrigatório para lançar)."; m.classList.add("err"); } if (rq) { rq.classList.add("ruim"); rq.focus(); } return; }
     return r0.apply(this, arguments); };
   window.px4Registrar = px4Registrar; }
 
@@ -60428,7 +60434,7 @@ function agvTrechoPorOD(cod, data, o, dd) {   /* Origem + Destino (destino pode 
 async function agvXlModelo() {
   await agvenCarregarBil(); try { await doCarregar(); } catch (e) {}
   const d = LANC.agven, defs = lancXlDefs(d), H = k => (defs.find(x => x.k === k) || {}).h || k;
-  const COLS = [[H("Data"), 14, "m"], ["Dia da Semana", 13, "f"], [H("Agencia"), 24, "l"], [H("Municipio"), 20, "l"], [H("Turno"), 13, "l"], [H("Vendedor"), 26, "m"], [H("l"), 11, "l"], ["Origem", 26, "l"], ["Destino", 28, "l"], [H("t"), 20, "l"], [H("f"), 14, "l"], [H("q"), 9, "m"], [H("u"), 15, "m"], ["Total", 15, "f"], ["Observações", 30, "o"]];
+  const COLS = [[H("Data"), 14, "m"], ["Dia da Semana", 13, "f"], [H("Agencia"), 24, "l"], [H("Municipio"), 20, "l"], [H("Turno"), 13, "l"], [H("Vendedor"), 26, "m"], [H("rid"), 15, "m"], [H("l"), 11, "l"], [H("h"), 11, "m"], ["Origem", 26, "l"], ["Destino", 28, "l"], [H("t"), 20, "l"], [H("f"), 14, "l"], [H("q"), 9, "m"], [H("u"), 15, "m"], ["Total", 15, "f"], ["Observações", 30, "o"]];
   const temMun = defs.some(x => x.k === "Municipio"); if (!temMun) COLS.splice(3, 1);
   const ix = h => COLS.findIndex(c => c[0] === h) + 1, L = h => px5Col(ix(h));
   const { wb } = await xlsxNovo(), NAVY = "FF0F1E3A", ORANGE = "FFD6421F", LIN = "FFB8C0CC", CINZA = "FF5B6068", N = 300, R0 = 5, NC = COLS.length, hoje = new Date();
@@ -60463,7 +60469,7 @@ async function agvXlModelo() {
   for (let r = R0; r < R0 + N; r++) { const row = ws.getRow(r); row.height = 20;
     COLS.forEach(([, , tp], i) => { const c = row.getCell(i + 1); c.border = brd; c.fill = fill(PX5_COR[tp]); c.font = { size: 12, bold: i + 1 === iT }; c.alignment = { vertical: "middle", horizontal: "center" }; });
     const C = k => row.getCell(k);
-    C(iD).numFmt = "[$-416]dd-mmm-yy;@"; C(ix(H("l"))).numFmt = "@"; C(iQ).numFmt = "0"; C(iU).numFmt = '"R$" #,##0.00'; C(iT).numFmt = '"R$" #,##0.00';
+    C(iD).numFmt = "[$-416]dd-mmm-yy;@"; C(ix(H("l"))).numFmt = "@"; C(ix(H("rid"))).numFmt = "@"; C(ix(H("h"))).numFmt = "@"; C(iQ).numFmt = "0"; C(iU).numFmt = '"R$" #,##0.00'; C(iT).numFmt = '"R$" #,##0.00';
     C(iDia).value = { formula: `IF($${px5Col(iD)}${r}="","",CHOOSE(WEEKDAY($${px5Col(iD)}${r}),"Dom","Seg","Ter","Qua","Qui","Sex","Sáb"))` };
     C(iT).value = { formula: `IF(OR(${px5Col(iQ)}${r}="",${px5Col(iU)}${r}=""),"",${px5Col(iQ)}${r}*${px5Col(iU)}${r})` };
     C(iObs).alignment = { vertical: "middle", horizontal: "left", wrapText: true }; }
@@ -61184,6 +61190,128 @@ th.cf{white-space:normal!important}
     return h; }; }
 { const d0 = rvDocHtml; rvDocHtml = function () { return d0.apply(this, arguments).replace("</style>", RV_CSS_147 + "</style>"); }; }
 
+/* =====================================================================
+   v0.14.149 (Rafael, 01/12 22:52 e 23:05)
+   Fluxo: o motorista preenche o Relatório de Viagem → o relatório passa pela Conferência → segue para a Estatística de
+   Passageiros (lançamento por trecho). O elo entre as páginas é o ID do relatório.
+   1. Relatório de Viagem: o quadro "SA · Nº" vira "ID" e sai numerado pelo ERP — NMB-AA-NNN (contador único por ano, sem
+      repetir). Os números são reservados na hora de imprimir ("ERP — Parâmetros" › rv_ids, com a faixa, a linha e quem
+      imprimiu). Sem conseguir reservar, o relatório sai com o ID em branco e o ERP avisa.
+   2. Conferência: cada linha de venda ganha ID (o do relatório recebido; digitar só "12" vira NMB-AA-012) e Horário (os
+      horários da linha naquele dia, da Tabela de Horários). Ficam no registro e entram no modelo Excel/importação.
+   3. Estatística de Passageiros: a coluna Relatório aceita o ID (e os números antigos de 5 algarismos). No Lançamento
+      rápido, digitar o ID de um relatório já conferido posiciona a Linha e o Horário da viagem.
+      A coluna "Nº do relatório" da lista passa de 5 para 20 caracteres: Sistema › Configuração › Executar tudo.
+   4. Celular (iPhone): a caixa de Data não passa mais da largura do formulário e fica alinhada como as outras.
+   ===================================================================== */
+const RV_ID_PRE = "NMB";
+function rvRelNorm(v, dataIso) {
+  const s = String(v == null ? "" : v).trim().toUpperCase().replace(/\s+/g, ""); if (!s) return "";
+  const p3 = n => String(Number(n)).padStart(3, "0"), aa = String(dataIso || todayISO()).slice(2, 4);
+  let m;
+  if (/^\d{5}$/.test(s)) return s;                                            /* número antigo, de 5 algarismos */
+  if ((m = s.match(/^NMB-?(\d{2})-?(\d{1,6})$/))) return `${RV_ID_PRE}-${m[1]}-${p3(m[2])}`;
+  if ((m = s.match(/^(\d{2})-(\d{1,6})$/))) return `${RV_ID_PRE}-${m[1]}-${p3(m[2])}`;
+  if (/^\d{1,4}$/.test(s)) return `${RV_ID_PRE}-${aa}-${p3(s)}`;
+  return s;
+}
+function rvRelOk(v) { const s = String(v == null ? "" : v); return /^\d{5}$/.test(s) || /^NMB-\d{2}-\d{3,6}$/.test(s); }
+const rvEhId = v => /^NMB-\d{2}-\d{3,6}$/.test(String(v || ""));
+/* ---- 1 · numeração ---- */
+async function rvIdsReservar(qtd, cod) {
+  const aa = todayISO().slice(2, 4), p = await erpParamLer("rv_ids", true);
+  if (p === undefined) throw new Error("não foi possível ler a numeração agora");
+  const v = p && p.valor && typeof p.valor === "object" ? p.valor : {}, ult = Number((v.ult || {})[aa] || 0), de = ult + 1, ate = ult + qtd;
+  const novo = { ult: Object.assign({}, v.ult, { [aa]: ate }), faixas: (Array.isArray(v.faixas) ? v.faixas : []).concat([{ aa, de, ate, linha: cod, por: (session.me && session.me.displayName) || "", em: new Date().toISOString() }]).slice(-300) };
+  await erpParamGravar("rv_ids", novo);
+  return Array.from({ length: qtd }, (_, i) => `${RV_ID_PRE}-${aa}-${String(de + i).padStart(3, "0")}`);
+}
+let RV_IDS_PEND = null;
+{ const v0 = rvViaHtml; rvViaHtml = function () { return v0.apply(this, arguments).replace('<div class="bx n"><span class="l">SA · Nº</span></div>', '<div class="bx n"><span class="l">ID</span><span class="v rvid">{{RVID}}</span></div>'); }; }
+{ const d0 = rvDocHtml; rvDocHtml = function () {
+    const ids = RV_IDS_PEND || []; let i = 0;
+    return d0.apply(this, arguments).replace(/\{\{RVID\}\}/g, () => esc(ids[i++] || ""))
+      .replace("</style>", `.bx .v.rvid{color:#0f1e3a!important;font-weight:700;font-size:12.5px!important;letter-spacing:.02em!important;white-space:nowrap;text-align:center;margin-top:auto}.f2 .bx.n{width:92px!important}.f2 .bx.d{width:92px!important}.f2 .tt .t1{font-size:15.5px!important}</style>`); }; }
+{ const i0 = window.rvImprimir; window.rvImprimir = async function (cod, porPag, folhas) {
+    const n = Math.max(1, Math.min(50, Number(folhas) || 1)) * (Number(porPag) === 2 ? 2 : 1);
+    let ids = null;
+    try { ids = await rvIdsReservar(n, cod); } catch (e) { toast(`Relatório sem numeração: ${e.message}. O ID sai em branco — preencha à mão.`, 9000); }
+    RV_IDS_PEND = ids;
+    try { const r = await i0.apply(this, arguments); if (ids) toast(`Relatórios numerados: ${ids[0]}${ids.length > 1 ? " a " + ids[ids.length - 1] : ""}.`, 7000); return r; } finally { setTimeout(() => { RV_IDS_PEND = null; }, 0); }
+  }; }
+/* ---- 2 · Conferência: ID e Horário por linha ---- */
+function rvServDoRot(rot) {
+  const s = String(rot || ""); if (s.startsWith(AGV_F)) return "Fretamento";
+  const cod = agvenLinhaCod(s) || (s.match(/^\d{3,4}/) || [""])[0]; if (!cod) return "";
+  const k = PAX_LOTE_SERV.map(x => x[0]).find(k => k !== "Fretamento" && paxLinhaNum(k) === cod); return k || "";
+}
+function rvHorOpts(r, E) {
+  const serv = rvServDoRot(r.l); if (!serv) return [];
+  let di = 0; try { di = dLocal((E && E.cab && E.cab.Data) || todayISO()).getDay() + 1; } catch (e) {}
+  let hs = []; try { hs = px5Horarios(serv, di); if (!hs.length) hs = px5Horarios(serv, 0); } catch (e) {}
+  if (r.h && !hs.includes(r.h)) hs = hs.concat([r.h]).sort();
+  return hs;
+}
+{ const A = LANC.agven;
+  if (!A.cols.some(c => c.k === "rid")) {
+    A.cols.unshift({ k: "rid", lbl: "ID", tipo: "text", ph: "NMB-…", w: "112px", onChange: (r, E) => { const n = rvRelNorm(r.rid, E && E.cab && E.cab.Data); if (rvEhId(n)) r.rid = n; } });
+    const il = A.cols.findIndex(c => c.k === "l");
+    A.cols.splice(il + 1, 0, { k: "h", lbl: "Horário", tipo: "select", rowOpts: (r, E) => rvHorOpts(r, E), ph: "Horário…", rowPh: (r, ops) => rvServDoRot(r.l) && !ops.length ? "sem horários" : "Horário…", w: "104px" });
+  }
+  const lv0 = A.linhaVazia; A.linhaVazia = ult => Object.assign(lv0(ult), { rid: ult ? ult.rid || "" : "", h: ult ? ult.h || "" : "" });
+  const lq0 = A.linhaVaziaQ; A.linhaVaziaQ = l => lq0(l);
+  const r0 = A.ler; A.ler = function (x) { const r = r0.call(this, x), js = lancLinhasJson(x.Linhas); r.linhas.forEach((l, i) => { const o = js[i] || {}; l.rid = o.rid || ""; l.h = o.h || ""; }); return r; };
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) { const f = g0.call(this, cab, linhas, obs), js = lancLinhasJson(f.Linhas);
+    js.forEach((o, i) => { const l = linhas[i]; if (!l) return; const id = rvRelNorm(l.rid, cab.Data); if (id) o.rid = id; if (l.h) o.h = String(l.h); }); f.Linhas = JSON.stringify(js); return f; };
+  const v0 = A.validar; A.validar = function (cab, linhas, ctx) { const e = v0.apply(this, arguments); if (e) return e;
+    for (let i = 0; i < linhas.length; i++) { const l = linhas[i], id = rvRelNorm(l.rid, cab.Data); if (id && !rvRelOk(id)) return `Linha ${i + 1}: o ID do relatório é como NMB-${String(cab.Data || todayISO()).slice(2, 4)}-012 (ou o número antigo, de 5 algarismos).`; if (l.h && !/^\d{2}:\d{2}$/.test(String(l.h))) return `Linha ${i + 1}: horário no formato HH:MM.`; }
+    return ""; };
+}
+/* horários da Tabela para a lista da Conferência */
+{ const p0 = lancPaint; lancPaint = function (k) { const r = p0.apply(this, arguments);
+    if (k === "agven" && LANC_ED && LANC_ED.k === "agven" && !(HOR_STATE.itens || []).length && !lancPaint._horLendo) { lancPaint._horLendo = true;
+      Promise.resolve().then(() => loadHor()).then(() => { if (LANC_ED && LANC_ED.k === "agven" && (HOR_STATE.itens || []).length) { try { lancPintarEditor(); } catch (e) {} } }).catch(() => {}).finally(() => { setTimeout(() => { lancPaint._horLendo = false; }, 30000); }); }
+    return r; }; }
+/* Excel da Conferência: colunas ID e Horário */
+{ const m0 = lancXlMontar; lancXlMontar = async function (k, linhas) {
+    if (k === "agven") (linhas || []).forEach(L => { const l = L.lin || {};
+      if (typeof l.h === "number" && l.h >= 0 && l.h < 1) { const t = Math.round(l.h * 1440); l.h = `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(t % 60).padStart(2, "0")}`; }
+      else if (l.h instanceof Date) l.h = `${String(l.h.getUTCHours()).padStart(2, "0")}:${String(l.h.getUTCMinutes()).padStart(2, "0")}`;
+      else if (l.h != null) { const m = String(l.h).trim().match(/^(\d{1,2})[:h](\d{2})/); l.h = m ? `${m[1].padStart(2, "0")}:${m[2]}` : String(l.h).trim(); }
+      if (l.rid != null && String(l.rid).trim() !== "") l.rid = rvRelNorm(String(l.rid).replace(/\.0+$/, ""), L.cab && L.cab.Data ? celData(L.cab.Data) || undefined : undefined); });
+    return m0.apply(this, arguments); }; }
+/* ---- 3 · Estatística: ID → linha e horário ---- */
+function rvIdNaConferencia(id) {
+  for (const x of (AG_VEN_STATE.itens || [])) { const js = lancLinhasJson(x.Linhas), l = js.find(o => o && o.rid === id); if (l) return { data: lancDataIso(x.Data), serv: rvServDoRot(l.l), h: l.h || "", linha: l.l || "", st: x.Status || "" }; }
+  return null;
+}
+async function px149Id() {
+  const el = $("px4QR"), L = PAX_UI.lote, q = PX4.q; if (!el || !L) return;
+  const id = rvRelNorm(el.value, L.data); if (!rvEhId(id)) return; el.value = id;
+  const msg = (m, err) => { const e = $("px4QMsg"); if (e) { e.textContent = m; e.classList.toggle("err", !!err); } };
+  if (q.vk) { const l0 = L.linhas.find(x => px4VK(x) === q.vk); if (l0) { l0.rel = id; px2RascAgendar(); } return; }   /* viagem já escolhida: só guarda o ID */
+  try { if (!AG_VEN_STATE.ready) await loadAgVen(); } catch (e) {}
+  const c = rvIdNaConferencia(id);
+  if (!c) return msg(`${id}: ainda não passou pela Conferência. Escolha a Linha e o Horário à mão.`);
+  if (c.data !== L.data) return msg(`${id} foi conferido em ${fmtDate(c.data)}: abra esse dia para lançar.`, true);
+  if (!c.serv || !c.h) return msg(`${id}: a Conferência não tem a linha ou o horário deste relatório. Escolha à mão.`);
+  const v = L.linhas.filter(x => x.serv === c.serv && x.hora === c.h).sort((a, b) => (a.sent === "Ida" ? -1 : 1) - (b.sent === "Ida" ? -1 : 1))[0];
+  if (!v) return msg(`${id}: ${c.serv} ${c.h} não está na folha deste dia. Escolha à mão.`, true);
+  q.serv = c.serv; q.vk = px4VK(v); q.o = ""; q.d = ""; if (!v.rel) { v.rel = id; px2RascAgendar(); }
+  px4BarPinta("px4QO"); const r = $("px4QR"); if (r) r.value = v.rel || id; msg(`${id}: ${paxLinhaNum(c.serv)} · ${c.h} ${v.sent}, pela Conferência. Escolha o trecho.`);
+}
+{ const h0 = px4BarHtml; px4BarHtml = function () {
+    return h0.apply(this, arguments).replace(/<label>Relatório<input class="lanc-in px4-n" id="px4QR" inputmode="numeric" maxlength="5" placeholder="00000" value="([^"]*)" (?:disabled)?>/, '<label>Relatório (ID)<input class="lanc-in px4-n" id="px4QR" autocapitalize="characters" maxlength="13" placeholder="NMB-…" title="ID do Relatório de Viagem: digite só o número (12 vira NMB-AA-012). Se já passou pela Conferência, a Linha e o Horário vêm sozinhos." value="$1">'); }; }
+{ const w0 = px4BarWire; px4BarWire = function () { const r = w0.apply(this, arguments); const el = $("px4QR"); if (el) { el.addEventListener("change", () => { px149Id(); }); el.addEventListener("keydown", e => { if (e.key === "Enter" && !PX4.q.vk) { e.preventDefault(); e.stopPropagation(); px149Id(); } }, true); } return r; }; }
+/* ---- 4 · iPhone: caixa de data ---- */
+{ const st = document.createElement("style"); st.id = "erp-v014149"; st.textContent = `
+input[type="date"],input[type="month"],input[type="time"],input[type="datetime-local"]{max-width:100%;min-width:0;box-sizing:border-box}
+@supports (-webkit-touch-callout:none){
+  input[type="date"],input[type="month"],input[type="time"],input[type="datetime-local"]{-webkit-appearance:none;appearance:none;display:block;width:100%;text-align:left;min-height:44px}
+  input[type="date"]::-webkit-date-and-time-value,input[type="month"]::-webkit-date-and-time-value,input[type="time"]::-webkit-date-and-time-value,input[type="datetime-local"]::-webkit-date-and-time-value{text-align:left;margin:0}
+}
+.px2 .px2-rel{letter-spacing:0!important}`; document.head.appendChild(st); }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61457,6 +61585,7 @@ CONFIG.version = "v0.14.145";   /* Resumo do Movimento Diário colorido e com a 
 CONFIG.version = "v0.14.146";   /* Relatório de Viagem (2 por folha, siglas e trechos do Diário Oficial, rodapé) e Resumo do Movimento Diário (células, Tipo com caixas, Colaborador) */
 CONFIG.version = "v0.14.147";   /* Relatório de Viagem: nenhum texto passa do limite da caixa (Sentido e Conferência) */
 CONFIG.version = "v0.14.148";   /* Relatório de Viagem sem o campo "Encostou às" */
+CONFIG.version = "v0.14.149";   /* ID do Relatório de Viagem (NMB-AA-NNN) ligando Conferência e Estatística; caixa de data no iPhone */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

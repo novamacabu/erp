@@ -61444,6 +61444,117 @@ const semNaoOf = s => typeof s === "string" ? s.replace(/\s*\(n[ãa]o oficial\)/
 { const A = LANC.agven, r0 = A.ler; A.ler = function () { const r = r0.apply(this, arguments); (r.linhas || []).forEach(l => { if (l.tl) l.tl = semNaoOf(l.tl); }); return r; }; }
 { const f0 = agvTrechoPorOD; agvTrechoPorOD = function (cod, data, o, dd) { return f0.call(this, cod, data, semNaoOf(String(o == null ? "" : o)), semNaoOf(String(dd == null ? "" : dd))); }; }
 
+/* =====================================================================
+   v0.14.153 (Rafael, 02/12 10:13 e 10:16) · Conferência: opções de impressão da folha A4 e handbook de uma página
+   1. "Folha em Branco (A4)" abre a mesma janela do Relatório de Viagem: Formato (1 por página, A4 em pé · 2 por página,
+      A4 deitada para cortar ao meio) e Folhas.
+   2. "Handbook": uma página ilustrada — a folha preenchida com valores fictícios, cada caixa numerada, e o que escrever
+      em cada número. Abre na impressão (imprimir ou salvar como PDF).
+   ===================================================================== */
+const agvResCss = () => AGV_RES_CSS + RS_COR_CSS + RS_146_CSS;
+window.agvenFolhaUma = () => { const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+  printDoc({ titulo: "Resumo do Movimento Diario - folha em branco", html: agvResumoHtml(), fonte: 11, umaPagina: true, css: agvResCss() }); };
+function agvFolhaDocHtml(pp, folhas) {
+  const n = Math.max(1, Math.min(50, Number(folhas) || 1)), via = `<div class="via"><div class="in">${agvResumoHtml()}</div></div>`;
+  const pg = pp === 2 ? `<div class="folha f2">${via}${via}</div>` : `<div class="folha f1">${via}</div>`;
+  return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Resumo do Movimento Diário</title><style>@page{size:A4 ${pp === 2 ? "landscape" : "portrait"};margin:0}
+    html,body{margin:0;padding:0}body{font:11px Arial,Helvetica,sans-serif;color:#111}*{box-sizing:border-box}
+    .folha{page-break-after:always;break-after:page;overflow:hidden}.folha:last-child{page-break-after:auto;break-after:auto}
+    .f1{width:210mm;height:296.5mm;padding:12mm}.f1 .in{width:703px}
+    .f2{width:297mm;height:209.5mm;display:flex}.f2 .via{width:148.5mm;height:209.5mm;padding:7mm 7mm 0;overflow:hidden}.f2 .via + .via{border-left:1px dashed #777}
+    .f2 .in{width:703px;zoom:.72}
+    ${agvResCss()}</style></head><body>${Array(n).fill(pg).join("")}</body></html>`;
+}
+window.agvenFolhaImprimir = (pp, folhas) => {
+  pp = Number(pp) === 2 ? 2 : 1; const n = Math.max(1, Math.min(50, Number(folhas) || 1));
+  if (pp === 1 && n === 1) return agvenFolhaUma();
+  let fr = $("agvFolhaFrame"); if (fr) fr.remove();
+  fr = document.createElement("iframe"); fr.id = "agvFolhaFrame"; fr.setAttribute("aria-hidden", "true"); fr.tabIndex = -1; fr.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0";
+  document.body.appendChild(fr); fr.srcdoc = agvFolhaDocHtml(pp, n);
+  fr.onload = () => setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { toast("Não foi possível abrir a impressão: " + e.message, 6000); } }, 300);
+};
+window.agvenFolhaBranco = () => {
+  const R = { pp: 1 };
+  const chip = (v, l) => `<button type="button" class="chip ${R.pp === v ? "on" : ""}" data-fpp="${v}">${esc(l)}</button>`;
+  openModal("Resumo do Movimento Diário para imprimir", `<div class="form-grid">
+    <div class="field full"><label>Formato</label><div class="chips">${chip(1, "1 por página (A4 em pé)")}${chip(2, "2 por página (A4 deitada, cortar ao meio)")}</div><div class="hint">Em 2 por página a folha sai menor (linhas de 6 mm): boa para pouco movimento.</div></div>
+    <div class="field"><label for="agvFN">Folhas</label><input id="agvFN" type="number" min="1" max="50" value="1"></div>
+  </div>`, () => { agvenFolhaImprimir(R.pp, $("agvFN").value); return true; });
+  const m = $("modal"); m.dataset.sujo = "";
+  m.querySelectorAll("[data-fpp]").forEach(b => b.addEventListener("click", () => { R.pp = Number(b.dataset.fpp); m.querySelectorAll("[data-fpp]").forEach(x => x.classList.toggle("on", x === b)); }));
+  const s = $("mSave"); if (s) s.textContent = "Imprimir";
+};
+/* ---- handbook de uma página ---- */
+const AGV_HB_CSS = `
+.hb,.hb *{font-family:Arial,Helvetica,sans-serif!important;color:#111;box-sizing:border-box}
+.hb-cab{display:flex;align-items:center;gap:12px;border-bottom:3px solid #D6421F;padding-bottom:7px;margin-bottom:9px}
+.hb-cab img{height:46px;width:64px;object-fit:contain}.hb-cab h1{margin:0;font-size:20px;color:#1E2153!important}.hb-cab p{margin:2px 0 0;font-size:11px;color:#333!important}
+.hb-n{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;background:#D6421F;color:#fff!important;font-size:10.5px;font-weight:700;flex:none;vertical-align:1px}
+.hb-ex{border:1.5px solid #1E2153;border-radius:6px;padding:8px;background:#fff}
+.hb-tag{font-size:9.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#A8321A!important;margin-bottom:5px}
+.hb-id{display:grid;grid-template-columns:1.1fr 1.6fr 1.2fr 1fr 1.3fr;border:1.2px solid #1E2153;margin-bottom:6px}
+.hb-id>div{padding:3px 6px;border-right:1px solid #5A6782;min-height:38px}.hb-id>div:last-child{border-right:0}
+.hb-k{font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#1E3A6E!important;display:flex;gap:4px;align-items:center}
+.hb-m{font-family:"Segoe Print","Bradley Hand","Comic Sans MS",cursive!important;color:#0B3D91!important;font-size:12px;font-weight:700}
+.hb-m *{font-family:inherit!important;color:inherit!important}
+table.hb-t{width:100%;border-collapse:collapse;table-layout:fixed;border:1.2px solid #1E2153}
+table.hb-t th{background:#1E3A6E;color:#fff!important;font-size:9px;padding:3px 1px;border:1px solid #1E3A6E;text-align:center;white-space:nowrap}
+table.hb-t th .hb-n{width:14px;height:14px;font-size:9px;background:#fff;color:#D6421F!important;margin-right:2px}
+table.hb-t td{border:1px solid #5A6782;height:23px;text-align:center;font-size:10px;padding:0 2px;white-space:nowrap;overflow:hidden}
+table.hb-t td.x{font-size:13px}
+table.hb-t tr.tot td{background:#E3EBF7;font-weight:700;color:#1E2153}
+.hb-fp{display:grid;grid-template-columns:repeat(5,1fr);border:1.2px solid #1E2153;margin-top:6px}
+.hb-fp>div{padding:3px 6px;border-right:1px solid #5A6782}.hb-fp>div:last-child{border-right:0;background:#FFF0E8}
+.hb-cf{display:flex;gap:18px;align-items:center;border:1.2px solid #1E2153;border-top:0;padding:4px 6px;font-size:10px}
+.hb-ps{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}
+.hb-p{display:flex;gap:7px;align-items:flex-start;font-size:11px;line-height:1.35}.hb-p b{color:#1E2153!important}
+.hb-fim{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+.hb-bx{border-left:4px solid #D6421F;background:#FFF4EC;padding:6px 9px;font-size:10.5px;line-height:1.4}
+.hb-bx.az{border-left-color:#1E3A6E;background:#F4F7FC}.hb-bx b{color:#1E2153!important}`;
+function agvHandbookHtml() {
+  const aa = todayISO().slice(2, 4), N = n => `<span class="hb-n">${n}</span>`, M = t => `<span class="hb-m">${t}</span>`;
+  const L = [[`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. de Macabu", 0, 0, 12, "10,00", "120,00"], [`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. de Macabu", 0, 1, 5, "10,00", "50,00"], [`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. de Macabu", 1, 0, 4, "5,00", "20,00"],
+    [`NMB-${aa}-013`, "1001", "07:30", "C. de Macabu", "Macaé", 0, 3, 2, "10,00", "20,00"], [`NMB-${aa}-013`, "1001", "07:30", "C. de Macabu", "Macaé", 0, 4, 6, "10,00", "60,00"]];
+  const marca = (i, n) => Array.from({ length: n }, (_, k) => `<td class="x">${k === i ? M("✕") : ""}</td>`).join("");
+  const lin = L.map(r => `<tr><td>${M(r[0])}</td><td>${M(r[1])}</td><td>${M(r[2])}</td><td>${M(r[3])}</td><td>${M(r[4])}</td>${marca(r[5], 4)}${marca(r[6], 5)}<td>${M(r[7])}</td><td>${M(r[8])}</td><td>${M(r[9])}</td></tr>`).join("");
+  const P = (n, t) => `<div class="hb-p">${N(n)}<span>${t}</span></div>`;
+  return `<div class="pg hb">
+    <div class="hb-cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div><h1>Como preencher o Resumo do Movimento Diário</h1><p>Uma linha da folha para cada tipo de venda de cada viagem. Siga os números.</p></div></div>
+    <div class="hb-ex"><div class="hb-tag">Exemplo preenchido · valores fictícios</div>
+      <div class="hb-id"><div><div class="hb-k">${N(1)} Data</div>${M("02 / 12 / 20" + aa)}</div><div><div class="hb-k">${N(1)} Colaborador(a)</div>${M("Nome de quem vendeu")}</div><div><div class="hb-k">${N(2)} Agência</div>${M("☒")} Agência &nbsp;☐ Sub</div><div><div class="hb-k">${N(2)} Turno</div>${M("☒")} 1º &nbsp;☐ 2º</div><div><div class="hb-k">${N(2)} Município</div>${M("☒")} Macaé &nbsp;☐ C. Macabu</div></div>
+      <table class="hb-t"><colgroup><col style="width:12%"><col style="width:6%"><col style="width:7%"><col style="width:11.5%"><col style="width:11.5%">${'<col style="width:3.4%">'.repeat(4)}${'<col style="width:3.9%">'.repeat(5)}<col style="width:5.5%"><col style="width:7.5%"><col style="width:8.5%"></colgroup>
+        <thead><tr><th rowspan="2">${N(3)}<br>ID</th><th rowspan="2">${N(4)}<br>Linha</th><th rowspan="2">${N(4)}<br>Horário</th><th rowspan="2">${N(5)}<br>Origem</th><th rowspan="2">${N(5)}<br>Destino</th><th colspan="4">${N(6)}Tipo</th><th colspan="5">${N(7)}Pagamento</th><th rowspan="2">${N(8)}<br>Qtde</th><th rowspan="2">${N(8)}<br>Unit.</th><th rowspan="2">${N(8)}<br>Total</th></tr>
+        <tr><th>I</th><th>M</th><th>GI</th><th>GP</th><th>Din</th><th>PIX</th><th>Déb</th><th>Créd</th><th>VT</th></tr></thead>
+        <tbody>${lin}<tr class="tot"><td colspan="14" style="text-align:left;padding-left:6px">${N(9)} Totais</td><td>${M("29")}</td><td></td><td>${M("270,00")}</td></tr></tbody></table>
+      <div class="hb-fp"><div><div class="hb-k">${N(10)} Débito</div>${M("0,00")}</div><div><div class="hb-k">Crédito</div>${M("20,00")}</div><div><div class="hb-k">PIX</div>${M("50,00")}</div><div><div class="hb-k">VT</div>${M("60,00")}</div><div><div class="hb-k">Dinheiro</div>${M("140,00")}</div></div>
+      <div class="hb-cf"><b>${N(11)} Conferência do dinheiro</b><span>Contado: ${M("140,00")}</span><span>Diferença: ${M("0,00")}</span></div>
+    </div>
+    <div class="hb-ps">
+      ${P(1, "<b>Data e Colaborador(a):</b> o dia das vendas e quem vendeu.")}
+      ${P(2, "<b>Agência, Turno e Município:</b> um X em cada grupo.")}
+      ${P(3, "<b>ID:</b> o número impresso no Relatório de Viagem do motorista (NMB-…). Repita em todas as linhas da mesma viagem.")}
+      ${P(4, "<b>Linha e Horário:</b> o número da linha e a hora de saída da viagem.")}
+      ${P(5, "<b>Origem e Destino:</b> de onde até onde o passageiro vai.")}
+      ${P(6, "<b>Tipo:</b> um X — I inteira · M meia · GI gratuidade idoso · GP gratuidade PcD.")}
+      ${P(7, "<b>Pagamento:</b> um X numa forma só. Outra forma de pagamento = outra linha.")}
+      ${P(8, "<b>Qtde × Valor unitário = Valor total.</b> Valor unitário em branco: o ERP usa a tarifa do trecho.")}
+      ${P(9, "<b>Totais:</b> some a Qtde e o Valor total da folha.")}
+      ${P(10, "<b>Por forma de pagamento:</b> some cada forma. <b>Dinheiro = total − as outras</b> (270 − 0 − 20 − 50 − 60 = 140).")}
+      ${P(11, "<b>Conferência do dinheiro:</b> conte o dinheiro e escreva a diferença. Se der diferença, explique em Observações.")}
+      ${P(12, "<b>Assine</b>, entregue para conferência e <b>lance no ERP</b>: Movimento Diário › Conferência › + Novo Fechamento.")}
+    </div>
+    <div class="hb-fim"><div class="hb-bx"><b>Atenção:</b> uma linha = um ID + um trecho + um tipo + uma forma de pagamento. Mudou qualquer um deles, use outra linha. Cada ID entra em um fechamento só.</div>
+      <div class="hb-bx az"><b>Faltou linha?</b> Continue em outra folha e numere "Folha 1 de 2". <b>Errou?</b> Risque a linha inteira e escreva de novo embaixo — não rasure os valores.</div></div>
+  </div>`;
+}
+{ const h0 = window.agHandbookBaixar; window.agHandbookBaixar = k => { if (k !== "agven") return h0(k);
+    const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+    printDoc({ titulo: "Handbook - Resumo do Movimento Diario", html: agvHandbookHtml(), fonte: 11, umaPagina: true, css: `.pg{min-height:0!important;page-break-after:auto!important;padding-bottom:0!important}` + AGV_HB_CSS }); }; }
+{ const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments);
+    try { if (k === "agven") { const b = document.querySelector("#agVenActions .ag-handbook"); if (b) { if (b.textContent.trim() !== "Handbook") b.textContent = "Handbook"; b.title = "Como preencher a folha, caixa por caixa (uma página, para imprimir ou salvar como PDF)"; }
+      const f = document.querySelector("#agVenActions .agven-folha"); if (f) f.title = "Imprimir a folha em branco: 1 ou 2 por página, quantas folhas quiser"; } } catch (e) {}
+    return r; }; }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61721,6 +61832,7 @@ CONFIG.version = "v0.14.149";   /* ID do Relatório de Viagem (NMB-AA-NNN) ligan
 CONFIG.version = "v0.14.150";   /* ID do relatório: folha A4, trava de repetição entre fechamentos e acompanhamento dos IDs */
 CONFIG.version = "v0.14.151";   /* permissão por página no Movimento Diário; módulo Movimento de Caixa */
 CONFIG.version = "v0.14.152";   /* Movimento Diário sem a marca "não oficial" nos trechos */
+CONFIG.version = "v0.14.153";   /* Conferência: folha A4 com formato e nº de folhas; handbook de uma página, caixa por caixa */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

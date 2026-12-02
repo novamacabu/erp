@@ -61380,6 +61380,56 @@ window.rvIdsImprimir = () => { const D = (RVR.dados || []).filter(r => !RVR.f ||
     try { if (k === "agven" && !(LANC_ED && LANC_ED.k === "agven")) { const a = $("agVenActions"), rv = a && a.querySelector(".rv-bt"); if (rv && !a.querySelector(".rvr-bt")) rv.insertAdjacentHTML("afterend", `<button class="btn ghost rvr-bt" onclick="rvIdsAbrir()" title="Cada ID impresso × conferido × lançado: acha o relatório que não voltou">IDs dos Relatórios</button>`); } } catch (e) {}
     return r; }; }
 
+/* =====================================================================
+   v0.14.151 (Rafael, 02/12 09:54) · permissão por página dentro do Movimento Diário
+   1. Usuários e permissões: o Movimento Diário abre em 5 páginas — Conferência · Estatística de Passageiros · Análise ·
+      Alertas · Banco de Dados — cada uma com Nenhum / Ver / Editar / Proprietário. Dá para liberar só a Estatística de
+      Passageiros, por exemplo (o módulo pode ficar em Nenhum: a página liberada abre o módulo).
+      · Estatística de Passageiros é tela de lançamento: precisa de Editar (com Ver ela não aparece).
+      · Conferência sem definir continua seguindo o acesso antigo (Movimento de Caixa › Conferência), para ninguém perder
+        acesso; definida aqui, vale esta — inclusive para gravar.
+   2. O módulo "Movimento de Caixa e Conferência" passa a se chamar "Movimento de Caixa" (a Conferência é do Movimento Diário).
+   ===================================================================== */
+PAG_DEF.pax = [
+  { k: "conf", n: "Conferência (sem definir: segue Movimento de Caixa › Conferência)", aba: "paxTab('conf')" },
+  { k: "lancar", n: "Estatística de Passageiros (lançamento: precisa de Editar)", aba: "paxTab('lancar')" },
+  { k: "horario", n: "Análise", aba: "paxTab('horario')" },
+  { k: "alertas", n: "Alertas", aba: "paxTab('alertas')" },
+  { k: "banco", n: "Banco de Dados", aba: "paxTab('banco')" }];
+try { PERM_NOME.ag_conc = "Movimento de Caixa"; } catch (e) {}
+try { const p = PAG_DEF.ag_conc.find(x => x.k === "ven"); if (p) p.n = "Conferência (acesso antigo · prefira Movimento Diário › Conferência)"; } catch (e) {}
+{ const v0 = permPagValor; permPagValor = function (mid, k, perm) {
+    if (!perm && mid === "ag_conc" && k === "ven") { const v = v0("pax", "conf"); if (v != null) return v; }
+    if (!perm && mid === "pax" && k === "conf") { const v = v0("pax", "conf"); if (v != null) return v; const a = v0("ag_conc", "ven"); return a != null ? a : (session.nivel && session.nivel !== "sem" ? window.permModuloSo("ag_conc") : "nenhum"); }
+    return v0.apply(this, arguments); }; }
+const PX151_ORD = ["conf", "lancar", "horario", "alertas", "banco"];
+function px151Pode(k) {
+  if (session.n1) return true;
+  if (k === "conf") return paxConfPode();
+  const n = pagNivel("pax", k);
+  return k === "lancar" ? n === "editar" || n === "proprietario" : n !== "nenhum";
+}
+{ const p0 = paintPax; paintPax = function () {
+    const body = $("paxBody");
+    if (body && session.modAtual === "pax" && !session.n1) {
+      let t = PAX_STATE.tab === "importar" ? "lancar" : PAX_STATE.tab;
+      if (PX151_ORD.includes(t) && !px151Pode(t)) { const alt = PX151_ORD.find(px151Pode); if (!alt) { session.pagAtual = ""; const a = $("paxActions"); if (a) a.innerHTML = ""; body.innerHTML = PAG_SEM; return; } PAX_STATE.tab = t = alt; }
+      if (t !== "conf") session.pagAtual = `pax.${t}`;
+    }
+    const r = p0.apply(this, arguments);
+    try { if (body && !session.n1) {
+      const t = PAX_STATE.tab === "importar" ? "lancar" : PAX_STATE.tab;
+      if (PX151_ORD.includes(t) && !px151Pode(t)) { const alt = PX151_ORD.find(px151Pode); if (alt) { PAX_STATE.tab = alt; return paintPax(); } session.pagAtual = ""; body.innerHTML = PAG_SEM; return r; }
+      body.querySelectorAll(".seg-tabs").forEach(seg => { if (!seg.querySelector(`[onclick^="paxTab('horario')"],[onclick^="paxTab('banco')"],.px133-tab`)) return;
+        const bl = seg.querySelector(`[onclick^="paxTab('lancar')"]`), pode = px151Pode("lancar");
+        if (bl && !pode) bl.remove();
+        else if (!bl && pode) { const ref = seg.querySelector(".px133-tab"), h = `<button role="tab" onclick="paxTab('lancar')">Estatística de Passageiros</button>`; if (ref) ref.insertAdjacentHTML("afterend", h); else seg.insertAdjacentHTML("afterbegin", h); }
+        PX151_ORD.forEach(k => { if (k !== "lancar" && k !== "conf" && !px151Pode(k)) seg.querySelectorAll(`[onclick^="paxTab('${k}')"]`).forEach(b => b.remove()); }); });
+    } } catch (e) {}
+    return r; };
+  window.paintPax = paintPax; }
+{ const t0 = window.paxTab; window.paxTab = function (t) { if (!session.n1 && PX151_ORD.includes(t) && !px151Pode(t)) { toast("Sem acesso a esta página."); return; } return t0.apply(this, arguments); }; }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61655,6 +61705,7 @@ CONFIG.version = "v0.14.147";   /* Relatório de Viagem: nenhum texto passa do l
 CONFIG.version = "v0.14.148";   /* Relatório de Viagem sem o campo "Encostou às" */
 CONFIG.version = "v0.14.149";   /* ID do Relatório de Viagem (NMB-AA-NNN) ligando Conferência e Estatística; caixa de data no iPhone */
 CONFIG.version = "v0.14.150";   /* ID do relatório: folha A4, trava de repetição entre fechamentos e acompanhamento dos IDs */
+CONFIG.version = "v0.14.151";   /* permissão por página no Movimento Diário; módulo Movimento de Caixa */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

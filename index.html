@@ -6884,7 +6884,7 @@ async function capSave(existing) {
     const novo = { Valor: Number(fields.Valor || 0), Vencimento: fields.Vencimento || "", Competencia: fields.Competencia ? (normComp(fields.Competencia) || fields.Competencia) : (compFromDate(fields.Vencimento) || ""), Fornecedor: String(fields.Fornecedor || "").trim() };
     if ("FavBanco" in fields) ["FavBanco", "FavAgencia", "FavConta"].forEach(k => { trav[k] = String(existing[k] || ""); novo[k] = String(fields[k] || ""); });   /* v0.14.2: conta do funcionário também trava na fatura paga */
     const mudou = Object.keys(trav).filter(k => k === "Valor" ? Math.abs(novo.Valor - trav.Valor) >= 0.005 : String(novo[k]) !== String(trav[k]));
-    if (mudou.length) { showErr("Lançamento pago: " + mudou.map(k => ({ Valor: "valor", Vencimento: "vencimento", Competencia: "competência", Fornecedor: "fornecedor", FavBanco: "banco do funcionário", FavAgencia: "agência do funcionário", FavConta: "conta do funcionário" }[k])).join(", ") + " não muda(m). Desfaça o pagamento primeiro (ou peça a um administrador)."); return; }
+    if (mudou.length && !capPagoEditavel(existing)) { showErr("Lançamento pago: " + mudou.map(k => ({ Valor: "valor", Vencimento: "vencimento", Competencia: "competência", Fornecedor: "fornecedor", FavBanco: "banco do funcionário", FavAgencia: "agência do funcionário", FavConta: "conta do funcionário" }[k])).join(", ") + " não muda(m). Desfaça o pagamento primeiro (ou peça a um administrador)."); return; }
     if (fields.Status !== "Pago") { showErr("Lançamento pago: para reabrir, use «Desfazer pagamento»."); return; }
   }
   if (fields.Status === "Pago") fields.Estimado = false;
@@ -55206,7 +55206,7 @@ window.px4AbreTodos = abre => { const L = PAX_UI.lote; if (!L) return; PX4.exp.c
 { const h0 = paxLoteHtml;
   paxLoteHtml = function () {
     let h = h0.apply(this, arguments); const L = PAX_UI.lote, temDet = L && L.linhas.some(l => px2DetTem(l.det)), todos = temDet && L.linhas.filter(l => px2DetTem(l.det)).every(l => PX4.exp.has(px4VK(l)));
-    h = h.replace(/<button class="btn" onclick="paxExcelMes\(\)"[^>]*>[^<]*<\/button>/, `<span class="px4-emg"><button class="btn" onclick="px4Planilha(this)" title="Excel em branco, de uma aba só, para lançar sem internet em qualquer dia; depois entra por Importar">Planilha de Emergência (Excel)</button><button class="btn" onclick="px4Folha(this)" title="Abre a folha de duas páginas (frente e verso) numa aba de impressão: imprima ou salve como PDF">Folha de Emergência (imprimir)</button></span>`);
+    h = h.replace(/<button class="btn" onclick="paxExcelMes\(\)"[^>]*>[^<]*<\/button>/, `<span class="px4-emg"><button class="btn" onclick="px4Planilha(this)" title="Excel em branco, de uma aba só, para lançar sem internet em qualquer dia; depois entra por Importar">Planilha de Emergência (Excel)</button><button class="btn" onclick="px4Folha(this)" title="Abre a folha (uma página) numa aba de impressão: imprima ou salve como PDF; para mais folhas, aumente as cópias">Folha de Emergência (imprimir)</button></span>`);
     h = h.replace('<div class="px2-rola">', px4BarHtml() + (temDet ? `<div class="px4-tod"><button type="button" class="pin-link" onclick="px4AbreTodos(${todos ? "false" : "true"})">${todos ? "Fechar os trechos de todos os horários" : "Abrir os trechos de todos os horários"}</button></div>` : "") + '<div class="px2-rola">');
     h = h.replace("+ Adicionar Viagem (outro serviço ou sentido da tabela)", "+ Lançar Horário Fora da Tabela (gravado com * e enviado para aprovação)");
     return h.replace("Em cada horário, use <b>Trechos</b> para lançar Ticket Agência, Fechamento do Motorista e Gratuidades por trecho (a linha mostra a soma), ou digite direto na linha.", "Use o <b>Lançamento rápido</b> para lançar por trecho (a linha do horário mostra a soma e os trechos abrem logo abaixo dela), ou digite o total direto na linha.");
@@ -56252,7 +56252,7 @@ window.px4Folha = async bt => {
     const logo = await ctbLogoPng().catch(() => null), locs = px2Locais().map(l => l.nome).join(" · ");
     doc.setProperties({ title: T("Folha de Emergência - Estatística de Passageiros"), author: T("Transportadora Nova Macabu"), creator: "ERP NMB" });
     const caixa = (x, y, rot) => { doc.setDrawColor(...NAVY); doc.setLineWidth(0.35); doc.rect(x, y - 3.1, 3.6, 3.6); doc.text(T(rot), x + 5, y); return x + 5 + doc.getTextWidth(T(rot)) + 4.2; };
-    for (let p = 1; p <= 2; p++) { if (p > 1) doc.addPage(); let x0 = M;
+    for (let p = 1; p <= 1; p++) {   /* v0.14.154: uma folha só; mais folhas = mais cópias na impressão */ if (p > 1) doc.addPage(); let x0 = M;
       if (logo) { const h = 12, w = Math.min(34, h * logo.w / logo.h); doc.addImage(logo.url, "PNG", M, 5.5, w, w * logo.h / logo.w); x0 = M + w + 5; }
       doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(...NAVY); doc.text(T("Estatística de Passageiros - Folha de Emergência"), x0, 11.5);
       doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...INK);
@@ -56271,8 +56271,8 @@ window.px4Folha = async bt => {
       doc.setFontSize(7.4); doc.setTextColor(...MUT); const yl = H - 13;
       doc.text(T("Linhas: 1000 Paradora · 1001 Direto · 2000 Sta. Maria Madalena · Fretamento.   Sentido: Ida = sentido Macaé · Volta = sentido Conceição / Madalena."), M, yl);
       doc.text(doc.splitTextToSize(T("Localidades: " + locs + "."), W - 2 * M), M, yl + 3.4);
-      doc.text(T(`Transportadora Nova Macabu · ERP NMB · ${p === 1 ? "frente" : "verso"} · depois lance em Estatística de Passageiros › Lançamentos ou na Planilha de Emergência`), M, H - 4.5); doc.text(T(`Página ${p} de 2`), W - M, H - 4.5, { align: "right" }); }
-    doc.save("Folha de Emergência - Passageiros.pdf"); toast("Folha de emergência gerada: 2 páginas em paisagem, para imprimir frente e verso.", 6000);
+      doc.text(T(`Transportadora Nova Macabu · ERP NMB · depois lance em Estatística de Passageiros › Lançamentos ou na Planilha de Emergência`), M, H - 4.5); doc.text(T(""), W - M, H - 4.5, { align: "right" }); }
+    doc.save("Folha de Emergência - Passageiros.pdf"); toast("Folha de emergência gerada: 1 página em paisagem. Para mais folhas, aumente as cópias na impressão.", 6000);
   } catch (e) { toast("Não foi possível gerar a folha: " + e.message, 8000); } finally { if (bt) { bt.disabled = false; bt.textContent = t0; } }
 };
 
@@ -61495,8 +61495,9 @@ const AGV_HB_CSS = `
 .hb-id{display:grid;grid-template-columns:1.1fr 1.6fr 1.2fr 1fr 1.3fr;border:1.2px solid #1E2153;margin-bottom:6px}
 .hb-id>div{padding:3px 6px;border-right:1px solid #5A6782;min-height:38px}.hb-id>div:last-child{border-right:0}
 .hb-k{font-size:8.5px;font-weight:700;text-transform:uppercase;letter-spacing:.03em;color:#1E3A6E!important;display:flex;gap:4px;align-items:center}
-.hb-m{font-family:"Segoe Print","Bradley Hand","Comic Sans MS",cursive!important;color:#0B3D91!important;font-size:12px;font-weight:700}
-.hb-m *{font-family:inherit!important;color:inherit!important}
+.hb-m{color:#0B3D91!important;font-size:12px;font-weight:700;white-space:nowrap}
+.hb-m *{color:inherit!important}
+table.hb-t .hb-m{font-size:10.5px}
 table.hb-t{width:100%;border-collapse:collapse;table-layout:fixed;border:1.2px solid #1E2153}
 table.hb-t th{background:#1E3A6E;color:#fff!important;font-size:9px;padding:3px 1px;border:1px solid #1E3A6E;text-align:center;white-space:nowrap}
 table.hb-t th .hb-n{width:14px;height:14px;font-size:9px;background:#fff;color:#D6421F!important;margin-right:2px}
@@ -61506,15 +61507,15 @@ table.hb-t tr.tot td{background:#E3EBF7;font-weight:700;color:#1E2153}
 .hb-fp{display:grid;grid-template-columns:repeat(5,1fr);border:1.2px solid #1E2153;margin-top:6px}
 .hb-fp>div{padding:3px 6px;border-right:1px solid #5A6782}.hb-fp>div:last-child{border-right:0;background:#FFF0E8}
 .hb-cf{display:flex;gap:18px;align-items:center;border:1.2px solid #1E2153;border-top:0;padding:4px 6px;font-size:10px}
-.hb-ps{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}
-.hb-p{display:flex;gap:7px;align-items:flex-start;font-size:11px;line-height:1.35}.hb-p b{color:#1E2153!important}
+.hb-ps{display:grid;grid-template-columns:1fr;gap:6px;margin-top:12px}
+.hb-p{display:flex;gap:8px;align-items:center;font-size:11.5px;line-height:1.35;white-space:nowrap}.hb-p b{color:#1E2153!important}
 .hb-fim{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
 .hb-bx{border-left:4px solid #D6421F;background:#FFF4EC;padding:6px 9px;font-size:10.5px;line-height:1.4}
 .hb-bx.az{border-left-color:#1E3A6E;background:#F4F7FC}.hb-bx b{color:#1E2153!important}`;
 function agvHandbookHtml() {
   const aa = todayISO().slice(2, 4), N = n => `<span class="hb-n">${n}</span>`, M = t => `<span class="hb-m">${t}</span>`;
-  const L = [[`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. de Macabu", 0, 0, 12, "10,00", "120,00"], [`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. de Macabu", 0, 1, 5, "10,00", "50,00"], [`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. de Macabu", 1, 0, 4, "5,00", "20,00"],
-    [`NMB-${aa}-013`, "1001", "07:30", "C. de Macabu", "Macaé", 0, 3, 2, "10,00", "20,00"], [`NMB-${aa}-013`, "1001", "07:30", "C. de Macabu", "Macaé", 0, 4, 6, "10,00", "60,00"]];
+  const L = [[`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. Macabu", 0, 0, 12, "10,00", "120,00"], [`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. Macabu", 0, 1, 5, "10,00", "50,00"], [`NMB-${aa}-012`, "1000", "06:00", "Macaé", "C. Macabu", 1, 0, 4, "5,00", "20,00"],
+    [`NMB-${aa}-013`, "1001", "07:30", "C. Macabu", "Macaé", 0, 3, 2, "10,00", "20,00"], [`NMB-${aa}-013`, "1001", "07:30", "C. Macabu", "Macaé", 0, 4, 6, "10,00", "60,00"]];
   const marca = (i, n) => Array.from({ length: n }, (_, k) => `<td class="x">${k === i ? M("✕") : ""}</td>`).join("");
   const lin = L.map(r => `<tr><td>${M(r[0])}</td><td>${M(r[1])}</td><td>${M(r[2])}</td><td>${M(r[3])}</td><td>${M(r[4])}</td>${marca(r[5], 4)}${marca(r[6], 5)}<td>${M(r[7])}</td><td>${M(r[8])}</td><td>${M(r[9])}</td></tr>`).join("");
   const P = (n, t) => `<div class="hb-p">${N(n)}<span>${t}</span></div>`;
@@ -61522,7 +61523,7 @@ function agvHandbookHtml() {
     <div class="hb-cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div><h1>Como preencher o Resumo do Movimento Diário</h1><p>Uma linha da folha para cada tipo de venda de cada viagem. Siga os números.</p></div></div>
     <div class="hb-ex"><div class="hb-tag">Exemplo preenchido · valores fictícios</div>
       <div class="hb-id"><div><div class="hb-k">${N(1)} Data</div>${M("02 / 12 / 20" + aa)}</div><div><div class="hb-k">${N(1)} Colaborador(a)</div>${M("Nome de quem vendeu")}</div><div><div class="hb-k">${N(2)} Agência</div>${M("☒")} Agência &nbsp;☐ Sub</div><div><div class="hb-k">${N(2)} Turno</div>${M("☒")} 1º &nbsp;☐ 2º</div><div><div class="hb-k">${N(2)} Município</div>${M("☒")} Macaé &nbsp;☐ C. Macabu</div></div>
-      <table class="hb-t"><colgroup><col style="width:12%"><col style="width:6%"><col style="width:7%"><col style="width:11.5%"><col style="width:11.5%">${'<col style="width:3.4%">'.repeat(4)}${'<col style="width:3.9%">'.repeat(5)}<col style="width:5.5%"><col style="width:7.5%"><col style="width:8.5%"></colgroup>
+      <table class="hb-t"><colgroup><col style="width:12.5%"><col style="width:6.5%"><col style="width:7.5%"><col style="width:11%"><col style="width:11%">${'<col style="width:3.3%">'.repeat(4)}${'<col style="width:3.8%">'.repeat(5)}<col style="width:5.5%"><col style="width:7.5%"><col style="width:8.5%"></colgroup>
         <thead><tr><th rowspan="2">${N(3)}<br>ID</th><th rowspan="2">${N(4)}<br>Linha</th><th rowspan="2">${N(4)}<br>Horário</th><th rowspan="2">${N(5)}<br>Origem</th><th rowspan="2">${N(5)}<br>Destino</th><th colspan="4">${N(6)}Tipo</th><th colspan="5">${N(7)}Pagamento</th><th rowspan="2">${N(8)}<br>Qtde</th><th rowspan="2">${N(8)}<br>Unit.</th><th rowspan="2">${N(8)}<br>Total</th></tr>
         <tr><th>I</th><th>M</th><th>GI</th><th>GP</th><th>Din</th><th>PIX</th><th>Déb</th><th>Créd</th><th>VT</th></tr></thead>
         <tbody>${lin}<tr class="tot"><td colspan="14" style="text-align:left;padding-left:6px">${N(9)} Totais</td><td>${M("29")}</td><td></td><td>${M("270,00")}</td></tr></tbody></table>
@@ -61532,15 +61533,15 @@ function agvHandbookHtml() {
     <div class="hb-ps">
       ${P(1, "<b>Data e Colaborador(a):</b> o dia das vendas e quem vendeu.")}
       ${P(2, "<b>Agência, Turno e Município:</b> um X em cada grupo.")}
-      ${P(3, "<b>ID:</b> o número impresso no Relatório de Viagem do motorista (NMB-…). Repita em todas as linhas da mesma viagem.")}
+      ${P(3, "<b>ID:</b> o número impresso no Relatório de Viagem (NMB-…). Repita nas linhas da mesma viagem.")}
       ${P(4, "<b>Linha e Horário:</b> o número da linha e a hora de saída da viagem.")}
       ${P(5, "<b>Origem e Destino:</b> de onde até onde o passageiro vai.")}
       ${P(6, "<b>Tipo:</b> um X — I inteira · M meia · GI gratuidade idoso · GP gratuidade PcD.")}
       ${P(7, "<b>Pagamento:</b> um X numa forma só. Outra forma de pagamento = outra linha.")}
-      ${P(8, "<b>Qtde × Valor unitário = Valor total.</b> Valor unitário em branco: o ERP usa a tarifa do trecho.")}
+      ${P(8, "<b>Qtde × Valor unitário = Valor total.</b> Unitário em branco: o ERP usa a tarifa do trecho.")}
       ${P(9, "<b>Totais:</b> some a Qtde e o Valor total da folha.")}
-      ${P(10, "<b>Por forma de pagamento:</b> some cada forma. <b>Dinheiro = total − as outras</b> (270 − 0 − 20 − 50 − 60 = 140).")}
-      ${P(11, "<b>Conferência do dinheiro:</b> conte o dinheiro e escreva a diferença. Se der diferença, explique em Observações.")}
+      ${P(10, "<b>Por forma de pagamento:</b> some cada forma. <b>Dinheiro = total − as outras</b> (270 − 20 − 50 − 60 = 140).")}
+      ${P(11, "<b>Conferência do dinheiro:</b> conte o dinheiro e escreva a diferença; se houver, explique em Observações.")}
       ${P(12, "<b>Assine</b>, entregue para conferência e <b>lance no ERP</b>: Movimento Diário › Conferência › + Novo Fechamento.")}
     </div>
     <div class="hb-fim"><div class="hb-bx"><b>Atenção:</b> uma linha = um ID + um trecho + um tipo + uma forma de pagamento. Mudou qualquer um deles, use outra linha. Cada ID entra em um fechamento só.</div>
@@ -61554,6 +61555,160 @@ function agvHandbookHtml() {
     try { if (k === "agven") { const b = document.querySelector("#agVenActions .ag-handbook"); if (b) { if (b.textContent.trim() !== "Handbook") b.textContent = "Handbook"; b.title = "Como preencher a folha, caixa por caixa (uma página, para imprimir ou salvar como PDF)"; }
       const f = document.querySelector("#agVenActions .agven-folha"); if (f) f.title = "Imprimir a folha em branco: 1 ou 2 por página, quantas folhas quiser"; } } catch (e) {}
     return r; }; }
+
+/* =====================================================================
+   v0.14.154 (Rafael, 02/12 11:01) · CAP › Funcionários
+   1. Bolinhas (Salário, FGTS, INSS, 13º): mostram o MÊS ANTERIOR ao atual, pela competência do lançamento (em dezembro, a
+      situação de novembro). Verde = pago e sem pendência retroativa; vermelho = há pendência em mês anterior. O retroativo
+      conta só a partir de novembro/2026.
+   2. "Meses" em cada funcionário abre, embaixo da linha, o ano inteiro: Salário, FGTS e INSS × JAN…DEZ, com a bolinha de
+      cada mês. Clicar na bolinha abre o lançamento daquele mês ou, se não houver, um lançamento novo já na competência.
+   3. Lançamento: "Nº do Documento" deixa de ser obrigatório quando há documento anexado. Obrigatórios ficam só os do
+      pagamento e da contabilidade (CNPJ/CPF, favorecido, descrição, vencimento, valor, status).
+   4. Lançamento de funcionário já pago: quem tem Editar na CAP altera valor, vencimento, competência, favorecido e conta
+      (antes só administrador). Mês fechado na Contabilidade: o formulário avisa e leva à aba Contabilidade para reabrir.
+   5. A aba "Pendências" sai da CAP (por ora).
+   ===================================================================== */
+const COLAB_RETRO_INI = "2026-11";
+function capPagoEditavel(it) { try { return !!it && (it.TipoFavorecido || "") === "Funcionário" && colabPodeLancar(); } catch (e) { return false; } }
+colabMesK = function () { return capCompAdd(todayISO().slice(0, 7), -1); };
+const colabComp = it => String(itemComp(it) || "").slice(0, 7);
+function colabSitMes(itens, k, comp) { const xs = itens.filter(it => colabCarteiraDe(it).k === k && colabComp(it) === comp && !isIsenta(it)); return { xs, st: !xs.length ? "" : xs.every(it => classifyItem(it).pago) ? "pago" : "pend" }; }
+colabFlags = function (itens) {
+  const ref = colabMesK(), hoje = todayISO(), o = {};
+  const aberto = it => { const c = classifyItem(it); return !c.pago && !c.isenta && !isIsenta(it); };
+  COLAB_FLAGS.forEach(([k]) => { const retro = itens.some(it => colabCarteiraDe(it).k === k && aberto(it) && colabComp(it) >= COLAB_RETRO_INI && colabComp(it) < ref); o[k] = retro ? "venc" : colabSitMes(itens, k, ref).st; });
+  o.venc = itens.filter(it => aberto(it) && colabComp(it) >= COLAB_RETRO_INI && it.Vencimento && ymd(it.Vencimento) < hoje).length;
+  return o;
+};
+{ const h0 = colabFlagHtml; colabFlagHtml = function (st) { return st === "venc" ? `<span class="cf-dot venc" role="img" aria-label="Pendência retroativa" title="Há lançamento em aberto de mês anterior (a partir de ${compLabel(COLAB_RETRO_INI)})"></span>` : h0.apply(this, arguments).replace("no mês atual", "no mês de referência").replace("há lançamento no mês ainda não pago", "há lançamento do mês de referência ainda não pago"); }; }
+/* ---- 2 · meses do ano por funcionário ---- */
+COLAB.exp = new Set(); COLAB.expAno = Number(todayISO().slice(0, 4));
+const COLAB_EXP_CART = [["sal", "Salário"], ["fgts", "FGTS"], ["inss", "INSS"]];
+const COLAB_MES3 = ["JAN", "FEV", "MAR", "ABR", "MAI", "JUN", "JUL", "AGO", "SET", "OUT", "NOV", "DEZ"];
+function colabExpHtml(f, cols) {
+  const itens = colabItensDe(f), Y = COLAB.expAno, atual = todayISO().slice(0, 7), lanca = colabPodeLancar() && f.Situacao !== "Desligado";
+  const cel = (k, n, m) => { const comp = `${Y}-${String(m).padStart(2, "0")}`, s = colabSitMes(itens, k, comp), fut = comp > atual;
+    const rot = s.st === "pago" ? "pago — abrir o lançamento" : s.st === "pend" ? "pendente — abrir o lançamento" : lanca ? "sem lançamento — lançar" : "sem lançamento";
+    return `<td><button type="button" class="cfx-b${fut && !s.st ? " fut" : ""}" ${!s.st && !lanca ? "disabled" : ""} onclick="event.stopPropagation(); colabMesClique(${jsArg(f._id)}, '${k}', '${comp}')" title="${esc(n)} · ${compLabel(comp)}: ${rot}" aria-label="${esc(n)} ${compLabel(comp)}: ${rot}"><span class="cf-dot ${s.st === "pago" ? "pago" : s.st === "pend" ? (comp < atual ? "venc" : "pend") : "vz"}"></span></button></td>`; };
+  return `<tr class="colab-exp" data-pai="${esc(f._id)}"><td colspan="${cols}"><div class="cfx"><table class="cfx-t"><thead><tr><th class="cfx-ano"><button type="button" class="btn mini ghost" onclick="event.stopPropagation(); colabExpAno(-1)" aria-label="Ano anterior">‹</button> <b>${Y}</b> <button type="button" class="btn mini ghost" onclick="event.stopPropagation(); colabExpAno(1)" aria-label="Ano seguinte">›</button></th>${COLAB_MES3.map((m, i) => `<th class="${`${Y}-${String(i + 1).padStart(2, "0")}` === colabMesK() ? "ref" : ""}">${m}</th>`).join("")}</tr></thead>
+    <tbody>${COLAB_EXP_CART.map(([k, n]) => `<tr><th>${n}</th>${COLAB_MES3.map((_, i) => cel(k, n, i + 1)).join("")}</tr>`).join("")}</tbody></table>
+    <p class="sup" style="margin:6px 0 0">Pela competência do lançamento. <span class="cf-dot pago"></span> pago · <span class="cf-dot pend"></span> pendente · <span class="cf-dot venc"></span> em aberto de mês passado · <span class="cf-dot vz"></span> sem lançamento. Clique na bolinha para abrir${lanca ? " ou lançar" : ""}.</p></div></td></tr>`;
+}
+window.colabExpTg = id => { id = String(id); if (COLAB.exp.has(id)) COLAB.exp.delete(id); else COLAB.exp.add(id); colabExpPinta(); };
+window.colabExpAno = d => { COLAB.expAno += d; colabExpPinta(); };
+function colabExpPinta() {
+  const t = document.querySelector("#capBody table.colab-table"); if (!t) return;
+  t.querySelectorAll("tr.colab-exp").forEach(x => x.remove());
+  t.querySelectorAll("tbody tr.colab-lin").forEach(tr => { const id = String(tr.dataset.id), on = COLAB.exp.has(id);
+    const ult = tr.lastElementChild; let b = tr.querySelector(".cfx-tg");
+    if (!b && ult) { ult.style.whiteSpace = "nowrap"; ult.insertAdjacentHTML("afterbegin", `<button type="button" class="btn sm ghost cfx-tg" onclick="event.stopPropagation(); colabExpTg(${jsArg(id)})" title="Salário, FGTS e INSS mês a mês"></button> `); b = tr.querySelector(".cfx-tg"); }
+    if (b) { b.textContent = on ? "Meses ▴" : "Meses ▾"; b.setAttribute("aria-expanded", String(on)); }
+    if (on) { const f = (COLAB.funcs || []).find(x => String(x._id) === id); if (f) tr.insertAdjacentHTML("afterend", colabExpHtml(f, tr.children.length)); } });
+}
+window.colabMesClique = (fid, k, comp) => {
+  const f = (COLAB.funcs || []).find(x => String(x._id) === String(fid)); if (!f) return;
+  const s = colabSitMes(colabItensDe(f), k, comp);
+  if (s.xs.length) { const it = s.xs.find(x => !classifyItem(x).pago) || s.xs.slice().sort((a, b) => String(b.DataPagamento || "").localeCompare(String(a.DataPagamento || "")))[0]; return capColabVerLanc(it._id); }
+  if (!colabPodeLancar()) return;
+  const atual = todayISO().slice(0, 7);
+  capColabLancar(fid, k);
+  setTimeout(() => { try { const c = $("fComp"), t = $("fTitle"); if (c) { c.value = comp; c.dispatchEvent(new Event("input", { bubbles: true })); c.dispatchEvent(new Event("change", { bubbles: true })); }
+    if (t && t.value.includes(compLabel(atual))) { t.value = t.value.replace(compLabel(atual), compLabel(comp)); t.dispatchEvent(new Event("input", { bubbles: true })); } } catch (e) {} }, 30);
+};
+/* ---- 3 · Nº do Documento opcional ---- */
+capDocNumAnexos = function () { return 0; };
+/* ---- 4 · funcionário pago editável; mês fechado avisa ---- */
+{ const e0 = window.capEdit; window.capEdit = function (id) {
+    const r = e0.apply(this, arguments);
+    try { const it = CAP_STATE.items.find(x => String(x._id) === String(id)); if (!it) return r;
+      if (it.Status === "Pago" && capPagoEditavel(it)) ["fVal", "fVenc", "fComp", "fForn", "fFavBanco", "fFavAg", "fFavConta"].forEach(k => { const el = $(k); if (el && el.disabled) { el.disabled = false; el.title = ""; } });
+      const c = typeof ctbFechTravaIt === "function" ? ctbFechTravaIt(it) : "";
+      if (c && !$("capFechAviso")) { const mb = document.querySelector("#modal .modal-body"); if (mb) mb.insertAdjacentHTML("afterbegin", `<div class="import-help" id="capFechAviso" role="alert" style="margin-bottom:12px"><b>${esc(compLabel(c))} está fechado na Contabilidade.</b> Para alterar este lançamento, reabra o mês em CAP › Contabilidade. <button type="button" class="btn sm" style="margin-left:8px" onclick="closeModal(); capSetView('contab')">Ir para Contabilidade</button></div>`); }
+    } catch (e) {}
+    return r; }; }
+/* ---- 5 · sem a aba Pendências ---- */
+{ const i = PAG_DEF.cap.findIndex(p => p.k === "pend"); if (i >= 0) PAG_DEF.cap.splice(i, 1); }
+{ const vb = capViewsBar; capViewsBar = function () { return vb.apply(this, arguments).replace(/<button[^>]*onclick="capSetView\('pend'\)"[^>]*>[\s\S]*?<\/button>/, ""); }; }
+{ const s0 = window.capSetView; window.capSetView = function (v) { return s0.call(this, v === "pend" ? "lista" : v); }; }
+{ const pc = paintCAP; paintCAP = function () {
+    if (CAP_STATE.view === "pend") CAP_STATE.view = "lista";
+    const r = pc.apply(this, arguments);
+    try { const body = $("capBody"); if (body && CAP_STATE.view === "colab") {
+        const ref = colabMesK(), mes = MESES_NOME[Number(ref.slice(5, 7)) - 1] || "", nota = body.querySelector(".cf-nota");
+        if (nota) nota.innerHTML = `Salário, FGTS, INSS e 13º mostram <b>${esc(mes)} de ${ref.slice(0, 4)}</b> (mês anterior, pela competência): <span class="cf-dot pago"></span> pago · <span class="cf-dot pend"></span> pendente · <span class="cf-dot vz"></span> sem lançamento · <span class="cf-dot venc"></span> pendência de mês anterior (desde ${compLabel(COLAB_RETRO_INI)}). <b>Meses</b> abre o ano inteiro do funcionário.`;
+        body.querySelectorAll(".colab-table thead th").forEach(th => { if (th.title === "Pendência vencida antes do mês atual") th.title = `Lançamento vencido e não pago, com competência a partir de ${compLabel(COLAB_RETRO_INI)}`; });
+        colabExpPinta(); } } catch (e) { console.warn("colab v154", e); }
+    return r; }; window.paintCAP = paintCAP; }
+{ const st = document.createElement("style"); st.id = "erp-v014154"; st.textContent = `
+.colab-table tr.colab-exp > td{background:#F7F9FC;padding:10px 16px 12px 28px;border-left:3px solid var(--navy,#0F1E3A)}
+.cfx-t{border-collapse:collapse}.cfx-t th,.cfx-t td{padding:5px 0;text-align:center;width:54px;font-size:11px;font-weight:800;letter-spacing:.05em;color:var(--ink-2,#5B6068)}
+.cfx-t thead th.ref{color:var(--navy,#0F1E3A);box-shadow:inset 0 -2px 0 #D6421F}
+.cfx-t tbody th{text-align:left;width:150px;font-size:13px;letter-spacing:0;color:var(--ink,#111);padding-right:12px}.cfx-t th.cfx-ano{text-align:left;width:150px;font-size:13px;letter-spacing:0;white-space:nowrap}
+.cfx-b{border:0;background:transparent;padding:6px 10px;border-radius:8px;cursor:pointer;line-height:0}.cfx-b:hover:not(:disabled){background:#E3EBF7}.cfx-b:focus-visible{outline:2px solid var(--navy,#0F1E3A)}.cfx-b:disabled{cursor:default}.cfx-b.fut{opacity:.45}
+.cfx-b .cf-dot{width:14px;height:14px}.cfx{overflow-x:auto}`; document.head.appendChild(st); }
+
+/* ---- v0.14.154 · handbook do Relatório de Viagem e escolha do handbook ---- */
+const AGV_HB2_CSS = `
+.hb-g2{display:grid;grid-template-columns:1.25fr 1fr;gap:6px;margin-bottom:6px}.hb-g3{display:grid;grid-template-columns:1.5fr 1fr;gap:6px;margin-bottom:6px}
+.hb-id.c3{grid-template-columns:2fr 1fr 1fr}.hb-id.c2{grid-template-columns:1.6fr 1fr}.hb-id{margin-bottom:0}.hb-st{display:grid;gap:0}.hb-st .hb-id + .hb-id{border-top:0}
+table.hb-t td.l{text-align:left;padding-left:5px;font-size:9.5px}table.hb-t td.am,table.hb-t th.am{background:#FFF3CC!important;color:#111!important}
+table.hb-t th.tit{letter-spacing:.06em;text-transform:uppercase}
+table.hb-t th span:not(.hb-n){color:#fff!important}table.hb-t th.am .hb-n{background:#D6421F!important;color:#fff!important}
+.hb-as{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:12px}.hb-as div{border-top:1.2px solid #1E2153;font-size:9.5px;font-weight:700;text-align:center;padding-top:3px}`;
+function agvHandbookRvHtml() {
+  const aa = todayISO().slice(2, 4), N = n => `<span class="hb-n">${n}</span>`, M = t => `<span class="hb-m">${t}</span>`, P = (n, t) => `<div class="hb-p">${N(n)}<span>${t}</span></div>`;
+  return `<div class="pg hb">
+    <div class="hb-cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div><h1>Como preencher o Relatório de Viagem</h1><p>Um relatório por viagem. O motorista preenche; o conferente usa as colunas amarelas. Siga os números.</p></div></div>
+    <div class="hb-ex"><div class="hb-tag">Exemplo preenchido · valores fictícios</div>
+      <div class="hb-g3"><div class="hb-st">
+        <div class="hb-id c3"><div><div class="hb-k">${N(2)} Sentido</div>${M("☒")} Ida &nbsp;☐ Volta</div><div><div class="hb-k">${N(2)} Horário</div>${M("06:00")}</div><div><div class="hb-k">${N(2)} Carro</div>${M("1234")}</div></div>
+        <div class="hb-id c2"><div><div class="hb-k">${N(3)} Motorista</div>${M("Nome do motorista")}</div><div><div class="hb-k">${N(3)} Matrícula</div>${M("0000")}</div></div></div>
+        <div class="hb-id c2" style="align-self:start"><div><div class="hb-k">${N(1)} ID <span style="font-weight:400;text-transform:none">(já impresso)</span></div><b style="font-size:12px;color:#1E2153">NMB-${aa}-012</b></div><div><div class="hb-k">${N(1)} Data</div>${M("02/12/" + aa)}</div></div></div>
+      <div class="hb-g2">
+        <table class="hb-t"><thead><tr><th></th><th>Inicial</th><th>Final</th><th>Diferença</th></tr></thead><tbody>
+          <tr><td class="l"><b>${N(4)} Roleta</b></td><td>${M("12.340")}</td><td>${M("12.372")}</td><td>${M("32")}</td></tr>
+          <tr><td class="l"><b>${N(5)} Odômetro</b></td><td>${M("45.100")}</td><td>${M("45.180")}</td><td>${M("80 km")}</td></tr></tbody></table>
+        <table class="hb-t"><thead><tr><th>${N(8)}Vale-grátis</th><th>${N(8)}Total (= roleta)</th></tr></thead><tbody><tr><td style="height:46px">${M("2")}</td><td>${M("32")}</td></tr></tbody></table></div>
+      <table class="hb-t"><colgroup><col style="width:36%"><col style="width:10%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:12%"></colgroup>
+        <thead><tr><th colspan="7" class="tit">Prestação de contas por trecho</th></tr>
+        <tr><th rowspan="2">Trecho <span style="font-weight:400">(já impresso)</span></th><th rowspan="2">${N(6)}<br>Qnt. Pass.</th><th rowspan="2">${N(6)}<br>Ticket Agência</th><th rowspan="2">${N(7)}<br>Valor Unit.</th><th rowspan="2">${N(7)}<br>Valor Total</th><th colspan="2" class="am">${N(12)} Conferência</th></tr><tr><th class="am">Qnt.</th><th class="am">Valor</th></tr></thead>
+        <tbody><tr><td class="l"><b>CM × MC</b> | C. de Macabu – Macaé</td><td>${M("20")}</td><td>${M("8")}</td><td>${M("10,00")}</td><td>${M("200,00")}</td><td class="am">${M("20")}</td><td class="am">${M("200,00")}</td></tr>
+        <tr><td class="l"><b>BG × CM</b> | Brejo Grande – C. de Macabu</td><td>${M("2")}</td><td>${M("0")}</td><td>${M("5,00")}</td><td>${M("10,00")}</td><td class="am">${M("2")}</td><td class="am">${M("10,00")}</td></tr>
+        <tr class="tot"><td class="l">TOTAL</td><td>${M("22")}</td><td>${M("8")}</td><td>—</td><td>${M("210,00")}</td><td>${M("22")}</td><td>${M("210,00")}</td></tr></tbody></table>
+      <div class="hb-g2" style="margin-top:6px;margin-bottom:0">
+        <table class="hb-t"><thead><tr><th colspan="4" class="tit">${N(9)} Controle de talões</th></tr><tr><th>Talão</th><th>Nº Inicial</th><th>Nº Chegada</th><th>Qnt. Pass.</th></tr></thead><tbody>
+          <tr><td><b>MC × CM</b></td><td>${M("0101")}</td><td>${M("0121")}</td><td>${M("20")}</td></tr><tr><td><b>BG × CM</b></td><td>${M("0050")}</td><td>${M("0052")}</td><td>${M("2")}</td></tr></tbody></table>
+        <table class="hb-t"><thead><tr><th colspan="4" class="tit">${N(10)} Fiscalização</th></tr><tr><th>Hora</th><th>Lotação</th><th>Local</th><th>Visto</th></tr></thead><tbody><tr><td>${M("06:40")}</td><td>${M("26")}</td><td>${M("Trevo")}</td><td>${M("✓")}</td></tr><tr><td></td><td></td><td></td><td></td></tr></tbody></table></div>
+      <div class="hb-as"><div>${N(11)} Motorista</div><div>Conferente 1 (fechamento)</div><div>Conferente 2 (conferência)</div></div>
+    </div>
+    <div class="hb-ps">
+      ${P(1, "<b>ID e Data:</b> o ID já vem impresso (é ele que liga o relatório ao ERP). Escreva a data da viagem.")}
+      ${P(2, "<b>Sentido, Horário e Carro:</b> um X em Ida ou Volta, a hora de saída e o número do carro.")}
+      ${P(3, "<b>Motorista e Auxiliar:</b> nome e matrícula (os 4 primeiros dígitos do CPF).")}
+      ${P(4, "<b>Roleta:</b> o número na saída (Inicial) e na chegada (Final). Diferença = Final − Inicial.")}
+      ${P(5, "<b>Odômetro:</b> o km na saída e na chegada.")}
+      ${P(6, "<b>Qnt. Pass.:</b> passagens vendidas no carro, por trecho. <b>Ticket Agência:</b> quem embarcou com passagem da agência.")}
+      ${P(7, "<b>Valor Unitário × Qnt. Pass. = Valor Total</b> (só o que foi vendido no carro). Some a linha TOTAL.")}
+      ${P(8, "<b>Vale-grátis:</b> as gratuidades. <b>Total (= roleta)</b> = Qnt. Pass. + Ticket Agência + Vale-grátis (22 + 8 + 2 = 32).")}
+      ${P(9, "<b>Talões:</b> o número do primeiro e do último bilhete usado de cada talão. Qnt. Pass. = Chegada − Inicial.")}
+      ${P(10, "<b>Fiscalização:</b> quem preenche é o fiscal (hora, lotação, local e visto).")}
+      ${P(11, "<b>Assine</b> e entregue o relatório junto com o dinheiro da viagem.")}
+      ${P(12, "<b>Conferência (amarelo):</b> só o conferente preenche, ao receber o relatório.")}
+    </div>
+    <div class="hb-fim"><div class="hb-bx"><b>Tem que bater:</b> o Total (= roleta) com a Diferença da roleta (32 = 32), e o Valor Total com o dinheiro entregue.</div>
+      <div class="hb-bx az"><b>Depois:</b> o conferente lança o ID em Movimento Diário › Conferência; a Estatística de Passageiros puxa a viagem pelo mesmo ID.</div></div>
+  </div>`;
+}
+window.agvHandbookImprimir = qual => { const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+  const rv = qual === "rv";
+  printDoc({ titulo: rv ? "Handbook - Relatorio de Viagem" : "Handbook - Resumo do Movimento Diario", html: rv ? agvHandbookRvHtml() : agvHandbookHtml(), fonte: 11, umaPagina: true, css: `.pg{min-height:0!important;page-break-after:auto!important;padding-bottom:0!important}` + AGV_HB_CSS + (rv ? AGV_HB2_CSS : "") }); };
+{ const h0 = window.agHandbookBaixar; window.agHandbookBaixar = k => { if (k !== "agven") return h0(k);
+    const R = { q: "resumo" }, chip = (v, l) => `<button type="button" class="chip ${R.q === v ? "on" : ""}" data-hbq="${v}">${esc(l)}</button>`;
+    openModal("Handbook para imprimir", `<div class="form-grid"><div class="field full"><label>Qual folha</label><div class="chips">${chip("resumo", "Resumo do Movimento Diário")}${chip("rv", "Relatório de Viagem")}</div><div class="hint">Uma página, com a folha preenchida de exemplo e o que escrever em cada caixa.</div></div></div>`, () => { agvHandbookImprimir(R.q); return true; });
+    const m = $("modal"); m.dataset.sujo = "";
+    m.querySelectorAll("[data-hbq]").forEach(b => b.addEventListener("click", () => { R.q = b.dataset.hbq; m.querySelectorAll("[data-hbq]").forEach(x => x.classList.toggle("on", x === b)); }));
+    const s = $("mSave"); if (s) s.textContent = "Imprimir"; }; }
 
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
@@ -61833,6 +61988,7 @@ CONFIG.version = "v0.14.150";   /* ID do relatório: folha A4, trava de repetiç
 CONFIG.version = "v0.14.151";   /* permissão por página no Movimento Diário; módulo Movimento de Caixa */
 CONFIG.version = "v0.14.152";   /* Movimento Diário sem a marca "não oficial" nos trechos */
 CONFIG.version = "v0.14.153";   /* Conferência: folha A4 com formato e nº de folhas; handbook de uma página, caixa por caixa */
+CONFIG.version = "v0.14.154";   /* CAP › Funcionários: bolinhas do mês anterior, meses do ano, edição de pago, Nº do Documento opcional; sem a aba Pendências */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

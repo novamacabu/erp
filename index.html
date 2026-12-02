@@ -56257,10 +56257,10 @@ window.px4Folha = async bt => {
       if (logo) { const h = 12, w = Math.min(34, h * logo.w / logo.h); doc.addImage(logo.url, "PNG", M, 5.5, w, w * logo.h / logo.w); x0 = M + w + 5; }
       doc.setFont("helvetica", "bold"); doc.setFontSize(14); doc.setTextColor(...NAVY); doc.text(T("Estatística de Passageiros - Folha de Emergência"), x0, 11.5);
       doc.setFont("helvetica", "normal"); doc.setFontSize(9.5); doc.setTextColor(...INK);
-      let x = x0; doc.text(T("Data: ____ / ____ / ________"), x, 18.5); x += doc.getTextWidth(T("Data: ____ / ____ / ________")) + 8;
+      let x = x0; const DT165 = "Data:          /          /                ";   /* v0.14.165: sem traços */ doc.text(T(DT165), x, 18.5); x += doc.getTextWidth(T(DT165)) + 8;
       doc.text(T("Dia da semana:"), x, 18.5); x += doc.getTextWidth(T("Dia da semana:")) + 3;
       ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom", "Feriado"].forEach(d => { x = caixa(x, 18.5, d); });
-      x += 4; doc.text(T("Responsável: " + "_".repeat(Math.max(10, Math.floor((W - M - x - doc.getTextWidth(T("Responsável: "))) / doc.getTextWidth("_"))))), x, 18.5);
+      x += 4; doc.text(T("Responsável:"), x, 18.5);   /* v0.14.165: sem traços */
       doc.setDrawColor(214, 66, 31); doc.setLineWidth(0.6); doc.line(M, 22.5, W - M, 22.5);
       doc.setFontSize(8); doc.setTextColor(...MUT); doc.text(T("Um lançamento por linha: a viagem e o trecho com os passageiros. Não precisa somar: o ERP soma os trechos de cada viagem. Mesmas colunas da Planilha de Emergência e da folha de Lançamentos do ERP."), M, 26.5);
       autoTable(doc, { theme: "grid", startY: 29, margin: { left: M, right: M }, pageBreak: "avoid", rowPageBreak: "avoid",
@@ -62196,6 +62196,240 @@ window.agmovHandbookImprimir = () => { const fr0 = document.getElementById("prin
     try { if (k === "agmov") { const f = document.querySelector("#agMovActions .agmov-folha"); if (f) f.title = "Folha em branco do Movimento de Caixa: 1 ou 2 por página"; const b = document.querySelector("#agMovActions .ag-handbook"); if (b) b.title = "Handbook de uma página: folha preenchida de exemplo e o que escrever em cada caixa (imprimir ou salvar PDF)"; } } catch (e) {}
     return r; }; }
 
+/* =====================================================================
+   v0.14.165 (Rafael, 02/12 14:45 e 14:47) · Folhas em branco, IDs dos Relatórios e Estatística de Passageiros
+   Conferência: sai o botão "Relatório de Viagem" (ele está em Folha em Branco).
+   Folha em Branco › Movimento Diário:
+     sem o "NMB-26-" nas células de ID e sem o quadro ID no topo; Data sem traços, com as barras espaçadas e centralizadas;
+     Linha e Horário mais largos; Conferência do dinheiro e Observações sem linhas; Observações maior.
+     Por linha: Origem e Destino viram uma coluna "Trecho", com os trechos da linha já impressos (como no Relatório de Viagem)
+     e linhas em branco embaixo. Linha com muitos trechos (a 2000) sai 1 por página.
+   Folha em Branco › Relatório de Viagem: Data sem traços; Sentido centralizado; opção "Todas (em branco)";
+     Ticket Agência antes de Qnt. Pass.; colunas de preencher mais largas; Ocorrências sem linhas.
+   Folha em Branco: as linhas aparecem com o número e a descrição embaixo, iguais nas duas folhas; formato "1 por Página" e
+     "2 por Página".
+   Handbooks: o do Resumo passa a se chamar "Movimento Diário"; texto centralizado nas células (também no do Relatório de Viagem).
+   IDs dos Relatórios: sem as colunas Conferência e Estatística; administrador e proprietário do módulo editam a linha e
+     excluem o ID; comentários com histórico, que todos podem adicionar.
+   Estatística de Passageiros › Lançamentos: Relatório (ID), Veículo e Motorista mais largos; no Lançamento rápido a descrição
+     aparece embaixo da linha escolhida; botão "Descartar" apaga o que foi digitado no dia (e o rascunho).
+   Conferência › ID: ao sair da célula, "003" vira NMB-AA-003.
+   ===================================================================== */
+function tpl165(h) { const t = document.createElement("template"); t.innerHTML = h; return t; }
+/* ---- descrição padrão da linha (a mesma do Lançamento rápido) ---- */
+function linDesc165(cod) {
+  const c = String(cod || "").toUpperCase(), F = /\(F\)$/.test(c), num = c.replace(/\s*\(F\)$/, "");
+  let d = "";
+  try { for (const [s] of PAX_LOTE_SERV) { if (s === "Fretamento") continue; if (String(paxLinhaNum(s)) === num) { d = px133LinhaDesc(s); break; } } } catch (e) {}
+  if (!d) try { const L = doLinhasErp().find(x => x.erp === num); if (L && L.a && L.b) d = `${L.a} × ${L.b}`; } catch (e) {}
+  if (!d && RV_LINHAS[num]) d = RV_LINHAS[num].lig;
+  return F ? ["Fretamento", d].filter(Boolean).join(" · ") : d;
+}
+const CSS165 = `
+#modal .chip.lin2{display:inline-flex;flex-direction:column;align-items:flex-start;line-height:1.2;padding:6px 12px;text-align:left}
+#modal .chip.lin2 b{font-size:14px}#modal .chip.lin2 small{font-size:11.5px;font-weight:500;opacity:.8}
+.rvr-com{margin:4px 0 0}.rvr-com .tal-hist{max-height:180px;overflow:auto}.rvr-com textarea{width:100%;min-height:54px;margin-top:6px}
+.rvr-t td{vertical-align:top}.rvr-t .rvr-ac{white-space:nowrap;text-align:right}
+.px4-bar-g label .px4-desc{display:block;font-size:11.5px;font-weight:500;color:var(--ink-2,#4B5563);text-transform:none;letter-spacing:0;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.px2 .lanc-row.px2-row,.px2 .px4-sr{grid-template-columns:104px 104px minmax(150px,1.6fr) minmax(78px,.8fr) 56px 42px minmax(76px,.8fr) minmax(76px,.8fr) 60px 80px 84px 42px 80px 42px 80px 22px!important}
+.px2 .px2-row .px2-rel{letter-spacing:0!important;padding:0 4px!important;font-size:13.5px}
+.px2 .px2-row select.lanc-in{padding-left:6px;padding-right:22px}`;
+(() => { const st = document.createElement("style"); st.id = "erp-v014165"; st.textContent = CSS165; document.head.appendChild(st); })();
+
+/* ---- Conferência: sem o botão Relatório de Viagem ---- */
+{ const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments);
+    try { if (k === "agven") { const a = $("agVenActions"); if (a) { const rv = a.querySelector(".rv-bt"); if (rv) { if (!a.querySelector(".rvr-bt")) rv.insertAdjacentHTML("afterend", `<button class="btn ghost rvr-bt" onclick="rvIdsAbrir()" title="Cada ID impresso × situação: acha o relatório que não voltou">IDs dos Relatórios</button>`); rv.remove(); } } } } catch (e) {}
+    return r; }; }
+
+/* ---- Movimento Diário (folha): ajustes ---- */
+const RS165_CSS = `
+.rs-id .dt.dt165{display:flex;justify-content:center;gap:42px;letter-spacing:0;font-size:16px;margin-top:6px}
+.rs-cfc i{border-bottom:0!important}
+.pg.rs-w .rs-as{margin-top:34px!important}
+.rs-w .rs-bx i{border-bottom:0!important}
+.rs-w .rs-bx.obs165{min-height:var(--obs,92px)}
+table.rs td.trc{text-align:left!important;padding:0 5px!important;white-space:nowrap;overflow:hidden;font-size:11px}
+table.rs td.trc b{font-size:11.5px;color:#1E2153!important;margin-right:4px}table.rs td.trc span{color:#333!important}
+.f2 table.rs.rs165l tbody tr:not(.tot) td{height:38px!important}
+.pg.rs-w:not(:last-child){page-break-after:always!important;break-after:page!important}.rs-cont{font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#1E3A6E!important;border-bottom:2px solid #D6421F;padding-bottom:4px;margin-bottom:10px}`;
+function rs165Dt(root) { root.querySelectorAll(".rs-id .dt").forEach(d => { if (/_{3}/.test(d.textContent)) { d.classList.add("dt165"); d.innerHTML = "<span>/</span><span>/</span>"; } }); }
+{ const r0 = agvResumoHtml; agvResumoHtml = function () {
+    const t = tpl165(r0.apply(this, arguments)), c = t.content, L = rs158Linha(AGV_RS_LIN);
+    const idbx = c.querySelector(".rs-cab .rs-idbx"); if (idbx) idbx.remove();
+    rs165Dt(c);
+    c.querySelectorAll("table.rs td.rs-idc").forEach(td => { td.innerHTML = ""; });
+    c.querySelectorAll(".rs-leg2 span.it").forEach(s => { if (/já impresso/.test(s.textContent)) s.remove(); });
+    const obs = [...c.querySelectorAll(".rs-bx")].find(b => /Observa/.test(b.textContent)); if (obs) obs.classList.add("obs165");
+    const tb = c.querySelector("table.rs"), PG = [2.7, 2.7, 2.9, 3.3, 2.6];
+    if (tb && !L) { const cg = tb.querySelector("colgroup"); if (cg) cg.innerHTML = [7, 9, 8, 13.5, 13.5, 4, ...PG, 8, 11.5, 11.3].map(w => `<col style="width:${w}%">`).join(""); }
+    if (tb && L) {
+      const trs = L.trs || [], q = trs.length > 12, vz = Math.max(2, 9 - trs.length), R = trs.length + vz, hpx = q ? 30 : Math.max(20, Math.min(32.5, Math.floor(330 / R)));   /* muitos trechos: frente e verso, linhas de 8 mm */
+      const linha = tr => `<tr><td></td><td></td><td class="trc">${tr ? `<b>${esc(tr.sg)}</b><span>${esc(tr.desc)}</span>` : ""}</td><td></td>${'<td class="ck"></td>'.repeat(5)}<td></td><td></td><td></td></tr>`;
+      tb.innerHTML = `<colgroup>${[7, 8, 30, 5, ...PG, 8, 13.9, 13.9].map(w => `<col style="width:${w}%">`).join("")}</colgroup>
+        <thead><tr><th rowspan="2">ID</th><th rowspan="2">Horário</th><th rowspan="2">Trecho</th><th rowspan="2">Tipo</th><th colspan="5" class="pg2">Pagamento</th><th rowspan="2">Qtde</th><th rowspan="2">Valor unit.</th><th rowspan="2">Valor total</th></tr>
+        <tr><th class="p">Din</th><th class="p">PIX</th><th class="p">Déb</th><th class="p">Créd</th><th class="p">VT</th></tr></thead>
+        <tbody>${trs.map(linha).join("")}${Array.from({ length: vz }, () => linha(null)).join("")}<tr class="tot"><td colspan="9" style="text-align:left">Totais</td><td></td><td style="font-weight:400;font-size:10px">total →</td><td></td></tr></tbody>`;
+      const lb = c.querySelector(".rs-linbx small"); if (lb) { const d = linDesc165(L.cod); if (d) { lb.textContent = d; lb.title = d; } }
+      if (q) { const pg = c.querySelector(".pg.rs-w"), fp = c.querySelector(".rs-fp"); if (pg && fp) { const p2 = document.createElement("div"); p2.className = "pg rs-w rs-w2"; let e = fp; while (e) { const nx = e.nextSibling; p2.appendChild(e); e = nx; } pg.after(p2);
+          p2.insertAdjacentHTML("afterbegin", `<div class="rs-cont">Movimento Diário · linha ${esc(L.cod)} · verso</div>`); } }
+      tb.classList.add("rs165l"); tb.setAttribute("data-h", String(hpx));
+      const st = document.createElement("style"); st.textContent = `table.rs.rs165l tbody tr:not(.tot) td{height:${hpx}px!important}`; tb.before(st);
+      const leg = c.querySelector(".rs-leg2"); if (leg) { [...leg.children].forEach((el, i, a) => { if (el.tagName === "B" && /Pontos|Trechos/.test(el.textContent)) { const nx = el.nextElementSibling; el.remove(); if (nx) nx.remove(); } });
+        leg.querySelectorAll("span.it").forEach(s => { if (/Origem e Destino/.test(s.textContent)) s.textContent = "outro tipo ou pagamento no mesmo trecho: use as linhas em branco"; }); leg.classList.remove("rs-leg2l"); }
+    }
+    const st = document.createElement("style"); st.id = "rs165"; st.textContent = RS165_CSS; c.prepend(st);
+    return t.innerHTML; }; }
+/* altura do Observações: o que sobra na folha de 1 por página (medido na bancada) */
+const RS165_OBS = { todas: 82, linha: 90 };
+{ const r0 = agvResumoHtml; agvResumoHtml = function () { const h = r0.apply(this, arguments); return h.replace('<style id="rs165">', `<style>.rs-w .rs-bx.obs165{--obs:${AGV_RS_LIN ? RS165_OBS.linha : RS165_OBS.todas}px}</style><style id="rs165">`); }; }
+/* Movimento de Caixa: Data no mesmo padrão */
+{ const r0 = agmovResumoHtml; agmovResumoHtml = function () { const t = tpl165(r0.apply(this, arguments)); rs165Dt(t.content); const st = document.createElement("style"); st.textContent = `.rs-id .dt.dt165{display:flex;justify-content:center;gap:42px;letter-spacing:0;font-size:16px;margin-top:6px}`; t.content.prepend(st); return t.innerHTML; }; }
+/* linha com muitos trechos: 1 por página */
+function rs165Compacto(cod) { const L = rs158Linha(cod); return !!(L && (L.trs || []).length > 12); }
+{ const f0 = window.agvenFolhaImprimir; window.agvenFolhaImprimir = (pp, folhas, cod) => {
+    if (cod && cod !== "todas" && rs165Compacto(cod)) {   /* frente e verso, 1 por página; mais folhas = mais cópias */
+      const n = Math.max(1, Math.min(50, Number(folhas) || 1)); AGV_RS_LIN = String(cod); let h = ""; try { h = agvResumoHtml(); } finally { AGV_RS_LIN = ""; }
+      const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+      return printDoc({ titulo: "Movimento Diario - folha em branco", html: Array(n).fill(h).join(""), fonte: 11, umaPagina: true, css: agvResCss() }); }
+    return f0(pp, folhas, cod); }; }
+
+/* ---- Relatório de Viagem ---- */
+RV_PESOS.splice(0, RV_PESOS.length, 11.5, 11, 11.5, 12.5, 8, 11);   /* Ticket Agência · Qnt. Pass. · Valor Unit. · Valor Total · Conferência (Qnt. · Valor) */
+{ const t0 = rvTrechosDO; rvTrechosDO = function () { return t0.apply(this, arguments).map(x => Object.assign({}, x, { desc: String(x.desc || "").replace(/\s+tarifa A$/i, " (A)") })); }; }
+const RV165_CSS = `.bx.d .v.dt165{display:flex;justify-content:center;gap:24px;color:#555;letter-spacing:0}
+.id .sn{align-self:center;margin:auto 0!important;text-align:center}
+.oc .ln{background-image:none!important}
+.bx.lnx{width:70px;border:1px solid #555}`;
+{ const v0 = rvViaHtml; rvViaHtml = function (cod) {
+    const branco = cod === "todas", t = tpl165(v0.apply(this, branco ? ["1000"] : arguments)), c = t.content;
+    const d = c.querySelector(".bx.d .v"); if (d) { d.classList.add("dt165"); d.innerHTML = "<span>/</span><span>/</span>"; }
+    const tab = [...c.querySelectorAll(".via > table")].find(x => /Prestação de contas/.test(x.textContent));
+    if (tab) { const ths = tab.querySelectorAll("thead tr:nth-child(2) th"); if (ths[1] && ths[2] && /Qnt/.test(ths[1].textContent) && /Ticket/.test(ths[2].textContent)) { const a = ths[1].innerHTML; ths[1].innerHTML = ths[2].innerHTML; ths[2].innerHTML = a; } }
+    if (branco) {
+      const t1 = c.querySelector(".tt .t1"); if (t1) t1.innerHTML = "Relatório de Viagem"; const t2 = c.querySelector(".tt .t2"); if (t2) t2.textContent = "Linha, sentido e trechos: preencha à mão";
+      const n = c.querySelector(".bx.n"); if (n) n.insertAdjacentHTML("beforebegin", `<div class="bx lnx"><span class="l">Linha</span></div>`);
+      const sn = c.querySelector(".id .sn"); if (sn) sn.innerHTML = "☐ Ida&nbsp;&nbsp;&nbsp;&nbsp;☐ Volta";
+      c.querySelectorAll("td.tr").forEach(td => { td.innerHTML = ""; }); c.querySelectorAll("td.lb").forEach(td => { if (!/Roleta|Odômetro/.test(td.textContent)) td.innerHTML = ""; });
+      if (tab) { const cols = tab.querySelectorAll("colgroup col"); if (cols.length === 7) { const w = [30, ...RV_PESOS.map(p => p / RV_PESOS.reduce((s, x) => s + x, 0) * 70)]; cols.forEach((col, i) => { col.style.width = Math.round(w[i] * 100) / 100 + "%"; }); } }
+      const rod = c.querySelector(".rod"); if (rod) rod.innerHTML = rod.innerHTML;
+    }
+    return t.innerHTML; }; }
+{ const d0 = rvDocHtml; rvDocHtml = function (cod) { return d0.apply(this, arguments).replace("</style>", RV165_CSS + "</style>").replace("<title>Relatório de Viagem todas</title>", "<title>Relatório de Viagem</title>"); }; }
+/* handbook do Relatório de Viagem: Ticket Agência antes de Qnt. Pass. */
+{ const h0 = agvHandbookRvHtml; agvHandbookRvHtml = function () {
+    const t = tpl165(h0.apply(this, arguments)), c = t.content;
+    const tab = [...c.querySelectorAll("table.hb-t")].find(x => /Prestação de contas/.test(x.textContent));
+    if (tab) tab.querySelectorAll("tr").forEach(tr => { const cs = [...tr.children]; if (cs.length < 6) return; const a = cs[1], b = cs[2], ph = document.createElement("td"); a.replaceWith(ph); b.replaceWith(a); ph.replaceWith(b); });
+    if (tab) { const cg = tab.querySelectorAll("colgroup col"); if (cg[1] && cg[2]) { const w = cg[1].style.width; cg[1].style.width = cg[2].style.width; cg[2].style.width = w; } }
+    c.querySelectorAll(".hb-p").forEach(p => { if (/Qnt\. Pass\.:<\/b>/.test(p.innerHTML) && /Ticket Agência:/.test(p.innerHTML)) { const s = p.querySelector("span:last-child"); if (s) s.innerHTML = "<b>Ticket Agência:</b> quem embarcou com passagem da agência. <b>Qnt. Pass.:</b> passagens vendidas no carro, por trecho."; } });
+    const st = document.createElement("style"); st.textContent = "table.hb-t td,table.hb-t td.l,table.hb-t th{text-align:center!important}"; c.append(st);
+    return t.innerHTML; }; }
+
+/* ---- Folha em Branco: janela ---- */
+window.agvenFolhaBranco = () => {
+  const R = { f: "md", pp: 1, cod: "todas", lm: "todas" };
+  const chip = (k, v, l) => `<button type="button" class="chip ${R[k] === v ? "on" : ""}" data-fk="${k}" data-fv="${esc(String(v))}">${esc(l)}</button>`;
+  const chipL = (k, cod) => { const d = linDesc165(cod); return `<button type="button" class="chip lin2 ${R[k] === cod ? "on" : ""}" data-fk="${k}" data-fv="${esc(cod)}"><b>${esc(cod)}</b>${d ? `<small>${esc(d)}</small>` : ""}</button>`; };
+  const todas = k => `<button type="button" class="chip lin2 ${R[k] === "todas" ? "on" : ""}" data-fk="${k}" data-fv="todas"><b>Todas</b><small>em branco</small></button>`;
+  openModal("Folha em Branco para Imprimir", `<div class="form-grid">
+    <div class="field full"><label>Folha</label><div class="chips">${chip("f", "md", "Movimento Diário")}${chip("f", "rv", "Relatório de Viagem")}</div><div class="hint" id="agvFHint">Resumo do Movimento Diário, para a agência preencher à mão.</div></div>
+    <div class="field full" id="agvFLinMd"><label>Linha</label><div class="chips">${todas("lm")}${rs158Linhas().map(l => chipL("lm", l.cod)).join("")}</div><div class="hint">Escolhendo uma linha, ela sai impressa no topo e os trechos dela vêm na coluna Trecho. Linha com muitos trechos (a 2000) sai em frente e verso.</div></div>
+    <div class="field full" id="agvFLin" style="display:none"><label>Linha</label><div class="chips">${todas("cod")}${Object.keys(RV_LINHAS).map(c => chipL("cod", c)).join("")}</div><div class="hint">Os trechos e os talões da linha já vêm impressos; cada via sai com o seu ID. Linha com muitos trechos (a 2000) sai sempre 1 por página.</div></div>
+    <div class="field full"><label>Formato</label><div class="chips">${chip("pp", 1, "1 por Página")}${chip("pp", 2, "2 por Página")}</div><div class="hint">1 por Página: A4 em pé. 2 por Página: A4 deitada, para cortar ao meio.</div></div>
+    <div class="field"><label for="agvFN">Folhas</label><input id="agvFN" type="number" min="1" max="50" value="1"></div>
+  </div>`, () => { const n = $("agvFN").value; if (R.f === "rv") rvImprimir(R.cod, R.pp, n); else agvenFolhaImprimir(R.pp, n, R.lm); return true; });
+  const m = $("modal"); m.dataset.sujo = "";
+  const sinc = () => { const rv = R.f === "rv"; $("agvFLin").style.display = rv ? "" : "none"; $("agvFLinMd").style.display = rv ? "none" : ""; $("agvFHint").textContent = rv ? "Relatório de Viagem, para o motorista preencher." : "Resumo do Movimento Diário, para a agência preencher à mão."; };
+  m.querySelectorAll("[data-fk]").forEach(b => b.addEventListener("click", () => { const k = b.dataset.fk, v = k === "pp" ? Number(b.dataset.fv) : b.dataset.fv; R[k] = v; if (k === "f" && v === "rv" && R.pp === 1) { R.pp = 2; m.querySelectorAll('[data-fk="pp"]').forEach(x => x.classList.toggle("on", x.dataset.fv === "2")); } m.querySelectorAll(`[data-fk="${k}"]`).forEach(x => x.classList.toggle("on", x === b)); sinc(); }));
+  const s = $("mSave"); if (s) s.textContent = "Imprimir";
+};
+
+/* ---- Handbook do Movimento Diário ---- */
+{ const h0 = agvHandbookHtml; agvHandbookHtml = function () {
+    const t = tpl165(h0.apply(this, arguments)), c = t.content;
+    const h1 = c.querySelector(".hb-cab h1"); if (h1) h1.textContent = "Como preencher o Movimento Diário";
+    c.querySelectorAll("td.hb-idc").forEach(td => { const s = td.querySelector("span:first-child:not(.hb-m)"); if (s) s.remove(); td.classList.remove("hb-idc"); });
+    c.querySelectorAll(".hb-p").forEach(p => { const b = p.querySelector("span:last-child"); if (b && /^ID:/.test(b.textContent)) b.innerHTML = "<b>ID:</b> o número do Relatório de Viagem (ex.: 012); o ERP completa com NMB-AA-. Repita na mesma viagem."; });
+    const st = document.createElement("style"); st.textContent = "table.hb-t td,table.hb-t td.l{text-align:center!important;padding-left:2px!important}"; c.append(st);
+    return t.innerHTML; }; }
+{ const i0 = window.agvHandbookImprimir; window.agvHandbookImprimir = function (qual) { const pd = printDoc; if (qual !== "rv") printDoc = o => pd(Object.assign({}, o, { titulo: "Handbook - Movimento Diario" })); try { return i0.apply(this, arguments); } finally { printDoc = pd; } }; }
+{ const h0 = window.agHandbookBaixar; window.agHandbookBaixar = function (k) { const r = h0.apply(this, arguments);
+    try { if (k === "agven") { const b = document.querySelector('#modal [data-hbq="resumo"]'); if (b) b.textContent = "Movimento Diário"; } } catch (e) {} return r; }; }
+
+/* ---- Conferência › ID: completa ao sair da célula ---- */
+document.addEventListener("focusout", ev => { const el = ev.target; if (!el || !el.matches || !el.matches('[data-c="rid"]') || !LANC_ED || LANC_ED.k !== "agven") return;
+  const i = Number(el.dataset.i), n = rvRelNorm(el.value, LANC_ED.cab && LANC_ED.cab.Data); if (!n || !rvEhId(n) || n === el.value) return;
+  el.value = n; if (LANC_ED.linhas[i]) LANC_ED.linhas[i].rid = n; try { lancGuardarRascunho(); } catch (e) {} }, true);
+
+/* ---- IDs dos Relatórios: edição, exclusão e comentários ---- */
+function rvIdsPodeEd() { try { return !!(session.n1 || permModulo("pax") === "proprietario" || pagNivel("pax", "conf") === "proprietario" || permModulo("ag_conc") === "proprietario"); } catch (e) { return !!session.n1; } }
+async function rvEdLer() { const p = await erpParamLer("rv_ids_ed", true); if (p === undefined) throw new Error("não foi possível ler os comentários agora"); return (p && p.valor && typeof p.valor === "object" && p.valor.ids) ? p.valor : { ids: {} }; }
+async function rvEdMudar(id, f) { const v = await rvEdLer(); const o = v.ids[id] || {}; f(o); v.ids[id] = o; await erpParamGravar("rv_ids_ed", v); RVR.ed = v; return v; }
+const RVR_LIN = c => c === "todas" ? "em branco" : (c || "—");
+{ const d0 = rvIdsDados; rvIdsDados = async function () { const D = await d0.apply(this, arguments); let ed = { ids: {} }; try { ed = await rvEdLer(); } catch (e) {} RVR.ed = ed;
+    return D.filter(r => !(ed.ids[r.id] && ed.ids[r.id].del)).map(r => { const e = ed.ids[r.id]; if (e && e.linha && r.imp) r.imp = Object.assign({}, r.imp, { linha: e.linha }); else if (e && e.linha) r.imp = { linha: e.linha, por: "", em: "" }; r.com = (e && e.com) || []; return r; }); }; }
+function rvComHtml(cs) { return cs.length ? `<div class="tal-hist">${cs.slice().reverse().map(c => `<div class="tal-hist-e"><div class="h"><b>${esc(c.por || "—")}</b><span>${esc(new Date(c.em).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</span></div><div class="b">${esc(c.t)}</div></div>`).join("")}</div>` : `<div class="sup">Nenhum comentário.</div>`; }
+rvIdsTabela = function (rs, tela) {
+  const dt = v => v ? fmtDate(String(v).slice(0, 10)) : "—", ed = tela && rvIdsPodeEd();
+  return `<table class="tbl rvr-t" style="width:100%;text-align:left"><thead><tr><th style="text-align:left">ID</th><th style="text-align:left">Impresso</th><th style="text-align:left">Situação</th><th style="text-align:left">Comentários</th>${tela ? "<th></th>" : ""}</tr></thead><tbody>${rs.map(r => `<tr data-rid="${esc(r.id)}">
+    <td style="white-space:nowrap;font-weight:700">${esc(r.id)}</td>
+    <td>${r.imp ? `${dt(r.imp.em)} · linha ${esc(RVR_LIN(r.imp.linha))}<div class="sup">${esc(r.imp.por)}</div>` : `<span class="sup">não impresso pelo ERP</span>`}</td>
+    <td><span class="pill ${RVR_ST[r.st][1]}">${RVR_ST[r.st][0]}</span></td>
+    <td>${(r.com || []).length ? `${esc(r.com[r.com.length - 1].t.slice(0, 80))}${r.com.length > 1 ? ` <span class="sup">(+${r.com.length - 1})</span>` : ""}` : `<span class="sup">—</span>`}</td>
+    ${tela ? `<td class="rvr-ac"><button class="btn sm" onclick="rvIdCom('${esc(r.id)}')">Comentários</button>${ed ? ` <button class="btn sm" onclick="rvIdEditar('${esc(r.id)}')">Editar</button> <button class="btn sm" style="color:var(--err)" onclick="rvIdExcluir('${esc(r.id)}')">Excluir</button>` : ""}</td>` : ""}</tr>`).join("") || `<tr><td colspan="${tela ? 5 : 4}" class="sup" style="text-align:center;padding:18px">Nenhum ID nesta situação.</td></tr>`}</tbody></table>`;
+};
+{ const p0 = rvIdsPinta; rvIdsPinta = function () { const b = $("rvrBody"); if (!b) return; const D = RVR.dados || [], n = k => D.filter(r => r.st === k).length;
+    b.innerHTML = `<p class="sup" style="margin-top:0">Impresso pelo ERP → Conferência (ID na linha de venda) → Estatística de Passageiros. ${rvIdsPodeEd() ? "Como administrador ou proprietário do módulo, você edita e exclui IDs." : "Editar e excluir: administrador ou proprietário do módulo."} Comentários: todos.</p>
+      <div class="chips" style="margin:10px 0 14px;display:flex;gap:8px;flex-wrap:wrap">${[["", "Todos", D.length]].concat(Object.keys(RVR_ST).map(k => [k, RVR_ST[k][0], n(k)])).map(([k, t, q]) => `<button class="chip${RVR.f === k ? " on" : ""}" data-rvr="${k}">${t} <b>${q}</b></button>`).join("")}</div>
+      <div style="max-height:56vh;overflow:auto" id="rvrLista">${rvIdsTabela(D.filter(r => !RVR.f || r.st === RVR.f), true)}</div>`;
+    b.querySelectorAll("[data-rvr]").forEach(c => { c.onclick = () => { RVR.f = c.dataset.rvr; rvIdsPinta(); }; }); }; }
+function rvIdLinhaPinta(id) { const tr = document.querySelector(`#rvrLista tr[data-rid="${id}"]`); if (!tr) return; const x = document.querySelector(`#rvrLista tr.rvr-x[data-x="${id}"]`); if (x) x.remove(); return tr; }
+window.rvIdCom = id => { const tr = rvIdLinhaPinta(id); if (!tr) return; const r = (RVR.dados || []).find(x => x.id === id) || { com: [] };
+  tr.insertAdjacentHTML("afterend", `<tr class="rvr-x" data-x="${esc(id)}"><td colspan="5"><div class="rvr-com"><b>Comentários de ${esc(id)}</b>${rvComHtml(r.com || [])}<textarea id="rvrComT" placeholder="Escreva um comentário (fica no histórico, com seu nome e a data)"></textarea><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn sm" onclick="rvIdLinhaPinta('${esc(id)}')">Fechar</button><button class="btn sm primary" id="rvrComGo" onclick="rvIdComGravar('${esc(id)}')">Adicionar comentário</button></div></div></td></tr>`); };
+window.rvIdComGravar = async id => { const ta = $("rvrComT"), t = String(ta && ta.value || "").trim(); if (!t) { toast("Escreva o comentário."); return; } const bt = $("rvrComGo"); if (bt) bt.disabled = true;
+  try { const v = await rvEdMudar(id, o => { o.com = (o.com || []).concat([{ t, por: (session.me && session.me.displayName) || "", em: new Date().toISOString() }]); });
+    const r = (RVR.dados || []).find(x => x.id === id); if (r) r.com = v.ids[id].com; rvIdsPinta(); rvIdCom(id); toast("Comentário adicionado."); }
+  catch (e) { toast("Não foi possível gravar o comentário: " + e.message, 8000); if (bt) bt.disabled = false; } };
+window.rvIdEditar = id => { if (!rvIdsPodeEd()) return; const tr = rvIdLinhaPinta(id); if (!tr) return; const r = (RVR.dados || []).find(x => x.id === id) || {}, at = (r.imp && r.imp.linha) || "";
+  const ops = ["todas"].concat(Object.keys(RV_LINHAS)).map(c => `<option value="${esc(c)}" ${c === at ? "selected" : ""}>${esc(c === "todas" ? "Em branco (todas)" : c + " · " + linDesc165(c))}</option>`).join("");
+  tr.insertAdjacentHTML("afterend", `<tr class="rvr-x" data-x="${esc(id)}"><td colspan="5"><div class="rvr-com" style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap"><label style="display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:700">Linha impressa<select class="lanc-in" id="rvrEdL">${ops}</select></label><span class="grow" style="flex:1"></span><button class="btn sm" onclick="rvIdLinhaPinta('${esc(id)}')">Cancelar</button><button class="btn sm primary" id="rvrEdGo" onclick="rvIdEdGravar('${esc(id)}')">Salvar</button></div></td></tr>`); };
+window.rvIdEdGravar = async id => { if (!rvIdsPodeEd()) return; const l = $("rvrEdL").value, bt = $("rvrEdGo"); if (bt) bt.disabled = true;
+  try { await rvEdMudar(id, o => { o.linha = l; o.com = (o.com || []).concat([{ t: `Linha alterada para ${RVR_LIN(l)}.`, por: (session.me && session.me.displayName) || "", em: new Date().toISOString() }]); });
+    RVR.dados = await rvIdsDados(); rvIdsPinta(); toast(`${id}: linha alterada.`); }
+  catch (e) { toast("Não foi possível salvar: " + e.message, 8000); if (bt) bt.disabled = false; } };
+window.rvIdExcluir = async id => { if (!rvIdsPodeEd()) return;
+  const ok = await erpConfirmar({ titulo: `Excluir ${id}?`, texto: `O ID sai desta lista. Ele não é reutilizado na numeração, e os lançamentos que já usam ${id} na Conferência ou na Estatística continuam como estão.`, sim: "Excluir", perigo: true, volta: true }); if (!ok) return;
+  try { await rvEdMudar(id, o => { o.del = true; o.com = (o.com || []).concat([{ t: "ID excluído da lista.", por: (session.me && session.me.displayName) || "", em: new Date().toISOString() }]); }); RVR.dados = await rvIdsDados(); rvIdsPinta(); toast(`${id} excluído da lista.`); }
+  catch (e) { toast("Não foi possível excluir: " + e.message, 8000); } };
+
+/* ---- Estatística › Lançamento rápido: descrição embaixo da linha ---- */
+{ const h0 = px4BarHtml; px4BarHtml = function () { const h = h0.apply(this, arguments); const q = PX4.q; if (!h || !q.serv) return h;
+    const num = q.serv === "Fretamento" ? `${paxLinhaNum("Fretamento")} (F)` : paxLinhaNum(q.serv), d = q.serv === "Fretamento" ? ["Fretamento", px133LinhaDesc(q.serv)].filter(Boolean).join(" · ") : px133LinhaDesc(q.serv);
+    return d ? h.replace(/(<label>Linha<select class="lanc-in lanc-sel" id="px4QS">[\s\S]*?<\/select>)/, `$1<span class="px4-desc" title="${esc(d)}">${esc(d)}</span>`) : h; }; }
+/* ---- Estatística › Lançamentos: Descartar ---- */
+window.paxDescartar = async () => { const L = PAX_UI.lote; if (!L) return; const data = L.data;
+  const ok = await erpConfirmar({ titulo: "Descartar o lançamento em andamento?", texto: `Apaga o que foi digitado em ${fmtDate(data)} e o rascunho salvo, e volta ao que já está gravado nas viagens. Não dá para desfazer.`, sim: "Descartar", perigo: true }); if (!ok) return;
+  try { clearTimeout(PAX_UI._rascT); const d = px2Dia(data); if (d && d.Rascunho && px2RascPode(data)) await px2RascFila({ data, linhas: [] }); try { paxRascTira(data); } catch (e) {}
+    PAX_UI.rascSt = ""; PAX_UI.lote = paxLoteMontar(data); paintPax(); toast("Lançamento descartado."); } catch (e) { toast("Não foi possível descartar: " + e.message, 8000); } };
+{ const p0 = paintPax; paintPax = function () { const r = p0.apply(this, arguments);
+    try { const g = $("paxLoteGo"), ra = $("paxLoteRasc"); if (ra && !$("paxLoteDesc")) ra.insertAdjacentHTML("beforebegin", `<button class="btn" id="paxLoteDesc" onclick="paxDescartar()" title="Apaga o que foi digitado no dia e o rascunho, sem gravar">Descartar</button>`); } catch (e) {}
+    return r; }; }
+/* ---- Movimento de Caixa: handbook centralizado; botão "Handbook" ---- */
+{ const i0 = window.agmovHandbookImprimir; window.agmovHandbookImprimir = function () { const pd = printDoc;
+    printDoc = o => pd(Object.assign({}, o, { css: (o.css || "") + `table.hb-t td,table.hb-t th{text-align:center!important;padding-left:2px!important}.hb-id>div{text-align:center}.hb-id .hb-k{justify-content:center}.hb-cf{justify-content:center}` }));
+    try { return i0.apply(this, arguments); } finally { printDoc = pd; } }; }
+{ const h0 = window.agHandbookBaixar; window.agHandbookBaixar = function (k) { if (k === "agmov") return agmovHandbookImprimir(); return h0.apply(this, arguments); }; }
+{ const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments);
+    try { if (k === "agmov") { const b = document.querySelector("#agMovActions .ag-handbook"); if (b && b.textContent !== "Handbook") b.textContent = "Handbook"; } } catch (e) {} return r; }; }
+/* ---- Conferência: sem "Totais por município"; fechamento salvo só é alterado por administrador ou proprietário ---- */
+(() => { const st = document.createElement("style"); st.textContent = "#agVenBody .lanc-mun-tot{display:none!important}"; document.head.appendChild(st); })();
+function agvDono165() { try { return !!(session.n1 || permModulo("ag_conc") === "proprietario" || permModulo("pax") === "proprietario" || pagNivel("pax", "conf") === "proprietario"); } catch (e) { return !!session.n1; } }
+{ const e0 = lancPodeEditarReg; lancPodeEditarReg = function (d, x) { if (d && d.k === "agven" && x) return agvDono165() && podeEditar(d.mod); return e0.apply(this, arguments); }; }
+{ const x0 = lancPodeExcluirReg; lancPodeExcluirReg = function (d, x) { if (d && d.k === "agven" && x) return agvDono165() && podeEditar(d.mod); return x0.apply(this, arguments); }; }
+{ const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments);
+    try { if (k === "agven") document.querySelectorAll("#agVenBody p.cap-dica").forEach(p => { if (/Quem tem Editar altera e exclui até a aprovação/.test(p.textContent)) p.textContent = "Aprovação por administradores ou pelo proprietário do módulo. Fechamento salvo só é alterado ou excluído por administradores e pelo proprietário do módulo; quem tem Editar lança fechamentos novos."; }); } catch (e) {}
+    return r; }; }
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -62485,6 +62719,7 @@ CONFIG.version = "v0.14.161";   /* Movimento Diário: valor unitário pela tarif
 CONFIG.version = "v0.14.162";   /* Movimento Diário: "Adicionar linha em branco" e "Repetir ID, linha e horário" */
 CONFIG.version = "v0.14.163";   /* Movimento Diário: tipos de passagem e turnos com iniciais maiúsculas (Gratuidade Idoso, Vale-Transporte, 1º Turno) */
 CONFIG.version = "v0.14.164";   /* Movimento de Caixa: folha em branco refeita (ID, 12 linhas, 1 ou 2 por página, legenda curta) e handbook de uma página */
+CONFIG.version = "v0.14.165";   /* folhas em branco (Movimento Diário por trecho, Relatório de Viagem em branco), IDs dos Relatórios com edição e comentários, Estatística: colunas, descrição da linha e Descartar */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

@@ -60682,7 +60682,7 @@ function agvResumoHtml() {
   const lin = Array.from({ length: n }, () => `<tr><td></td><td></td><td></td><td></td><td class="ck"></td><td class="ck"></td><td class="ck"></td><td class="ck"></td><td class="ck"></td><td></td><td class="rsv">R$</td><td class="rsv">R$</td></tr>`).join("");
   const linhas = (() => { try { return agvenLinhasBil().map(l => l.cod).filter(c => c !== "AGENCIA").join(" · "); } catch (e) { return "1000 · 1001 · 1001 (F) · 2000"; } })();
   return `<div class="pg rs-w">
-    <div class="rs-cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div class="t"><h1>Resumo do Movimento Diário</h1><div class="s">Conferência · folha para preencher à mão quando o sistema não estiver disponível · depois lance no ERP</div></div><div class="bx">Nº</div><div class="bx">Folha ___ de ___</div></div>
+    <div class="rs-cab"><img src="${LOGO_NM_OFICIAL}" alt="Nova Macabu"><div class="t"><h1>Resumo do Movimento Diário</h1><div class="s">Conferência · preencha à mão se o sistema estiver fora do ar e lance depois no ERP</div></div><div class="bx">Nº</div><div class="bx">Folha ___ de ___</div></div>
     <div class="rs-id"><div class="s2"><div class="k">Data *</div><div class="dt">____ / ____ / ________</div></div><div class="s4"><div class="k">Vendedor(a) *</div></div>
       <div class="s2"><div class="k">Agência / sub-agência *</div>${op(subs)}</div><div class="s2"><div class="k">Turno</div>${op(turnos)}</div><div class="s2"><div class="k">Município *</div>${op(muns)}</div></div>
     <table class="rs"><colgroup><col style="width:9%"><col style="width:15%"><col style="width:15%"><col style="width:6%"><col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:5%"><col style="width:7%"><col style="width:11.5%"><col style="width:11.5%"></colgroup>
@@ -61065,6 +61065,102 @@ window.agmovFolhaBranco = () => {
     try { await f0(bt); } finally { if (C0) J.jsPDF = C0; if (!entregue && w && !w.closed) try { w.close(); } catch (e) {} }
   }; }
 
+/* =====================================================================
+   v0.14.146 (Rafael, 01/12 22:09)
+   Relatório de Viagem:
+   1. 2 por folha: o título não encosta mais no quadro "SA · Nº" (título e quadros mais justos).
+   2. Siglas: Brejo Grande = BG. Os trechos impressos saem do cadastro do Diário Oficial da linha (oficiais e não oficiais),
+      na ordem do formulário de papel; sem o cadastro carregado, ficam os do papel. Talões: só os pares que existem no cadastro.
+   3. Rodapé da via em duas linhas, dentro da área de impressão (antes cortava).
+   4. Trecho sem quebra de linha: colunas Qnt. Pass. e Ticket Agência mais estreitas; "Valor Total" pode quebrar no título.
+   5. Letras maiores onde cabe (2 por folha).
+   Resumo do Movimento Diário:
+   1. Células mais altas (9 mm); 2. sai "Valor total por extenso"; 3. legenda curta; 4. Tipo com caixas de marcar (I · M · GI · GP);
+   5. letras de 10,5 a 12 px nos campos; 6. "Vendedor(a)" → "Colaborador(a)"; 7. nenhuma caixa passa da margem (bordas por dentro).
+   ===================================================================== */
+RV_B1.forEach(x => { x[0] = x[0].replace(/\bBR\b/g, "BG"); });
+[RV_T1, RV_T2].forEach(a => a.forEach((x, i) => { a[i] = x.replace(/\bBR\b/g, "BG"); }));
+const RV_SG = { "macae": "MC", "conceicao de macabu": "CM", "trevo dos 40": "T40", "brejo grande": "BG", "curato": "CUR", "lagomar": "LG", "triunfo": "TRI", "trajano de moraes": "TM", "trajano de morais": "TM", "trajano": "TM", "santa maria madalena": "MD", "madalena": "MD", "loreti": "LOR", "visconde de imbe": "IMB" };
+const RV_CURTO = { "conceicao de macabu": "C. de Macabu", "santa maria madalena": "Madalena", "trajano de moraes": "Trajano", "trajano de morais": "Trajano", "visconde de imbe": "Visc. Imbé" };
+function rvSigla(n) { const k = normName(n); if (RV_SG[k]) return RV_SG[k]; const ws = String(n || "").split(/\s+/).filter(w => w.length > 2); return (ws.length > 1 ? ws.map(w => w[0]).join("") : String(n || "").slice(0, 3)).toUpperCase().slice(0, 4); }
+function rvCurto(n) { return RV_CURTO[normName(n)] || n; }
+const RV_ORDEM = RV_B1.concat(RV_B2).map(x => x[0].split(" × ").sort().join("|"));
+function rvTrechosDO(cod) {
+  let ts = []; try { ts = agvenTrechos(cod, todayISO()) || []; } catch (e) { ts = []; }
+  const vistos = new Set(), out = [];
+  ts.forEach(x => { const p = agvTrPartes(x.label); if (!p) return; const sa = rvSigla(p.a), sb = rvSigla(p.b), k = [sa, sb].sort().join("|") + (p.suf ? "|" + p.suf : ""); if (vistos.has(k)) return; vistos.add(k);
+    out.push({ par: [sa, sb].sort().join("|"), sg: `${sa} × ${sb}`, desc: `${rvCurto(p.a)} – ${rvCurto(p.b)}${p.suf ? " " + p.suf.replace(/[()]/g, "") : ""}` }); });
+  const ord = x => { const i = RV_ORDEM.indexOf(x.par); return i < 0 ? 999 : i; };
+  out.sort((a, b) => ord(a) - ord(b) || a.sg.localeCompare(b.sg));
+  return out;
+}
+const RV_BASE = {}; Object.keys(RV_LINHAS).forEach(c => { RV_BASE[c] = Object.assign({}, RV_LINHAS[c], { tr: RV_LINHAS[c].tr.slice(), tl: RV_LINHAS[c].tl.slice() }); });
+function rvAjustar(cod) {
+  const base = RV_BASE[cod]; if (!base) return; const d = RV_LINHAS[cod], tds = rvTrechosDO(cod);
+  const tr = tds.length ? tds.map(x => [x.sg, x.desc]) : base.tr, n = tr.length, pares = new Set(tds.map(x => x.par));
+  const tl = tds.length ? base.tl.filter(t => pares.has(t.split(" × ").sort().join("|"))) : base.tl;
+  const compacto = n > 9;
+  Object.assign(d, compacto ? { h: Math.max(11, Math.min(22, Math.floor(308 / (n + 1)))), vazios: 1, tv: 1, th: 13.5, idh: 25, rh: 16 } : { h: 24, vazios: Math.max(1, 9 - n), tv: 2, th: 23, idh: 30, rh: 24 },
+    { tr, tl: tl.length ? tl : base.tl.slice(0, 4), compacto });
+}
+const RV_CSS_146 = `
+.f2 .cab{gap:7px}.f2 .cab img{height:38px!important;width:52px!important}
+.f2 .tt .t1{font-size:17px!important}.f2 .tt .t2{font-size:9.5px!important}
+.f2 .bx.n{width:78px}.f2 .bx.d{width:100px!important}
+.f2 th{font-size:10px}.f2 th[rowspan],.f2 th.cf{white-space:normal;line-height:1.15}
+.f2 td{font-size:10.5px}.f2 .l{font-size:9px}.f2 .id .sn{font-size:9.8px}.f2 td.lb{font-size:10.5px}
+.f2 td.tr{white-space:nowrap!important;font-size:10.2px;text-align:left;padding-left:5px}
+.f2 .via.dens td.tr{font-size:9px!important}
+.f2 .as .rt{font-size:9.5px}
+.rod{white-space:normal!important;line-height:1.3}.f2 .rod{font-size:8.5px}
+.via{padding-bottom:24px!important}.cn2{bottom:14px!important}
+th[rowspan],th.cf{white-space:normal!important;line-height:1.15}
+td.tr{text-align:left;padding-left:5px}`;
+{ const v0 = rvViaHtml; rvViaHtml = function (cod) {
+    try { rvAjustar(cod); } catch (e) {}
+    let h = v0.apply(this, arguments);
+    const d = RV_LINHAS[cod] || {};
+    if (d.compacto && !h.includes('class="via dens"')) h = h.replace('<div class="via">', '<div class="via dens">');
+    h = h.replace(/<colgroup><col style="width:32%"><col style="width:9%"><col style="width:12%"><col style="width:12%"><col style="width:11%"><col style="width:10.5%"><col style="width:13.5%"><\/colgroup>/, '<colgroup><col style="width:41%"><col style="width:7.5%"><col style="width:8.5%"><col style="width:11%"><col style="width:10.5%"><col style="width:8.5%"><col style="width:13%"></colgroup>')
+      .replace('<div class="rod">Total (= roleta) = Qnt. Pass. + Ticket Agência + Vale-grátis · Lançar no ERP em Movimento Diário › Conferência</div>', '<div class="rod">Total (= roleta) = Qnt. Pass. + Ticket Agência + Vale-grátis<br>Lançar no ERP em Movimento Diário › Conferência</div>');
+    return h; }; }
+{ const d0 = rvDocHtml; rvDocHtml = function () { return d0.apply(this, arguments).replace("</style>", RV_CSS_146 + "</style>"); }; }
+{ const i0 = window.rvImprimir; window.rvImprimir = async function () { try { await agvenCarregarBil(); } catch (e) {} return i0.apply(this, arguments); }; }
+
+/* ---- Resumo do Movimento Diário ---- */
+const RS_146_CSS = `
+table.rs td{height:8.6mm!important;font-size:12px}
+.rs-bx i{height:23px!important}
+.rs-cab .s{font-size:11px}
+table.rs th{font-size:10.5px!important;padding:5px 2px!important}
+table.rs th.p{font-size:10px!important}
+table.rs td.rsv{font-size:10.5px}
+.rs-id>div{min-height:46px}
+.rs-as{margin-top:12px!important}
+.rs-fp{margin-top:8px!important}.rs-bx{margin-top:8px!important}
+.rs-id .op{font-size:12px!important}
+.rs-leg{margin-top:8px;font-size:10.5px;line-height:1.45;border-left:4px solid #D6421F;padding:4px 8px;background:#FFF4EC}
+.rs-leg b{color:#1E3A6E}
+.rs-w table,.rs-w .rs-id,.rs-w .rs-fp,.rs-w .rs-bx,.rs-w .rs-sd,.rs-w .rs-hist{max-width:100%}
+.rs-w{padding:0 1px}`;
+{ const r0 = agvResumoHtml; agvResumoHtml = function () {
+    let h = r0.apply(this, arguments);
+    const n = (typeof horSafari === "function" && horSafari()) ? 10 : 12;
+    const linha = `<tr><td></td><td></td><td></td>${'<td class="ck"></td>'.repeat(9)}<td></td><td class="rsv">R$</td><td class="rsv">R$</td></tr>`;
+    h = h.replace(/<table class="rs"><colgroup>[\s\S]*?<\/colgroup>\s*<thead>[\s\S]*?<\/thead>\s*<tbody>[\s\S]*?<tr class="tot">[\s\S]*?<\/tr><\/tbody><\/table>/,
+      `<table class="rs"><colgroup><col style="width:7%"><col style="width:13.5%"><col style="width:13.5%">${'<col style="width:4%">'.repeat(4)}${'<col style="width:4.2%">'.repeat(5)}<col style="width:6%"><col style="width:10%"><col style="width:10%"></colgroup>
+      <thead><tr><th rowspan="2">Linha</th><th rowspan="2">Origem</th><th rowspan="2">Destino</th><th colspan="4" class="p">Tipo</th><th colspan="5" class="p">Pagamento</th><th rowspan="2">Qtde</th><th rowspan="2">Valor unit.</th><th rowspan="2">Valor total</th></tr>
+      <tr><th class="p">I</th><th class="p">M</th><th class="p">GI</th><th class="p">GP</th><th class="p">Din</th><th class="p">PIX</th><th class="p">Déb</th><th class="p">Créd</th><th class="p">VT</th></tr></thead>
+      <tbody>${linha.repeat(n)}<tr class="tot"><td colspan="3" style="text-align:left">Totais</td><td colspan="9"></td><td></td><td style="font-weight:400;font-size:10px">total →</td><td class="rsv">R$</td></tr></tbody></table>`);
+    h = h.replace(/<div class="rs-bx"><div class="rs-k">Valor total por extenso<\/div><i><\/i><\/div>/, "");
+    h = h.replace(/Vendedor\(a\)/g, "Colaborador(a)").replace("Caixa / vendedor(a)", "Caixa / colaborador(a)");
+    h = h.replace(/<div class="rs-dica">[\s\S]*?<\/div>\s*<\/div>\s*$/, `<div class="rs-leg"><b>Tipo:</b> I inteira · M meia (estudante) · GI gratuidade idoso · GP gratuidade PcD &nbsp;·&nbsp; <b>Pagamento:</b> uma forma por linha (VT = vale-transporte) &nbsp;·&nbsp; <b>Valor unit.</b> em branco: o ERP usa a tarifa do trecho.</div></div>`);
+    return h; }; }
+window.agvenFolhaBranco = () => {
+  const fr0 = document.getElementById("printFrame"); if (fr0) fr0.remove();
+  printDoc({ titulo: "Resumo do Movimento Diario - folha em branco", html: agvResumoHtml(), fonte: 11, umaPagina: true, css: AGV_RES_CSS + RS_COR_CSS + RS_146_CSS });
+};
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -61335,6 +61431,7 @@ CONFIG.version = "v0.14.142";   /* Agentes Financeiros sem o cartão Conferênci
 CONFIG.version = "v0.14.143";   /* Painel de Infrações: ações do topo numa linha só */
 CONFIG.version = "v0.14.144";   /* endereços com o nome do módulo (antigos redirecionam) */
 CONFIG.version = "v0.14.145";   /* Resumo do Movimento Diário colorido e com a grade do Dinheiro acertada; Folha de Emergência em aba de impressão; impressões coloridas */
+CONFIG.version = "v0.14.146";   /* Relatório de Viagem (2 por folha, siglas e trechos do Diário Oficial, rodapé) e Resumo do Movimento Diário (células, Tipo com caixas, Colaborador) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

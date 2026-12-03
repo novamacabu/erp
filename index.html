@@ -64172,6 +64172,151 @@ function cap184Normalizar(f, criando) {
   SP.create = function (siteId, listId, fields) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id) cap184Normalizar(fields, true); } catch (e) {} return c0.apply(this, arguments); };
   SP.update = function (siteId, listId, id, fields) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id) cap184Normalizar(fields, false); } catch (e) {} return u0.apply(this, arguments); }; }
 (() => { const st = document.createElement("style"); st.textContent = `#modal .cap184-av{margin-top:6px;padding:4px 8px;background:#F3F6FA;border-left:3px solid var(--navy,#0F1E3A);border-radius:4px;color:#2A3650;line-height:1.35}#modal .cap184-av .btn-copy{margin-left:6px}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.185 (Rafael, 03/12 14:41) · CAP — Bloco 2: referência original e lançamentos extemporâneos
+   Padrão §4: documento com competência de mês já fechado não reabre o mês. Entra como extemporâneo: competência =
+   primeiro mês aberto depois dele; "Referência original (MM/AAAA)" guarda o mês do fato.
+   - Coluna nova na lista da CAP: ReferenciaOriginal (texto, AAAA-MM) — Configuração › Executar tudo.
+   - Formulário: campo "Referência original" em Pagamento e valor; ao gravar com competência fechada, o ERP converte
+     sozinho (por qualquer caminho: formulário, importação, recorrentes, obrigações) e avisa.
+   - Lista: selo "Extemporâneo · ref. MM/AAAA"; filtro de competência ganha "Extemporâneos".
+   - Pacote do contador (PDF, Excel, impressão A4 e aba Conferência): seção própria "Referentes a meses anteriores",
+     com a referência original em cada linha, fora da tabela das despesas do mês (os totais do mês continuam com eles).
+   - A trava do mês fechado não muda.
+   ===================================================================== */
+try { const cols = LISTS.cap.columns; if (!cols.some(c => c.name === "ReferenciaOriginal")) { const i = cols.findIndex(c => c.name === "Competencia"); cols.splice(i + 1, 0, { name: "ReferenciaOriginal", displayName: "Referência original (AAAA-MM)", text: { allowMultipleLines: false, maxLength: 7 }, naoObrig: true }); } } catch (e) {}
+function capExtRef(it) { const r = it && it.ReferenciaOriginal ? normComp(it.ReferenciaOriginal) : ""; return r && r !== itemComp(it) ? r : ""; }
+const capExtemp = it => !!capExtRef(it);
+function cap185Aberto(comp) { let c = comp; for (let i = 0; i < 36 && c && ctbFechMes(c); i++) { const [y, m] = c.split("-").map(Number); c = m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; } return c; }
+const cap185Pill = it => { const r = capExtRef(it); return r ? `<span class="pill st-pendente cap185-pill" title="Lançamento extemporâneo: o fato é de ${esc(compLabel(r))}, mês já fechado; entrou na competência ${esc(compLabel(itemComp(it)))}"><i></i>ref. ${esc(compLabel(r))}</span>` : ""; };
+/* --- gravação: competência em mês fechado vira extemporâneo --- */
+function cap185Converter(f, antes) {
+  if (!f || !("Competencia" in f) || !f.Competencia) return;
+  if (!(CTB_FECH && CTB_FECH.val)) return;
+  const comp = normComp(f.Competencia) || f.Competencia; if (antes && normComp(antes.Competencia) === comp) return;   /* não mudou: a trava decide */
+  if (!ctbFechMes(comp)) return;
+  const aberto = cap185Aberto(comp); if (!aberto || aberto === comp) return;
+  f.ReferenciaOriginal = comp; f.Competencia = aberto; CAP185.ultimo = { ref: comp, comp: aberto };
+  toast(`${compLabel(comp)} está fechado: o lançamento entrou em ${compLabel(aberto)} como extemporâneo (referência original ${compLabel(comp)}).`, 8000);
+}
+const CAP185 = { ultimo: null };
+{ const c0 = SP.create, u0 = SP.update;
+  SP.create = function (siteId, listId, fields) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id) { cap185Form(fields); cap185Converter(fields, null); if (!hasCol("ReferenciaOriginal")) delete fields.ReferenciaOriginal; } } catch (e) {} return c0.apply(this, arguments); };
+  SP.update = function (siteId, listId, id, fields) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id) { const antes = (CAP_STATE.items || []).find(x => String(x._id) === String(id)) || null; cap185Form(fields); cap185Converter(fields, antes); if (!hasCol("ReferenciaOriginal")) delete fields.ReferenciaOriginal; } } catch (e) {} return u0.apply(this, arguments); }; }
+function cap185Form(f) { const el = $("fRefOrig"); if (!el || !f || !("Competencia" in f)) return; const v = normComp(el.value) || ""; if (v && v !== (normComp(f.Competencia) || "")) f.ReferenciaOriginal = v; else if ("ReferenciaOriginal" in f || el.dataset.tinha) f.ReferenciaOriginal = v || null; }
+/* --- formulário --- */
+{ const a0 = cap183Arrumar; cap183Arrumar = function () { const r = a0.apply(this, arguments); try { const box = document.querySelector("#modal .cap183-pag"); if (!box || $("fRefOrig")) return r; const x = CAP185.editItem || null, v = x && x.ReferenciaOriginal ? normComp(x.ReferenciaOriginal) || "" : "", dis = $("fComp") && $("fComp").disabled ? "disabled" : "";
+    box.insertAdjacentHTML("beforeend", `<div class="field" data-c183="ref"><label for="fRefOrig">Referência original</label><input type="month" class="lanc-in" id="fRefOrig" value="${esc(v)}" ${dis} data-tinha="${v ? "1" : ""}" title="Mês do fato gerador quando o documento chegou depois do fechamento"><div class="hint" id="fRefOrigHint">${v ? `Lançamento extemporâneo: o fato é de <b>${esc(compLabel(v))}</b>.` : "Só quando o documento é de um mês já fechado: o ERP preenche sozinho e lança no primeiro mês aberto."}</div></div>`); } catch (e) {} return r; }; }
+{ const e0 = window.capEdit, n0 = window.capNew; window.capEdit = function (id) { CAP185.editItem = (CAP_STATE.items || []).find(x => String(x._id) === String(id)) || null; return e0.apply(this, arguments); }; window.capNew = function () { CAP185.editItem = null; return n0.apply(this, arguments); }; }
+/* aviso no formulário quando a competência escolhida está fechada */
+document.addEventListener("change", e => { if (!(e.target && e.target.id === "fComp")) return; setTimeout(() => { const c = $("fComp"), h = $("fRefOrigHint"); if (!c || !h) return; const v = String(c.value || "").slice(0, 7); if (v && CTB_FECH && CTB_FECH.val && ctbFechMes(v)) { const ab = cap185Aberto(v); h.innerHTML = `<b>${esc(compLabel(v))} está fechado.</b> Ao salvar, entra em ${esc(compLabel(ab))} como extemporâneo, com referência original ${esc(compLabel(v))}.`; h.classList.add("cap185-av"); } else if (h.classList.contains("cap185-av")) { h.classList.remove("cap185-av"); h.textContent = "Só quando o documento é de um mês já fechado: o ERP preenche sozinho e lança no primeiro mês aberto."; } }, 0); }, true);
+/* --- lista: selo e filtro --- */
+{ const f0 = filteredItems; filteredItems = function (semSituacao) { const f = CAP_STATE.filter; if (f.comp === "__ext") { const c = f.comp; f.comp = ""; try { return f0.apply(this, arguments).filter(capExtemp); } finally { f.comp = c; } } return f0.apply(this, arguments); }; window.filteredItems = filteredItems; }
+{ const p0 = paintCAP; paintCAP = function () { const r = p0.apply(this, arguments); try {
+    const sel = $("capComp"); if (sel && !sel.querySelector('option[value="__ext"]')) { const n = (CAP_STATE.items || []).filter(capExtemp).length; if (n) { const o = document.createElement("option"); o.value = "__ext"; o.textContent = `Extemporâneos (${n})`; o.selected = CAP_STATE.filter.comp === "__ext"; sel.insertBefore(o, sel.children[1] || null); } }
+    document.querySelectorAll("#capBody tr[data-id]").forEach(tr => { if (tr.querySelector(".cap185-pill")) return; const it = (CAP_STATE.items || []).find(x => String(x._id) === tr.dataset.id); if (!it || !capExtemp(it)) return; const lbl = compLabel(itemComp(it)); const td = [...tr.children].find(c => c.textContent.trim() === lbl); (td || tr.children[1] || tr.lastElementChild).insertAdjacentHTML("beforeend", `<div>${cap185Pill(it)}</div>`); });
+    cap185Conferencia();
+  } catch (e) { console.warn("cap185", e); } return r; }; window.paintCAP = paintCAP; }
+/* --- Conferência (aba Contabilidade): extemporâneos numa seção própria --- */
+function cap185Conferencia() {
+  const body = $("capBody"); if (!body) return; if (!(CAP_STATE.view === "contab" || body.querySelector(".ctb-bar"))) return; const tabs = [...body.querySelectorAll("table")].filter(t => t.querySelector("tbody tr[onclick*='capEdit']") && t.querySelector("thead") && /Fornecedor/i.test(t.querySelector("thead").textContent));
+  tabs.forEach(t => { if (t.dataset.c185) return; t.dataset.c185 = "1"; const tb = t.querySelector("tbody"); const rows = [...tb.querySelectorAll("tr")]; const ext = rows.filter(tr => { const m = String(tr.getAttribute("onclick") || "").match(/capEdit\((?:decodeURIComponent\()?['"]([^'"]+)/); const it = m && (CAP_STATE.items || []).find(x => String(x._id) === decodeURIComponent(m[1])); if (it && capExtemp(it)) { const hd = [...t.querySelectorAll("thead th")].findIndex(h => /Descri/i.test(h.textContent)); const td = tr.children[hd >= 0 ? hd : 1]; if (td) td.insertAdjacentHTML("beforeend", `<div>${cap185Pill(it)}</div>`); return true; } return false; });
+    if (!ext.length) return; const n = t.querySelector("thead tr").children.length; const h = document.createElement("tr"); h.className = "cap185-sec"; h.innerHTML = `<td colspan="${n}"><b>Referentes a meses anteriores</b> <span class="sup">${ext.length} lançamento(s) extemporâneo(s) — a referência original está em cada linha; o contador decide a escrituração</span></td>`; tb.appendChild(h); ext.forEach(tr => tb.appendChild(tr)); });
+}
+/* --- pacote: dados divididos --- */
+{ const d0 = capCtbDados; capCtbDados = function (U) { const D = d0.apply(this, arguments); try { D.g.ext = D.g.desp.filter(capExtemp); D.g.despMes = D.g.desp.filter(it => !capExtemp(it)); } catch (e) {} return D; }; window.capCtbDados = capCtbDados; }
+const cap185Linha = it => ({ ref: capExtRef(it), venc: fmtDate(it.Vencimento), pag: it.DataPagamento ? fmtDate(it.DataPagamento) : "—", forn: it.Fornecedor || "", desc: it.Title || "", cat: it.Categoria || "", nf: it.NumeroNF || "", valor: capValorEfetivo(it), sit: capCtbSit(it) });
+/* impressão A4 (HTML) */
+{ const i0 = window.capCtbImprimir; window.capCtbImprimir = function () { const D = capCtbDados(capCtbUI()), ext = D.g.ext || []; if (!ext.length) return i0.apply(this, arguments);
+    const p0 = window.printDoc; window.printDoc = o => { window.printDoc = p0; try { const t = tpl165(o.html), c = t.content; const h = [...c.querySelectorAll("h2.sec")].find(x => /lan[cç]amento a lan[cç]amento/i.test(x.textContent)); const tab = h && h.nextElementSibling;
+        if (tab) { ext.forEach(it => { const rows = [...tab.querySelectorAll("tbody tr")]; const r = rows.find(tr => !tr.classList.contains("tot") && tr.children[3] && tr.children[3].textContent === (it.Title || "") && tr.children[2].textContent === (it.Fornecedor || "")); if (r) r.remove(); }); const sub = h.querySelector(".s"); if (sub) sub.textContent = `${(D.g.despMes || []).length} despesa(s) do mês`;
+          const L = ext.map(cap185Linha); tab.insertAdjacentHTML("afterend", `<h2 class="sec"><span class="n">·</span>Referentes a meses anteriores<span class="s">${L.length} lançamento(s) extemporâneo(s) · dentro do total das despesas</span></h2><table class="t"><thead><tr><th>Ref. original</th><th>Venc.</th><th>Pagto.</th><th>Fornecedor</th><th>Descrição</th><th>Categoria</th><th>NF</th><th class="r">Valor</th><th>Situação</th></tr></thead><tbody>${L.map(l => `<tr><td class="nw"><b>${esc(compLabel(l.ref))}</b></td><td class="nw">${l.venc}</td><td class="nw">${l.pag}</td><td>${esc(l.forn)}</td><td>${esc(l.desc)}</td><td>${esc(l.cat)}</td><td>${esc(l.nf)}</td><td class="r">${esc(fmtBRL(l.valor))}</td><td>${esc(l.sit)}</td></tr>`).join("")}<tr class="tot"><td colspan="7">Total dos extemporâneos</td><td class="r">${esc(fmtBRL(ctbSoma(ext)))}</td><td></td></tr></tbody></table>`); }
+        o.html = t.innerHTML; } catch (e) { console.warn("cap185 imp", e); } return p0(o); };
+    try { return i0.apply(this, arguments); } finally { window.printDoc = p0; } }; }
+/* PDF (jsPDF): a tabela dos extemporâneos sai logo depois da tabela lançamento a lançamento */
+{ const p0 = capCtbPdf; capCtbPdf = async function (D, C, R) { const ext = (D.g && D.g.ext) || []; if (!ext.length) return p0.apply(this, arguments);
+    const a0 = window.autoTable, T = ctbPdfTxt; let feito = false; const despMes = D.g.despMes || D.g.desp;
+    window.autoTable = function (doc, o) { if (!feito && o && o.head && o.head[0] && o.head[0].length === 11 && o.head[0][0] === "Venc." && o.body) { feito = true; o.body = despMes.map(it => o.body[D.g.desp.indexOf(it)]).filter(Boolean); if (o.foot && o.foot[0] && o.foot[0][0]) o.foot[0][0].content = `Total das despesas do mês · ${despMes.length} lançamento(s)`; if (o.foot && o.foot[0]) o.foot[0][1] = ctbNum(ctbSoma(despMes));
+        const r = a0(doc, o); const y = doc.lastAutoTable.finalY + 4;
+        a0(doc, Object.assign({}, o, { startY: y, head: [[{ content: T(`Referentes a meses anteriores · ${ext.length} lançamento(s) extemporâneo(s) · dentro do total das despesas (${ctbNum(ctbSoma(D.g.desp))})`), colSpan: 11 }], ["Ref. orig.", "Venc.", "Fornecedor", "Descrição / obrigação", "Categoria / CC", "Nº NF", "Valor (R$)", "Situação", "Pagto.", "", ""]],
+          body: ext.map(it => [compLabel(capExtRef(it)), fmtDate(it.Vencimento), T(`${it.Fornecedor || "-"}${it.CNPJ ? "\n" + it.CNPJ : ""}`), T(it.Title || "-"), T(`${it.Categoria || "-"}${ccDe(it) ? "\n" + ccDe(it) : ""}`), T(it.NumeroNF || "-"), ctbNum(capValorEfetivo(it)), T(capCtbSit(it)), it.DataPagamento ? fmtDate(it.DataPagamento) : "-", "", ""]),
+          foot: [[{ content: `Total dos extemporâneos · ${ext.length} lançamento(s)`, colSpan: 6 }, ctbNum(ctbSoma(ext)), { content: "", colSpan: 4 }]] })); return r; }
+      return a0(doc, o); };
+    try { return await p0.apply(this, arguments); } finally { window.autoTable = a0; } }; }
+/* Excel: bloco no fim da aba Saídas */
+{ const p0 = capCtbPlanilha; capCtbPlanilha = async function (D, C, R) { const wb = await p0.apply(this, arguments); try { const ext = (D.g && D.g.ext) || []; const s = wb.getWorksheet("Saídas"); if (!ext.length || !s) return wb;
+    s.addRow({}); const h = s.addRow({ desc: "REFERENTES A MESES ANTERIORES (extemporâneos — dentro do total das despesas)" }); h.font = { bold: true };
+    ext.forEach(it => { const o = capCtbObr(it); const row = s.addRow({ pasta: "", venc: it.Vencimento ? new Date(ymd(it.Vencimento) + "T12:00:00") : null, pag: it.DataPagamento ? new Date(ymd(it.DataPagamento) + "T12:00:00") : null, comp: `${compLabel(capCtbComp(it))} (ref. ${compLabel(capExtRef(it))})`, forn: it.Fornecedor || "", cnpj: it.CNPJ || "", desc: it.Title || "", obr: o ? (o.Codigo ? o.Codigo + " · " : "") + o.Title : "", cat: it.Categoria || "", cc: ccDe(it) || "", nf: it.NumeroNF || "", parc: it.Parcela || "", valor: capValorEfetivo(it), sit: capCtbSit(it), banco: it.Banco || "", forma: it.FormaPagamento || "" }); row.getCell("venc").numFmt = "dd/mm/yyyy"; row.getCell("pag").numFmt = "dd/mm/yyyy"; row.getCell("valor").numFmt = '"R$" #,##0.00'; });
+    const t = s.addRow({ desc: "TOTAL DOS EXTEMPORÂNEOS", valor: ctbSoma(ext) }); t.font = { bold: true }; t.getCell("valor").numFmt = '"R$" #,##0.00'; } catch (e) { console.warn("cap185 xlsx", e); } return wb; }; }
+(() => { const st = document.createElement("style"); st.textContent = `.cap185-pill{margin-top:3px;font-size:10.5px}#modal .hint.cap185-av{color:#9A6A00;font-weight:600}tr.cap185-sec td{background:#F3F6FA;border-top:2px solid #C9CFD8;padding:8px 10px}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.186 (Rafael, 03/12 14:41) · CAP — Bloco 3: corte, regimes e juros
+   Padrão §4–§5: parâmetro "Dia de corte" (padrão 25), lembrete "Fechar o mês MM/AAAA" na Central de Tarefas da
+   Diretoria a partir desse dia do mês seguinte (o corte real continua sendo o clique em "Fechar o mês"); pacote do
+   contador sempre por competência ("Data de pagamento" na aba Contabilidade vira só conferência de caixa, sem gerar
+   pacote); DRE gerencial por competência (sem a escolha de regime); Fluxo de Caixa por pagamento (como já era);
+   juros, multa e desconto saem da linha da despesa e vão para "Juros e dívidas" no mês do pagamento.
+   ===================================================================== */
+const CTB_CORTE = { dia: 25, id: null, ok: false, em: 0 };
+async function ctbCorteLer(force) {
+  if (!force && CTB_CORTE.ok && Date.now() - CTB_CORTE.em < 120000) return CTB_CORTE.dia;
+  try { await capParamLista(); if (!CAP_PARAM.list) { CTB_CORTE.ok = true; CTB_CORTE.em = Date.now(); return CTB_CORTE.dia; }
+    const it = (await SP.items(CAP_PARAM.site.id, CAP_PARAM.list.id)).find(x => (x.fields || {}).Title === "ctb_corte");
+    let d = 25; if (it) { try { d = Number((JSON.parse(it.fields.Valor || "{}") || {}).dia) || 25; } catch (e) {} }
+    Object.assign(CTB_CORTE, { dia: Math.min(28, Math.max(1, d)), id: it ? String(it.id) : null, ok: true, em: Date.now() }); } catch (e) { CTB_CORTE.ok = false; }
+  return CTB_CORTE.dia;
+}
+window.ctbCorteGravar = async v => {
+  const dia = Math.min(28, Math.max(1, Math.round(Number(v) || 0))); if (!dia) { toast("Informe um dia de 1 a 28."); return; }
+  if (!ctbFechPode()) { toast("Só o administrador, o proprietário ou quem edita a CAP muda o dia de corte."); return; }
+  try { await capParamLista(); if (!CAP_PARAM.list) throw new Error(`a lista "${LISTS.cap_param.displayName}" ainda não existe (Configuração › Executar tudo)`);
+    await ctbCorteLer(true); const f = { Valor: JSON.stringify({ dia, por: ctbFechQuem(), em: new Date().toISOString() }), AlteradoPor: ctbFechQuem().slice(0, 100) };
+    if (CTB_CORTE.id) await SP.update(CAP_PARAM.site.id, CAP_PARAM.list.id, CTB_CORTE.id, f); else { const it = await SP.create(CAP_PARAM.site.id, CAP_PARAM.list.id, Object.assign({ Title: "ctb_corte" }, f)); CTB_CORTE.id = String(it.id); }
+    CTB_CORTE.dia = dia; CTB_CORTE.em = Date.now(); toast(`Dia de corte: ${dia}. O lembrete "Fechar o mês" aparece na Central de Tarefas da Diretoria a partir do dia ${dia} do mês seguinte.`, 6000); if ($("capBody")) paintCAP();
+  } catch (e) { toast("Não foi possível gravar o dia de corte: " + e.message, 8000); }
+};
+function ctbCorteHtml() {
+  const pode = ctbFechPode(); if (!CTB_CORTE.ok) ctbCorteLer().then(() => { if ($("capBody") && CAP_STATE.view === "painel") paintCAP(); }).catch(() => {});
+  return `<div class="cap-rec-cfg ctb-corte"><span><b>Dia de corte:</b> ${pode ? `<input type="number" min="1" max="28" class="lanc-in ctb-corte-in" id="ctbCorteDia" value="${CTB_CORTE.dia}" onchange="ctbCorteGravar(this.value)" aria-label="Dia de corte">` : `<b>${CTB_CORTE.dia}</b>`} — a partir desse dia do mês seguinte, a Central de Tarefas da Diretoria lembra "Fechar o mês" na Contabilidade. O corte de verdade é o clique em Fechar o mês; a competência dos lançamentos não muda por ele.</span></div>`;
+}
+{ const p0 = paintCAP; paintCAP = function () { const r = p0.apply(this, arguments); try { const body = $("capBody"); if (body && CAP_STATE.view === "painel" && !(typeof DIV !== "undefined" && DIV.on) && !body.querySelector(".ctb-corte")) { const cfg = body.querySelector(".cap-rec-cfg"); if (cfg) cfg.insertAdjacentHTML("afterend", ctbCorteHtml()); else { const k = body.querySelector(".cap-kpis"); if (k) k.insertAdjacentHTML("afterend", `<div class="cap-card"><div class="cap-card-h"><h3>Parâmetros</h3></div>${ctbCorteHtml()}</div>`); else body.insertAdjacentHTML("beforeend", ctbCorteHtml()); } } } catch (e) {} return r; }; window.paintCAP = paintCAP; }
+/* --- lembrete na Central de Tarefas da Diretoria --- */
+function ctbCorteMeses() {   /* meses ainda abertos cujo dia de corte (no mês seguinte) já passou */
+  if (!CTB_FECH.ok || !CTB_FECH.val) return []; const hoje = todayISO(), out = []; let [y, m] = hoje.slice(0, 7).split("-").map(Number); const fechados = Object.keys((CTB_FECH.val && CTB_FECH.val.meses) || {}).filter(k => ctbFechMes(k)).sort(); const ini = fechados.length ? fechados[fechados.length - 1] : (CONFIG.capInicio || "2025-01");   /* só depois do último mês fechado */
+  for (let i = 0; i < 12; i++) { m--; if (m < 1) { m = 12; y--; } const c = `${y}-${String(m).padStart(2, "0")}`; if (c < ini) break; const ny = m === 12 ? y + 1 : y, nm = m === 12 ? 1 : m + 1, corte = `${ny}-${String(nm).padStart(2, "0")}-${String(CTB_CORTE.dia).padStart(2, "0")}`; if (corte <= hoje && !ctbFechMes(c)) out.push({ c, corte }); }
+  return out;
+}
+/* A Central de Tarefas da Diretoria saiu do ERP na v0.14.41.5 (atividades no Planner). Enquanto ela não volta, o lembrete aparece no Início, no
+   departamento Diretoria/Financeiro e na barra de fechamento da Contabilidade — para quem pode fechar o mês. O código da Central fica pronto. */
+function ctbLembreteHtml() { const L = ctbCorteMeses(); if (!L.length || !ctbFechPode()) return ""; return `<div class="ctb-lembrete" id="ctbLembrete"><span class="pill st-pendente"><i></i>Fechamento</span> <b>Fechar o mês ${L.map(x => compLabel(x.c)).join(", ")} na Contabilidade</b> — o dia de corte (${CTB_CORTE.dia}) já passou. <a href="#/financeiro/contas-a-pagar" onclick="setTimeout(() => { try { capSetView('contab'); } catch (e) {} }, 900)">Abrir CAP › Contabilidade</a></div>`; }
+async function ctbLembretePintar() { const el = $("ctbLembreteBox"); if (!el) return; try { const m = MODULES.find(x => x.id === "cap"); if (!m || !canSee(m)) return; await Promise.all([ctbFechLer(), ctbCorteLer()]); } catch (e) { return; } const el2 = $("ctbLembreteBox"); if (el2) el2.innerHTML = ctbLembreteHtml(); }
+{ const h0 = pageHome; pageHome = function () { const h = h0.apply(this, arguments); setTimeout(ctbLembretePintar, 0); return h.replace(/(<div class="page[^"]*">)/, `$1<div id="ctbLembreteBox"></div>`); }; window.pageHome = pageHome; }
+{ const a0 = pageArea; pageArea = function (name) { const h = a0.apply(this, arguments); if (!/^(Diretoria|Financeiro)$/.test(String(name || "")) || !h) return h; setTimeout(ctbLembretePintar, 0); return h.replace(/(<div class="page[^"]*">)/, `$1<div id="ctbLembreteBox"></div>`); }; window.pageArea = pageArea; }
+{ const b0 = ctbFechBarHtml; ctbFechBarHtml = function (c) { const h = b0.apply(this, arguments); try { const L = ctbCorteMeses(); if (L.length && ctbFechPode() && !CTB_CORTE.ok) ctbCorteLer().catch(() => {}); if (L.length && ctbFechPode()) return `<div class="ctb-alerta ctb-lembrete">Dia de corte ${CTB_CORTE.dia}: ainda falta fechar ${L.map(x => `<b>${esc(compLabel(x.c))}</b>`).join(", ")}.</div>` + h; } catch (e) {} return h; }; }
+TF_FONTE.ctb = "ctb";
+{ const a0 = tfAuto; tfAuto = function () { const out = a0.apply(this, arguments); if (TF.ctx !== "dir_tarefas" || !capTfPode()) return out;
+    ctbCorteMeses().forEach(({ c, corte }) => { const fim = (() => { const [y, m] = c.split("-").map(Number); const d = new Date(m === 12 ? y + 1 : y, m === 12 ? 0 : m, 0); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
+      out.push({ auto: true, id: `auto:ctb:${c}`, Title: `Fechar o mês ${compLabel(c)} na Contabilidade`, Departamento: "Financeiro", Subcategoria: "Fechamento mensal", Status: "A fazer", Prioridade: todayISO() > fim ? "Urgente" : "Alta", Inicio: corte, Prazo: fim, det: `dia de corte ${CTB_CORTE.dia}: conferir os lançamentos de ${compLabel(c)} e clicar em "Fechar o mês" (CAP › Contabilidade); o pacote do contador sai por competência`, rota: "#/financeiro/contas-a-pagar" }); });
+    return out; }; }
+{ const f0 = tfFonteOk; tfFonteOk = function (origem) { if (/^auto:ctb:/.test(String(origem))) return TF.ctx === "dir_tarefas" && CTB_FECH.ok && CTB_CORTE.ok; return f0.apply(this, arguments); }; }
+{ const c0 = tfCarregar; tfCarregar = async function (force) { const ctx = TF.ctx, r = await c0.apply(this, arguments); if (ctx === "dir_tarefas" && capTfPode()) { try { await Promise.all([ctbFechLer(force), ctbCorteLer(force)]); } catch (e) {} } return r; }; }
+/* --- pacote do contador: sempre por competência; "Data de pagamento" só confere o caixa --- */
+function ctb186Comp(fn) { return function () { const U = capCtbUI(), b0 = U.base; U.base = "comp"; try { return fn.apply(this, arguments); } finally { U.base = b0; } }; }
+["capCtbZip", "capCtbExcel", "capCtbImprimir"].forEach(k => { if (typeof window[k] === "function") window[k] = ctb186Comp(window[k]); });
+{ const p0 = paintCAP; paintCAP = function () { const r = p0.apply(this, arguments); try { const body = $("capBody"); if (!body || CAP_STATE.view !== "contab") return r; const U = capCtbUI(); const bar = body.querySelector(".ctb-bar"); if (!bar || bar.dataset.c186) return r; bar.dataset.c186 = "1";
+    if (U.base === "pag") { const acts = bar.querySelector(".row.acts"); if (acts) acts.innerHTML = `<span class="sup ctb186-nota">Conferência de caixa: o que foi pago no mês. O pacote do contador (PDF, Excel e .zip) sai sempre por <b>competência</b> — volte a "Competência" para gerar.</span>`; const info = body.querySelector(".ctb-info"); if (info) info.insertAdjacentHTML("afterbegin", `<div class="ctb-alerta ctb186-av">Visão por data de pagamento = conferência do caixa (regime de caixa). Não gera pacote nem entra na DRE; a DRE gerencial e o pacote são por competência, e o Fluxo de Caixa mostra o pagamento.</div>`); }
+    else { const btn = bar.querySelector(".seg-tabs button:last-child"); if (btn) btn.title = "Conferência de caixa: lançamentos pagos dentro do mês (não gera pacote)"; } } catch (e) {} return r; }; window.paintCAP = paintCAP; }
+/* --- DRE gerencial por competência; juros, multa e desconto no mês do pagamento --- */
+CPX.regime = "comp";
+window.cpxRegime = () => { CPX.regime = "comp"; paintCpx(); };
+{ const b0 = cpxBarHtml; cpxBarHtml = function (D, comRegime) { CPX.regime = "comp"; const h = b0.call(this, D, false); return comRegime ? h.replace('<span class="cpx-bar-base"', '<div class="cpx-bar-i"><span>Regime</span><b class="cpx186-reg" title="DRE gerencial por competência (padrão de 03/12); o Fluxo de Caixa é por pagamento">Competência</b></div><span class="cpx-bar-base"') : h; }; }
+function cpx186Ajuste(it) { if (!it || it.Status !== "Pago" || !it.DataPagamento || isIsenta(it)) return 0; const j = Number(it.Juros || 0), d = Number(it.Desconto || 0); return j || d ? Math.round((j - d) * 100) / 100 : 0; }
+{ const b0 = cpxBase; cpxBase = function () {
+    const v0 = capValorEfetivo; capValorEfetivo = function (it) { return it && !it._cx && it.Status === "Pago" ? Number(it.Valor || 0) : v0.apply(this, arguments); };   /* a despesa entra pelo valor original na competência */
+    let B; try { B = b0.apply(this, arguments); } finally { capValorEfetivo = v0; }
+    try { (CAP_STATE.items || []).forEach(it => { const aj = cpx186Ajuste(it); if (!aj) return; const m = ymd(it.DataPagamento).slice(0, 7); if (!/^\d{4}-\d{2}$/.test(m)) return; const n = B.N.get(String(it._id)); if (n && n.nat === "Fora") return; B.ac(m).fin += aj; }); } catch (e) { console.warn("cpx186", e); }
+    return B; }; }
+(() => { const st = document.createElement("style"); st.textContent = `.ctb-corte-in{width:64px;display:inline-block;padding:3px 6px;margin:0 4px}.ctb-lembrete{margin:0 0 14px;padding:10px 14px;background:#FFF8E6;border-left:3px solid #C97A00;border-radius:4px;font-size:13.5px}.ctb-lembrete a{margin-left:6px}.ctb-alerta.ctb-lembrete{margin-bottom:8px}.ctb186-nota{max-width:520px;line-height:1.35}.ctb186-av{background:#FFF8E6}.cpx186-reg{font-weight:700}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -64481,6 +64626,8 @@ CONFIG.version = "v0.14.181";   /* Folhas em branco: marcas de canto e margens, 
 CONFIG.version = "v0.14.182";   /* Controle de IDs: zerar a sequência (administrador); Controle de Talões (lista nova Movimento Diário — Talões, faixa, situação, motorista, datas e números um a um) */
 CONFIG.version = "v0.14.183";   /* CAP › Editar Lançamento: sem N/A Isenta, modo foco como página (3 colunas, seções abertas), Competência · Vencimento / Data do pagamento · Status, textos curtos */
 CONFIG.version = "v0.14.184";   /* CAP — Bloco 1: competência automática por tipo (formulário, importação, recorrentes), aviso quando difere da regra, AAAA-MM garantido */
+CONFIG.version = "v0.14.185";   /* CAP — Bloco 2: referência original, lançamentos extemporâneos (mês fechado → primeiro mês aberto), selo e filtro na lista, seção Referentes a meses anteriores no pacote */
+CONFIG.version = "v0.14.186";   /* CAP — Bloco 3: dia de corte e lembrete Fechar o mês na Central da Diretoria, pacote só por competência, DRE por competência, juros/multa/desconto em Juros e dívidas no mês do pagamento */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

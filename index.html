@@ -61160,7 +61160,7 @@ table.rs td.rsv{font-size:10.5px}
       <tr><th class="p">I</th><th class="p">M</th><th class="p">GI</th><th class="p">GP</th><th class="p">Din</th><th class="p">PIX</th><th class="p">Déb</th><th class="p">Créd</th><th class="p">VT</th></tr></thead>
       <tbody>${linha.repeat(n)}<tr class="tot"><td colspan="3" style="text-align:left">Totais</td><td colspan="9"></td><td></td><td style="font-weight:400;font-size:10px">total →</td><td class="rsv">R$</td></tr></tbody></table>`);
     h = h.replace(/<div class="rs-bx"><div class="rs-k">Valor total por extenso<\/div><i><\/i><\/div>/, "");
-    h = h.replace(/Vendedor\(a\)/g, "Colaborador(a)").replace("Caixa / vendedor(a)", "Caixa / colaborador(a)");
+    h = h.replace(/Vendedor\(a\)/g, "Colaborador(a)").replace("Caixa / vendedor(a)", "Caixa / Colaborador(a)");   /* v0.14.190: Colaborador com maiúscula */
     h = h.replace(/<div class="rs-dica">[\s\S]*?<\/div>\s*<\/div>\s*$/, `<div class="rs-leg"><b>Tipo:</b> I inteira · M meia (estudante) · GI gratuidade idoso · GP gratuidade PcD &nbsp;·&nbsp; <b>Pagamento:</b> uma forma por linha (VT = vale-transporte) &nbsp;·&nbsp; <b>Valor unit.</b> em branco: o ERP usa a tarifa do trecho.</div></div>`);
     return h; }; }
 window.agvenFolhaBranco = () => {
@@ -64317,6 +64317,596 @@ function cpx186Ajuste(it) { if (!it || it.Status !== "Pago" || !it.DataPagamento
     try { (CAP_STATE.items || []).forEach(it => { const aj = cpx186Ajuste(it); if (!aj) return; const m = ymd(it.DataPagamento).slice(0, 7); if (!/^\d{4}-\d{2}$/.test(m)) return; const n = B.N.get(String(it._id)); if (n && n.nat === "Fora") return; B.ac(m).fin += aj; }); } catch (e) { console.warn("cpx186", e); }
     return B; }; }
 (() => { const st = document.createElement("style"); st.textContent = `.ctb-corte-in{width:64px;display:inline-block;padding:3px 6px;margin:0 4px}.ctb-lembrete{margin:0 0 14px;padding:10px 14px;background:#FFF8E6;border-left:3px solid #C97A00;border-radius:4px;font-size:13.5px}.ctb-lembrete a{margin-left:6px}.ctb-alerta.ctb-lembrete{margin-bottom:8px}.ctb186-nota{max-width:520px;line-height:1.35}.ctb186-av{background:#FFF8E6}.cpx186-reg{font-weight:700}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.187 (Rafael, 04/12 11:52) · CAP › Editar Lançamento
+   - sem a opção "Valor estimado" (campo some do formulário; registros antigos com a marca continuam até serem salvos de novo);
+   - Modo foco vale só para a janela aberta: não fica guardado para as próximas;
+   - sem o campo "Referência original": a referência continua gravada sozinha (v0.14.185) e aparece só como aviso
+     quando o lançamento é extemporâneo ou quando a competência escolhida está fechada.
+   ===================================================================== */
+{ const p0 = mfPreparar; mfPreparar = function () { try { localStorage.removeItem(MF_K); } catch (e) {} return p0.apply(this, arguments); }; }
+function cap187Arrumar() {
+  const est = document.querySelector("#modal .cap183-pag > [data-c183='est'], #modal #fEst"); if (est) { const f = est.closest(".field") || est; f.remove(); }
+  const ref = document.querySelector("#modal [data-c183='ref']"); if (ref) { ref.classList.add("cap187-ref"); cap187RefVis(); }
+}
+function cap187RefVis() { const ref = document.querySelector("#modal [data-c183='ref']"), h = $("fRefOrigHint"), i = $("fRefOrig"); if (!ref) return; const mostra = !!(h && (h.classList.contains("cap185-av") || (i && i.value))); ref.classList.toggle("cap187-on", mostra); }
+{ const a0 = cap183Arrumar; cap183Arrumar = function () { const r = a0.apply(this, arguments); try { cap187Arrumar(); } catch (e) { console.warn("cap187", e); } return r; }; }
+document.addEventListener("change", e => { if (e.target && e.target.id === "fComp") setTimeout(cap187RefVis, 5); });
+(() => { const st = document.createElement("style"); st.textContent = `
+#modal .cap187-ref { display: none; } #modal .cap187-ref.cap187-on { display: block; } #modal .cap187-ref label, #modal .cap187-ref input { display: none; }
+#modal .cap187-ref .hint { margin-top: 0; padding: 8px 10px; background: #FFF7E6; border: 1px solid #F3D9A4; border-radius: 8px; color: #7A4B00; }
+#modalBack.foco #modal .cap183-pag > [data-c183="ref"] { grid-area: 3 / 1 / 3 / 4; }`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.188 (Rafael, 04/12 11:52) · Conferência › Novo Fechamento de Vendas
+   1. Títulos das colunas sem quebra ("Roleta ini.", "Roleta fim"), centralizados, fonte um pouco menor.
+   2. Motorista e Veículo mais largos: o nome inteiro cabe na caixa (e a caixa mostra o nome no título ao passar o mouse).
+   3. Títulos, caixas e totais centralizados nas células; a descrição da linha centralizada sob a caixa da linha.
+   4. As réguas por viagem (Vendas da Agência · Fechamento do Motorista · Total Geral) saem; abaixo de Passagens ·
+      Dinheiro · Pix · Débito · Crédito · VT · Total Vendido entram três faixas do fechamento inteiro:
+      Vendas da Agência, Vendas do Motorista e Total Geral (passagens e valor por forma de pagamento).
+   5. Erro ao salvar: além do aviso no fim da página, uma notificação na janela e a célula com o problema ganha um
+      asterisco e fundo vermelho-claro (sem mexer no tamanho). Vale para a Identificação, as viagens e os trechos,
+      aqui e no Movimento de Caixa.
+   6. Total da viagem sem quebra de linha (coluna mais larga, fonte ajustada).
+   7. Trechos com "Talão nº inicial" e "Talão nº final" (guardados na venda; a página Controle de Talões lê daqui).
+   ===================================================================== */
+const AGV188_GRID = "gap: 7px; grid-template-columns: 30px 100px minmax(88px,1fr) 76px 52px minmax(160px,1.7fr) minmax(104px,1.1fr) 72px 72px 76px 76px 48px 100px 126px 30px";
+const AGV188_TGRID = "grid-template-columns: 30px minmax(168px,2fr) minmax(118px,1fr) minmax(108px,1fr) 84px 100px 88px 88px 92px 98px 60px";
+const agv188Int = v => { const s = String(v == null ? "" : v).replace(/\D+/g, ""); return s === "" ? "" : Number(s); };
+/* --- grid, cabeçalho, talões --- */
+{ const s0 = agv169SecaoHtml; agv169SecaoHtml = function (E, ro) {
+  const t = tpl165(s0.apply(this, arguments)), c = t.content, dis = ro ? "disabled" : "";
+  c.querySelectorAll(".agv169-h, .agv169-vg").forEach(r => { r.style.cssText = AGV188_GRID; });
+  c.querySelectorAll(".agv177-reg").forEach(r => r.remove());
+  c.querySelectorAll('.agv169-vg select[data-c="mot"], .agv169-vg select[data-c="vei"]').forEach(s => { s.title = s.value || ""; });
+  c.querySelectorAll(".agv169-tr").forEach(tr => {
+    const head = tr.querySelector(".lanc-head"); if (head) { head.style.cssText = AGV188_TGRID; const cells = [...head.children]; const ref = cells[6]; if (ref && !head.querySelector(".agv188-th")) { const a = document.createElement("div"); a.className = "r agv188-th"; a.textContent = "Talão inicial"; const b = document.createElement("div"); b.className = "r agv188-th"; b.textContent = "Talão final"; head.insertBefore(a, ref); head.insertBefore(b, ref); } }
+    tr.querySelectorAll(".agv169-v").forEach(row => { row.style.cssText = AGV188_TGRID; const qm = row.querySelector('input[data-c="qm"]'); if (!qm || row.querySelector('input[data-c="ta"]')) return; const i = qm.dataset.i, r = E.linhas[i] || {}; const cell = qm.closest(".lanc-cell");
+      const mk = (k, lbl) => { const d = document.createElement("div"); d.className = "lanc-cell"; d.dataset.l = lbl; d.innerHTML = `<input class="lanc-in num" data-i="${i}" data-c="${k}" inputmode="numeric" autocomplete="off" value="${r[k] === 0 || r[k] ? esc(String(r[k])) : ""}" placeholder="—" ${dis} aria-label="${lbl}" title="${lbl} usado neste trecho">`; return d; };
+      cell.after(mk("ta", "Talão nº inicial")); cell.nextElementSibling.after(mk("tb", "Talão nº final")); });
+  });
+  return t.innerHTML; }; }
+{ const l0 = agv169Ligar; agv169Ligar = function (E, ro) {
+  const r = l0.apply(this, arguments); const body = $("agVenBody"), sec = body && body.querySelector(".agv169"); if (!sec || ro) return r;
+  sec.querySelectorAll('input[data-c="ta"], input[data-c="tb"]').forEach(el => { const i = Number(el.dataset.i), k = el.dataset.c, row = E.linhas[i]; if (!row) return;
+    const ler = () => { const v = el.value.replace(/\D+/g, ""); if (v !== el.value) el.value = v; row[k] = agv188Int(el.value); if (k === "ta" && row.ta !== "" && (row.tb === "" || row.tb == null)) { /* só o inicial: o final acompanha ao sair */ } lancGuardarRascunho(); };
+    el.addEventListener("input", ler); el.addEventListener("change", ler);
+    el.addEventListener("blur", () => { if (k === "ta" && row.ta !== "" && row.ta != null && (row.tb === "" || row.tb == null)) { const tb = sec.querySelector(`input[data-c="tb"][data-i="${i}"]`); if (tb && !tb.value) { tb.value = String(row.ta); row.tb = row.ta; lancGuardarRascunho(); } } });
+    el.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); const tr = el.closest(".agv169-v"), nx = tr && tr.nextElementSibling; const n = nx && nx.querySelector(`input[data-c="${k}"]`); if (n) { n.focus(); n.select(); } } }); });
+  return r; }; }
+{ const A = LANC.agven;
+  const r0 = A.ler; A.ler = function (x) { const r = r0.call(this, x), js = lancLinhasJson(x.Linhas).filter(o => o && !o.vg); let k = 0; r.linhas.forEach(l => { if (agv169EhVg(l)) return; if (l._g) { l.ta = ""; l.tb = ""; return; } const o = js[k++]; l.ta = o && (o.ta === 0 || o.ta) ? Number(o.ta) : ""; l.tb = o && (o.tb === 0 || o.tb) ? Number(o.tb) : ""; }); return r; };
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) { const f = g0.call(this, cab, linhas, obs), js = lancLinhasJson(f.Linhas), vendas = linhas.filter(l => !agv169EhVg(l)); let k = 0; js.forEach(o => { if (o.vg) return; const r = vendas[k++]; if (!r) return; if (r.ta === 0 || r.ta) o.ta = Number(r.ta); if (r.tb === 0 || r.tb) o.tb = Number(r.tb); }); f.Linhas = JSON.stringify(js); return f; };
+  const v0 = A.validar; A.validar = function (cab, linhas, ctx) { const e = v0.apply(this, arguments); if (e) return e; const vendas = linhas.filter(r => !agv169EhVg(r)); for (let i = 0; i < vendas.length; i++) { const r = vendas[i]; if (r.ta !== "" && r.ta != null && r.tb !== "" && r.tb != null && Number(r.tb) < Number(r.ta)) return `Trecho ${i + 1}: o talão final é menor que o inicial.`; } return ""; };
+  const lv0 = A.linhaVazia; A.linhaVazia = function (ult) { const r = lv0.apply(this, arguments); if (!agv169EhVg(r)) { r.ta = ""; r.tb = ""; } return r; };
+}
+{ const t0 = agv169Trecho; agv169Trecho = function (E, vg, label) { const r = t0.apply(this, arguments); r.ta = ""; r.tb = ""; return r; }; }
+/* --- canais do fechamento inteiro, abaixo dos totais --- */
+function agv188Canais(linhas) {
+  const F = ["Dinheiro", "Pix", "Débito", "Crédito", "Vale-Transporte"], z = () => ({ q: 0, v: 0, f: Object.fromEntries(F.map(k => [k, 0])) }), a = z(), m = z(), r2 = v => Math.round(v * 100) / 100;
+  (linhas || []).forEach(r => { if (agv169EhVg(r)) return; const q = Math.max(0, Math.round(lancNum(r.q))); if (!q) return; const qa = Math.min(q, Math.max(0, Math.round(lancNum(r.qa)))), qm = q - qa, u = lancNum(r.u), f = F.includes(r.f) ? r.f : null;
+    a.q += qa; a.v += qa * u; if (f) a.f[f] += qa * u; m.q += qm; m.v += qm * u; if (f) m.f[f] += qm * u; });
+  [a, m].forEach(c => { c.v = r2(c.v); F.forEach(k => { c.f[k] = r2(c.f[k]); }); });
+  return { a, m, t: { q: a.q + m.q, v: r2(a.v + m.v), f: Object.fromEntries(F.map(k => [k, r2(a.f[k] + m.f[k])])) } };
+}
+function agv188CanaisHtml(E) {
+  const C = agv188Canais(E.linhas), linha = (rot, c, cls) => `<div class="agv188-canal ${cls || ""}"><div class="agv188-rot">${esc(rot)}</div><div class="lanc-tots eq">${lancTotsInner([{ lbl: "Passagens", val: c.q.toLocaleString("pt-BR") }, { lbl: "Dinheiro", val: fmtBRL(c.f.Dinheiro) }, { lbl: "Pix", val: fmtBRL(c.f.Pix) }, { lbl: "Débito", val: fmtBRL(c.f["Débito"]) }, { lbl: "Crédito", val: fmtBRL(c.f["Crédito"]) }, { lbl: "VT", val: fmtBRL(c.f["Vale-Transporte"]) }, { lbl: "Total", val: fmtBRL(c.v), cls: "forte" }])}</div></div>`;
+  return `<section class="agv188-canais">${linha("Vendas da Agência", C.a, "ag")}${linha("Vendas do Motorista", C.m, "mot")}${linha("Total Geral", C.t, "tot")}</section>`;
+}
+function agv188CanaisPintar() { const E = LANC_ED; if (!E || E.k !== "agven") return; const body = $("agVenBody"), tots = body && body.querySelector(".lanc-tots"); if (!tots) return; const old = body.querySelector(".agv188-canais"); const t = tpl165(agv188CanaisHtml(E)).content.firstElementChild; if (old) old.replaceWith(t); else tots.after(t); }
+{ const e0 = lancPintarEditor; lancPintarEditor = function () { const r = e0.apply(this, arguments); try { agv188CanaisPintar(); } catch (e) { console.warn("agv188", e); } return r; }; window.lancPintarEditor = lancPintarEditor; }
+{ const t0 = lancTotaisRefresh; lancTotaisRefresh = function () { const r = t0.apply(this, arguments); try { agv188CanaisPintar(); } catch (e) {} return r; }; }
+/* --- erros: notificação + célula marcada --- */
+const LANC188 = { marcados: [] };
+function lanc188Limpar() { LANC188.marcados.forEach(el => { try { el.classList.remove("lanc188-err"); const c = el.closest(".lanc-cell, .field, .lanc-money"); if (c) c.classList.remove("lanc188-cel"); } catch (e) {} }); LANC188.marcados = []; }
+function lanc188Marca(el) { if (!el || LANC188.marcados.includes(el)) return; el.classList.add("lanc188-err"); const c = el.closest(".lanc-cell, .field, .lanc-money") || el.parentElement; if (c) c.classList.add("lanc188-cel"); LANC188.marcados.push(el); el.addEventListener("input", () => { el.classList.remove("lanc188-err"); if (c) c.classList.remove("lanc188-cel"); }, { once: true }); el.addEventListener("change", () => { el.classList.remove("lanc188-err"); if (c) c.classList.remove("lanc188-cel"); }, { once: true }); }
+function lanc188Celulas(msg) {   /* quais células estão erradas, pelos mesmos critérios do validar */
+  const E = LANC_ED; if (!E) return []; const d = LANC[E.k], body = $(d.bodyId); if (!body) return []; const out = [];
+  d.cab.forEach(f => { if (f.req && !String(E.cab[f.k] ?? "").trim()) { const el = $(`lc_${f.k}`); if (el) out.push(el); } });
+  if (E.k === "agven") {
+    const vgs = E.linhas.map((r, i) => ({ r, i })).filter(({ r }) => agv169EhVg(r)), q = (i, c) => body.querySelector(`[data-i="${i}"][data-c="${c}"]`);
+    vgs.forEach(({ r: v, i }) => { if (!v.l) out.push(q(i, "l")); const id = rvRelNorm(v.rid, E.cab.Data); if (id && !rvRelOk(id)) out.push(q(i, "rid")); if (v.h && !/^\d{2}:\d{2}$/.test(String(v.h))) out.push(q(i, "h")); if (v.ri !== "" && v.rf !== "" && lancNum(v.rf) < lancNum(v.ri)) out.push(q(i, "rf")); if (v.oi !== "" && v.of !== "" && lancNum(v.of) < lancNum(v.oi)) out.push(q(i, "of")); });
+    E.linhas.forEach((r, i) => { if (agv169EhVg(r) || d.linhaVaziaQ(r)) return; if (!r.t) out.push(q(i, "t")); if (!r.f) out.push(q(i, "f")); if (!(lancNum(r.q) > 0)) { out.push(q(i, "qa")); out.push(q(i, "qm")); } if (lancNum(r.u) <= 0 && !/gratuidade/i.test(r.t || "")) out.push(q(i, "u")); if (r.ta !== "" && r.ta != null && r.tb !== "" && r.tb != null && Number(r.tb) < Number(r.ta)) out.push(q(i, "tb")); });
+    if (!out.length && /trecho com quantidade|linha de venda/i.test(msg || "")) { const v = vgs[0]; if (v) out.push(body.querySelector(`.agv169-bt button`)); }
+  } else {
+    E.linhas.forEach((l, i) => { if (d.linhaVaziaQ(l)) return; const q = c => body.querySelector(`[data-i="${i}"][data-c="${c}"]`); if (l.k === "e" && lancNum(l.s) > 0) out.push(q("s")); if (l.k === "s" && lancNum(l.e) > 0) out.push(q("e")); if (!l.c && !String(l.h || "").trim()) out.push(q("h")); });
+  }
+  const m = String(msg || "").match(/^(Viagem|Linha|Trecho) (\d+):/); if (!out.length && m) { const n = Number(m[2]) - 1; const rows = body.querySelectorAll(m[1] === "Viagem" ? ".agv169-vg" : m[1] === "Trecho" ? ".agv169-v" : ".lanc-row[data-row]"); const row = rows[n]; if (row) { const el = row.querySelector("input:not([disabled]), select:not([disabled])"); if (el) out.push(el); } }
+  return out.filter(Boolean);
+}
+{ const e0 = lancErro; lancErro = function (m) { const r = e0.apply(this, arguments); try { lanc188Limpar(); if (m) { toast(/^Erro ao/.test(m) ? m : "Não foi salvo: " + m, 7000); const cs = lanc188Celulas(m); cs.forEach(lanc188Marca); const f = cs[0]; if (f && typeof f.focus === "function") { try { f.scrollIntoView({ block: "center", behavior: "smooth" }); f.focus({ preventScroll: true }); } catch (e) {} } } } catch (e) { console.warn("lanc188", e); } return r; }; }
+(() => { const st = document.createElement("style"); st.textContent = `
+#agVenBody .agv169-h,#agVenBody .agv169-vg{column-gap:7px}#agVenBody .agv169-h>div{white-space:nowrap;text-align:center;font-size:10px;letter-spacing:.02em;overflow:visible;padding-left:0;padding-right:0}#agVenBody .agv169-h>div.r{text-align:center}
+#agVenBody .agv169-vg .lanc-in,#agVenBody .agv169-vg select.lanc-in{text-align:center;text-align-last:center}#agVenBody .agv169-vg .lanc-calc{justify-content:center;text-align:center;padding:0 2px}
+#agVenBody .agv169-vg select.lanc-sel{padding-left:6px;padding-right:22px;text-overflow:ellipsis}
+#agVenBody .agv177-lin .agv169-ld{left:50%;transform:translateX(-50%);text-align:center}
+#agVenBody .agv169-vg input[data-c="rid"]{padding-left:3px;padding-right:3px;font-size:13px;letter-spacing:-.01em}#agVenBody .agv169-t{white-space:nowrap;font-size:13px;letter-spacing:-.01em}#agVenBody .agv169-q{white-space:nowrap}
+#agVenBody .agv169-tr .lanc-head>div{white-space:normal;line-height:1.15;text-align:center;font-size:10px}#agVenBody .agv169-tr .lanc-head>div.r{text-align:center}
+#agVenBody .agv169-v .lanc-in,#agVenBody .agv169-v select.lanc-in{text-align:center;text-align-last:center}#agVenBody .agv169-v .lanc-calc{justify-content:center;white-space:nowrap}#agVenBody .agv169-v .lanc-money input{text-align:right}
+#agVenBody .agv169-tl{justify-content:center}
+.agv188-canais{margin-top:10px;display:flex;flex-direction:column;gap:8px}.agv188-canal{display:grid;grid-template-columns:168px 1fr;align-items:stretch;border:1px solid var(--line,#E3E6EE);border-radius:var(--radius,8px);overflow:hidden;background:var(--surface,#fff)}
+.agv188-rot{display:flex;align-items:center;padding:8px 14px;font-weight:800;font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:#1E3A6E;background:#F3F6FA;border-right:1px solid var(--line,#E3E6EE)}
+.agv188-canal.mot .agv188-rot{color:#2F7D4F;background:#EEF9F1}.agv188-canal.tot .agv188-rot{color:#B4421A;background:#FFF1E6}
+.agv188-canal .lanc-tots{border:0;border-radius:0;box-shadow:none}.agv188-canal .lanc-tots .lanc-tot{text-align:center}.agv188-canal .lanc-tots .lanc-tot .v{font-size:15px}.agv188-canal .lanc-tots .lanc-tot .l{font-size:10px}
+.agv188-canal.tot .lanc-tots .lanc-tot.forte{background:#FFF1E6!important;border-left:3px solid var(--orange,#D6421F)!important}.agv188-canal.tot .lanc-tots .lanc-tot.forte .v{color:#B4421A}
+@media (max-width:720px){.agv188-canal{grid-template-columns:1fr}.agv188-rot{border-right:0;border-bottom:1px solid var(--line,#E3E6EE)}}
+.lanc188-err,.lanc-in.lanc188-err,select.lanc188-err{background:#FDECEA!important;border-color:#E5A39C!important}.lanc188-cel{position:relative}.lanc188-cel::after{content:"*";position:absolute;top:1px;right:7px;color:#B42318;font-weight:800;font-size:15px;line-height:1;pointer-events:none}
+.field.lanc188-cel::after{top:0;right:4px}.lanc-money.lanc188-cel{background:#FDECEA;border-radius:2px}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.189 (Rafael, 04/12 11:52) · Estatística de Passageiros × Conferência
+   1. A Conferência só alimenta a Estatística (Banco de Dados) depois de APROVADA pelo administrador ou proprietário;
+      fechamento pendente não entra. Rejeitar ou excluir um fechamento tira da Estatística as viagens que ele criou
+      (as importadas da planilha ficam). Viagem retirada de um fechamento aprovado também sai.
+   2. Banco de Dados: a linha principal (Ticket Agência · Fechamento do Motorista · Gratuidades) é sempre a soma dos
+      trechos — não se digita nela; lança-se em "Trechos", como na Conferência.
+   3. Viagem que veio da Conferência fica só leitura no Banco de Dados, com o selo do fechamento: "Trechos" abre o
+      fechamento na Conferência. Viagem sem Conferência (manual ou importada) continua editável; o nº do Relatório deixa
+      de travar a gravação — vira aviso.
+   4. Excluir: fechamento excluído na Conferência apaga os Relatórios de Viagem que ele registrou; Relatório de Viagem
+      excluído tira a viagem do fechamento (se o fechamento for só essa viagem, ele é excluído) e da Estatística.
+   ===================================================================== */
+const PX189 = { solto: false };
+function px189Prot(x) { const m = String((x && x.Observacoes) || "").match(/Conferência\s+(\S+)/); return m && x.Origem !== "Importação" ? m[1] : ""; }
+function px189Fech(prot) { return (AG_VEN_STATE.itens || []).find(y => y.Title === prot) || null; }
+function px189Chave(E, v, data) { const serv = rvServDoRot(v.l); if (!serv) return ""; const sen = v.sen || agv169Sentido(v.l, v.h) || "Ida", hora = erpHoraNorm ? erpHoraNorm(v.h) : v.h; return `${data}|${serv}|${hora}|${sen}`; }
+const px189ChaveX = y => `${lancDataIso(y.Data)}|${y.Servico}|${paxHoraPura(y)}|${y.Sentido || "Ida"}`;
+async function px189ApagarPax(fn, motivo) {   /* apaga da Estatística as viagens que satisfazem fn (só as criadas pela Conferência) */
+  try { if (!PAX_STATE.ready || PAX_STATE.list === undefined) await loadPax(); } catch (e) { return 0; }
+  if (!PAX_STATE.list) return 0;
+  const alvo = (PAX_STATE.itens || []).filter(y => y.Origem !== "Importação" && fn(y)); let n = 0;
+  for (const y of alvo) { try { await px178Escrever(() => graph(`/sites/${PAX_STATE.site.id}/lists/${PAX_STATE.list.id}/items/${y._id}`, { method: "DELETE" })); PAX_STATE.itens = PAX_STATE.itens.filter(z => z !== y); n++; } catch (e) { console.warn("px189", e); } }
+  if (n) toast(`Estatística de Passageiros: ${n} viagem(ns) retirada(s) (${motivo}).`, 6000);
+  return n;
+}
+/* 1 · só aprovado alimenta; viagem retirada sai */
+{ const a0 = px178Alimentar; px178Alimentar = async function (E, cab, prot) {
+    const x = prot ? px189Fech(prot) : null;
+    if (x && x.Status !== "Aprovado") return;   /* pendente ou rejeitado: a Estatística espera a aprovação */
+    const r = await a0.apply(this, arguments);
+    try { if (x && x.Status === "Aprovado") { const data = lancDataIso(cab.Data), chaves = new Set((E.linhas || []).filter(v => agv169EhVg(v) && v.l && v.h).map(v => px189Chave(E, v, data)).filter(Boolean)); await px189ApagarPax(y => px189Prot(y) === prot && !chaves.has(px189ChaveX(y)), `viagens retiradas do fechamento ${prot}`); } } catch (e) { console.warn("px189 sync", e); }
+    return r; }; }
+{ const g0 = lancGravar; lancGravar = async function (campos, msgOk) {
+    const E = LANC_ED, ehVen = E && E.k === "agven", x = ehVen && E.id ? LANC.agven.state.itens.find(y => String(y._id) === E.id) : null, prot = (campos && campos.Title) || (x && x.Title) || "";
+    const r = await g0.apply(this, arguments);
+    try { if (ehVen && campos && campos.Status === "Rejeitado" && prot) await px189ApagarPax(y => px189Prot(y) === prot, `fechamento ${prot} rejeitado`); } catch (e) { console.warn("px189 rej", e); }
+    return r; }; window.lancGravar = lancGravar; }
+/* 4 · exclusões integradas */
+async function px189ApagarRV(ids, motivo) {
+  try { if (!MRV.ready && MRV.list === undefined) await mrvCarregar(); } catch (e) { return 0; } if (!MRV.list) return 0; let n = 0;
+  for (const id of ids) { const x = MRV.itens.find(y => y.Title === id); if (!x) continue; try { await mrvEscrever(() => graph(`/sites/${MRV.site.id}/lists/${MRV.list.id}/items/${x._id}`, { method: "DELETE" })); MRV.itens = MRV.itens.filter(y => y !== x); n++; } catch (e) { console.warn("px189 rv", e); } }
+  if (n) toast(`${n} Relatório(s) de Viagem excluído(s) junto (${motivo}); as fotos continuam na biblioteca.`, 6000);
+  return n;
+}
+{ const x0 = window.lancExcluir; window.lancExcluir = async function (k, id) {
+    const d = LANC[k], x = d && d.state.itens.find(y => String(y._id) === String(id)), antes = x ? Object.assign({}, x) : null;
+    const r = await x0.apply(this, arguments);
+    try { if (k === "agven" && antes && !d.state.itens.some(y => String(y._id) === String(id))) { const prot = antes.Title || ""; const ids = [...new Set(lancLinhasJson(antes.Linhas).filter(o => o && o.vg && rvEhId(o.rid)).map(o => o.rid))];
+        await px189ApagarPax(y => px189Prot(y) === prot, `fechamento ${prot} excluído`); await px189ApagarRV(ids, `fechamento ${prot} excluído`); if ($("mrvBody")) mrvPintar(); } } catch (e) { console.warn("px189 excluir", e); }
+    return r; }; }
+{ const m0 = window.mrvExcluir; window.mrvExcluir = async function (id) {
+    const x = MRV.itens.find(y => y._id === String(id)), rid = x && x.Title;
+    const r = await m0.apply(this, arguments);
+    try { if (!rid || MRV.itens.some(y => y._id === String(id))) return r;
+      try { if (!AG_VEN_STATE.ready) await loadAgVen(); } catch (e) {}
+      const fechs = (AG_VEN_STATE.itens || []).filter(y => y.Status !== "Rejeitado" && lancLinhasJson(y.Linhas).some(o => o && o.vg && o.rid === rid));
+      for (const y of fechs) {
+        if (y.Status === "Aprovado" && !lancAprovador("ag_conc")) { toast(`O fechamento ${y.Title} está aprovado: a viagem ${rid} só sai de lá por administrador ou proprietário.`, 8000); continue; }
+        const d = LANC.agven, lido = d.ler(y), vgs = lido.linhas.filter(agv169EhVg), alvo = vgs.find(v => v.rid === rid); if (!alvo) continue;
+        const st = d.state; await lancCols(d);
+        if (vgs.length <= 1) { await lancEscreverVen(() => graph(`/sites/${st.site.id}/lists/${st.list.id}/items/${y._id}`, { method: "DELETE" })); st.itens = st.itens.filter(z => z !== y); toast(`Fechamento ${y.Title} excluído junto: era só a viagem ${rid}.`, 6000); }
+        else { const linhas = lido.linhas.filter(l => l !== alvo && l.vk !== alvo.vg).filter(l => !d.linhaVaziaQ(l) || agv169EhVg(l)); const E0 = LANC_ED; LANC_ED = { k: "agven", id: String(y._id), cab: lido.cab, linhas, obs: lido.obs, base: "{}" }; let campos; try { campos = d.gravar(lido.cab, linhas, lido.obs); } finally { LANC_ED = E0; }
+          campos.Historico = ((y.Historico ? y.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · viagem ${rid} retirada (Relatório de Viagem excluído)`); lancFiltrarCampos(d, campos); PX178.viaGravar = true; try { await lancEscreverVen(() => SP.update(st.site.id, st.list.id, y._id, campos)); } finally { PX178.viaGravar = false; } Object.assign(y, campos); toast(`Viagem ${rid} retirada do fechamento ${y.Title}.`, 6000); }
+      }
+      await px189ApagarPax(z => z.Relatorio === rid, `Relatório ${rid} excluído`);
+      if ($("agVenBody")) lancPaint("agven");
+    } catch (e) { console.warn("px189 mrv", e); toast("Relatório excluído, mas a Conferência não foi atualizada: " + e.message, 8000); }
+    return r; }; }
+async function lancEscreverVen(fn) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "ag_conc"; session.pagAtual = "ag_conc.ven"; try { return await fn(); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path) { try { const st = AG_VEN_STATE; if (st.list && String(path || "").includes(st.list.id) && session.modAtual === "ag_conc") { const m0 = session.modAtual, p0 = session.pagAtual; const ok = ["editar", "proprietario"].includes(pagNivel("pax", "conf")); if (ok) { session.modAtual = "pax"; session.pagAtual = "pax.conf"; } try { return g0.apply(this, arguments); } finally { session.modAtual = m0; session.pagAtual = p0; } } } catch (e) {} return g0.apply(this, arguments); }; }
+/* 2 e 3 · Banco de Dados: soma fixa e viagens da Conferência só leitura */
+function px189Conf(l) { if (!l || !l.id) return ""; const x = (PAX_STATE.itens || []).find(i => i._id === String(l.id)); return x ? px189Prot(x) : ""; }
+window.px189Abrir = prot => { const x = px189Fech(prot); if (!x) { toast(`Fechamento ${prot} não encontrado na Conferência.`); return; } paxTab("conf"); setTimeout(() => { try { lancAbrir("agven", String(x._id)); } catch (e) {} }, 700); };
+{ const h0 = paxLoteHtml; paxLoteHtml = function () {
+    const t = tpl165(h0.apply(this, arguments)), c = t.content, L = PAX_UI.lote;
+    c.querySelectorAll(".px2-row[data-i] input.px2-n").forEach(inp => { inp.readOnly = true; inp.tabIndex = -1; inp.classList.add("px2-soma"); inp.title = "Soma dos trechos: lance em Trechos"; });
+    c.querySelectorAll(".px2-row[data-i]").forEach(row => { const l = L && L.linhas[Number(row.dataset.i)], prot = px189Conf(l); if (!prot) return; row.classList.add("px189-conf"); row.dataset.prot = prot;
+      const rel = row.querySelector('input[data-k="rel"]'); if (rel) rel.insertAdjacentHTML("afterend", `<span class="px189-tag" title="Lançado pela Conferência ${esc(prot)} (aprovada)">${esc(prot)}</span>`); });
+    return t.innerHTML; }; }
+function px189Pintar() { document.querySelectorAll("#paxLoteGrid .px2-row.px189-conf").forEach(row => { const prot = row.dataset.prot || ""; row.querySelectorAll("input, select").forEach(el => { el.disabled = true; });
+    const bt = row.querySelector(".px2-btr"); if (bt && !bt.classList.contains("px189-bt")) { bt.setAttribute("onclick", `px189Abrir(${jsArg(prot)})`); bt.title = `Veio do fechamento ${prot}: edite na Conferência`; bt.classList.add("px189-bt"); } if (bt) bt.textContent = "Conferência"; }); }
+{ const p0 = paintPax; paintPax = function () { const r = p0.apply(this, arguments); try { if (PAX_STATE.tab === "lancar") { px189Pintar(); setTimeout(px189Pintar, 400); } } catch (e) {} return r; }; window.paintPax = paintPax; }
+{ const ok0 = rvRelOk; rvRelOk = function () { if (PX189.solto) return true; return ok0.apply(this, arguments); }; }
+{ const s0 = window.paxLoteSalvar; window.paxLoteSalvar = async function () {
+    const L = PAX_UI.lote; let aviso = 0; try { if (L) aviso = L.linhas.filter(l => ["novo", "alt"].includes(paxLoteSt(l)) && !px189Conf(l) && !rvRelOk(rvRelNorm(l.rel))).length; } catch (e) {}
+    PX189.solto = true; try { const r = await s0.apply(this, arguments); if (aviso) toast(`${aviso} viagem(ns) gravada(s) sem o nº do Relatório — complete quando o documento chegar.`, 7000); return r; } finally { PX189.solto = false; } }; }
+(() => { const st = document.createElement("style"); st.textContent = `.px2 .px2-row.px189-conf{background:#F7F9FC}.px2 .px2-row.px189-conf .lanc-in:disabled{background:#F3F5F9;color:#3A3D45;opacity:1}
+.px2 .px189-tag{display:block;margin-top:2px;background:#E8EEF8;color:#1E3A6E;font-size:8.5px;font-weight:800;padding:2px 3px;border-radius:2px;white-space:nowrap;letter-spacing:0;text-align:center;overflow:hidden;text-overflow:ellipsis}.px2 .px2-btr.px189-bt{color:#1E3A6E;border-color:#C9D5EA}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.190 (Rafael, 04/12 11:52) · Movimento Diário: menu e integração · Controle de Talões como página
+   Módulo
+   - Abas: Conferência · Relatório de Viagem · Movimento de Caixa · Controle de Talões · RNC · Indicadores · Banco de
+     Dados. Arrecadação sai do menu (o módulo continua no endereço antigo, só para quem tinha). "Opções" sai do
+     Movimento de Caixa e da Conferência (as opções ficam no SharePoint — ERP — Parâmetros, chave "agencia").
+   - A descrição da aba vai para baixo do título "Movimento Diário", acima do menu.
+   - Relatório de Viagem: sem a coluna "Conferência" (tudo nasce na Conferência: ao lançar, a linha aparece aqui);
+     "Sem conferência" sai dos cartões. Folha em Branco: "Caixa / Colaborador(a)".
+   - Controle de IDs › Zerar sequência: os IDs excluídos continuam excluídos (antes voltavam).
+   Controle de Talões (aba própria; lista "Movimento Diário — Talões" com as colunas novas Viagem e Comentários —
+   rode Configuração › Executar tudo)
+   - Linha principal como na Conferência: ID da viagem (só o número vira NMB-AA-nnn), Talão (só o número vira
+     NMB-T-nnn), Motorista, Situação, Nº inicial, Nº final, Linha, Registro, Entrega, Retorno, Observações —
+     títulos sem quebra e tudo centralizado. Abaixo, a lista do primeiro ao último número com Situação e Ocorrência.
+   - Comentários com nome e data: editar e excluir pelo administrador ou pelo autor; espaço entre eles e a caixa nova.
+   - Excluir funciona (administrador ou proprietário; quem edita exclui o que não está Em Operação).
+   - Integração com a Conferência: ao gravar um fechamento (mesmo pendente), cada trecho com Talão nº inicial/final
+     vira/atualiza um talão NMB-T-nnn com o ID da viagem, motorista, linha e data de entrega.
+   ===================================================================== */
+/* --- menu --- */
+MD167.top = [["conf", "Conferência"], ["rv", "Relatório de Viagem"], ["caixa", "Movimento de Caixa"], ["tal", "Controle de Talões"], ["rnc", "RNC"], ["ind", "Indicadores"], ["bd", "Banco de Dados"]];
+MD167.novas = ["rv", "caixa", "tal", "arrec", "bd", "rnc", "mdpainel", "ind_mot", "ind_rnc"];
+{ const p0 = md167Pode; md167Pode = function (k) { if (k === "tal") return p0.call(this, "rv"); if (k === "arrec") return false; return p0.apply(this, arguments); }; }   /* Arrecadação sem aba: o endereço antigo volta a abrir o módulo próprio */
+{ const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments); try { if ((k === "agven" || k === "agmov") && session.modAtual === "pax") document.querySelectorAll(`#${LANC[k].actId} button, #paxBody .md176-acts button`).forEach(b => { if (b.textContent.trim() === "Opções") b.remove(); }); } catch (e) {} return r; }; window.lancPaint = lancPaint; }
+{ const a0 = md176Arrumar; md176Arrumar = function (body) { const r = a0.apply(this, arguments); try { const desc = body.querySelector(".md176-desc"), topo = body.querySelector(":scope > .op-topo"); if (desc && topo) { if (topo.previousElementSibling !== desc) topo.before(desc); desc.classList.add("md190-desc"); } } catch (e) {} return r; }; }
+(() => { const st = document.createElement("style"); st.textContent = `.md176-desc.md190-desc{padding:0 0 12px;margin-top:-6px}.md176-desc.md190-desc .sup{font-size:13.5px;color:#3A3D45}`; document.head.appendChild(st); })();
+/* --- Relatório de Viagem: sem a coluna Conferência; cartões --- */
+{ const p0 = mrvPintar; mrvPintar = function () { const r = p0.apply(this, arguments); try { const body = $("mrvBody"); if (!body) return r;
+    const tab = body.querySelector("table.cap-table"); if (tab) { const ths = tab.querySelectorAll("thead th"); let idx = -1; ths.forEach((th, i) => { if (/^Conferência$/i.test(th.textContent.trim())) idx = i; }); if (idx >= 0) { ths[idx].remove(); tab.querySelectorAll("tbody tr").forEach(tr => { const td = tr.children[idx]; if (td) td.remove(); }); } }
+    const k = body.querySelectorAll(".cap-kpis .kpi"); k.forEach(el => { if (/Sem conferência/i.test(el.textContent)) el.remove(); });
+    const a = $("mrvActions"); if (a) a.querySelectorAll(".tal-bt").forEach(b => b.remove());
+  } catch (e) {} return r; }; window.mrvPintar = mrvPintar; }
+{ const d0 = window.printDocHtml; if (typeof d0 === "function") window.printDocHtml = function (o) { try { if (o && typeof o.html === "string") o.html = o.html.replace(/Caixa \/ colaborador\(a\)/g, "Caixa / Colaborador(a)"); } catch (e) {} return d0.apply(this, arguments); }; }
+{ const p0 = printDoc; printDoc = function (o) { try { if (o && typeof o.html === "string") o.html = o.html.replace(/Caixa \/ colaborador\(a\)/g, "Caixa / Colaborador(a)"); } catch (e) {} return p0.apply(this, arguments); }; window.printDoc = printDoc; }
+/* --- Controle de IDs: zerar mantém as exclusões --- */
+window.rvIdsZerar = async () => {
+  if (!session.n1) { toast("Só administrador zera a numeração."); return; }
+  if (!(await erpConfirmar({ titulo: "Zerar a sequência de IDs", html: `<p>A numeração volta ao <b>001</b> e as faixas impressas guardadas somem do Controle de IDs. Os IDs que já estão em fechamentos da Conferência continuam aparecendo por lá; os IDs excluídos continuam excluídos.</p><p>Folhas já impressas com ID podem repetir número: use só depois de recolher as antigas.</p>`, sim: "Zerar", perigo: true }))) return;
+  try { await erpParamGravar("rv_ids", { ult: {}, faixas: [], zerado: { em: new Date().toISOString(), por: lancQuem() } });
+    try { const ed = await rvEdLer(); const ids = {}; Object.entries(ed.ids || {}).forEach(([id, o]) => { if (o && o.del) ids[id] = { del: o.del, com: o.com || [] }; }); await erpParamGravar("rv_ids_ed", { ids }); } catch (e) {}
+    RVR.ed = null; toast("Sequência zerada: o próximo ID é 001."); RVR.f = ""; await rvIdsAbrir(); } catch (e) { toast("Não foi possível zerar: " + e.message, 8000); }
+};
+/* --- Controle de Talões: lista --- */
+LISTS.md_tal.columns.push({ name: "Viagem", displayName: "ID da viagem", text: { allowMultipleLines: false, maxLength: 20 } }, { name: "Comentarios", displayName: "Comentários (JSON)", text: { allowMultipleLines: true, textType: "plain" } });
+SETUP_TEXT.md_tal = `Cria no site Agentes a lista "Movimento Diário — Talões" (vazia) e as colunas novas Viagem e Comentários: controle dos talões de passagem (faixa de números, ID da viagem, situação, motorista, datas, a situação de cada número e os comentários). Usada em Movimento Diário › Controle de Talões.`;
+const TAL190 = { ed: null, com: null, comEd: null, f: "" };
+const TAL190_PRE = "NMB-T-";
+function tal190Titulo(v) { const s = String(v || "").trim().toUpperCase(); if (!s) return ""; if (/^\d+$/.test(s)) return TAL190_PRE + s; if (/^T-?\d+$/.test(s)) return TAL190_PRE + s.replace(/^T-?/, ""); return s; }
+async function tal190Cols() { if (TAL._cols || !TAL.list) return TAL._cols || null; try { const cs = await graphAll(`/sites/${TAL.site.id}/lists/${TAL.list.id}/columns?$select=name`); TAL._cols = new Set(cs.map(c => c.name)); } catch (e) { TAL._cols = null; } return TAL._cols; }
+function tal190Filtra(f) { const c = TAL._cols; if (!c) return f; Object.keys(f).forEach(k => { if (k !== "Title" && !c.has(k)) delete f[k]; }); return f; }
+const tal190Pode = () => talEdita();
+function tal190PodeExcluir(x) { return talAdm() || (talEdita() && x && x.Situacao !== "Em Operação"); }
+function tal190ComLer(x) { try { const v = JSON.parse((x && x.Comentarios) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+MD167.render.tal = function (body) {
+  body.innerHTML = `${md167Topo()}<div class="md167-conf"><div class="px133-bar"><span class="sup">Talões de passagem: ID da viagem, faixa de números, motorista, situação e a situação de cada número; os trechos da Conferência com talão entram aqui sozinhos</span><span class="grow"></span><div class="page-actions" id="talActions"></div></div><div id="talPage"><div class="cap-empty"><p>Carregando…</p></div></div></div>`;
+  Promise.all([talCarregar(true), (typeof PX11 !== "undefined" && !PX11.cad) ? px11Cad().catch(() => {}) : Promise.resolve(), MRV.ready ? Promise.resolve() : mrvCarregar().catch(() => {})]).then(() => tal190Pintar()).catch(e => { const b = $("talPage"); if (b) b.innerHTML = `<div class="cap-empty"><h3>Não foi possível carregar</h3><p>${esc(e.message)}</p></div>`; });
+};
+window.talAbrir = async () => { paxTab("tal"); };
+function tal190Pintar() {
+  const body = $("talPage"), acts = $("talActions"); if (!body) return;
+  if (TAL190.ed) { tal190Editor(); return; }
+  if (acts) acts.innerHTML = `<button class="btn ghost" onclick="talImprimir()">Imprimir</button>${tal190Pode() && TAL.ready ? `<button class="btn primary" onclick="tal190Novo()">+ Novo Talão</button>` : ""}`;
+  if (!TAL.ready) { body.innerHTML = `<div class="cap-empty"><h3>A lista "Movimento Diário — Talões" ainda não existe</h3><p>Rode Sistema › Configuração › "Executar tudo na ordem" (site Agentes).</p></div>`; return; }
+  const its = TAL.itens.slice().sort((a, b2) => String(b2.DataRegistro || "").localeCompare(String(a.DataRegistro || "")) || Number(b2.NumInicial || 0) - Number(a.NumInicial || 0)), n = k => its.filter(x => (x.Situacao || "") === k).length;
+  const vis = its.filter(x => !TAL190.f || (x.Situacao || "") === TAL190.f), dt = v => v ? esc(fmtDate(lancDataIso(v))) : "—";
+  body.innerHTML = `<div class="cap-kpis cap-kpis-6">${[["", "Talões", its.length, "registrados"], ["Em Operação", "Em Operação", n("Em Operação"), "com motorista", "pago"], ["Estoque", "Estoque", n("Estoque"), "a entregar"], ["Finalizado", "Finalizados", n("Finalizado"), "devolvidos"], ["Perdido", "Perdidos", n("Perdido"), "", "venc"], ["Cancelado", "Cancelados", n("Cancelado"), ""]].map(([k, l, v, s, c]) => `<button class="kpi ${c || ""} ${TAL190.f === k ? "on" : ""}" onclick="TAL190.f = TAL190.f === '${k}' ? '' : '${k}'; tal190Pintar()"><div class="lbl">${l}</div><div class="val">${v}</div><div class="sub">${s}</div></button>`).join("")}</div>
+    ${vis.length ? `<div class="table-wrap"><table class="cap-table lanc-lista tal190-t"><thead><tr><th>ID da viagem</th><th>Talão</th><th>Motorista</th><th>Situação</th><th>Nº inicial</th><th>Nº final</th><th>Linha</th><th>Registro</th><th>Entrega</th><th>Retorno</th><th>Em branco</th><th>Usados</th><th>Canc. · Extr.</th><th>Observações</th><th></th></tr></thead><tbody>${vis.map(x => { const r = talResumo(x); return `<tr onclick="tal190Abrir(${jsArg(x._id)})" title="Abrir"><td class="nw"><b>${esc(x.Viagem || "—")}</b></td><td class="nw"><b>${esc(x.Title || "")}</b></td><td>${esc(x.Motorista || "—")}</td><td class="nw">${talPill(x.Situacao)}</td><td>${esc(String(x.NumInicial ?? ""))}</td><td>${esc(String(x.NumFinal ?? ""))}</td><td class="nw">${esc(x.Linha || "—")}</td><td class="nw">${dt(x.DataRegistro)}</td><td class="nw">${dt(x.DataEntrega)}</td><td class="nw">${dt(x.DataRetorno)}</td><td>${r.branco}</td><td>${r.usados}</td><td>${r.canc} · ${r.extr}</td><td class="sup tal190-obs">${esc(String(x.Observacoes || "").slice(0, 50))}</td><td class="act nw">${tal190PodeExcluir(x) ? `<button class="btn mini ghost danger" onclick="event.stopPropagation(); tal190Excluir(${jsArg(x._id)})">Excluir</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>` : `<div class="cap-empty"><h3>Nenhum talão${TAL190.f ? " nesta situação" : ""}</h3><p>${tal190Pode() ? 'Clique em "+ Novo Talão" ou lance o talão nos trechos da Conferência.' : ""}</p></div>`}
+    <p class="cap-dica">Talão = faixa de números entregue ao motorista; "NMB-T-" + nº inicial quando o nome não é informado. Excluir: administrador ou proprietário (quem edita exclui o que não está Em Operação).</p>`;
+}
+window.tal190Abrir = id => { const x = TAL.itens.find(y => y._id === String(id)); if (!x) return; TAL190.ed = { id: x._id, f: { Viagem: x.Viagem || "", Title: x.Title || "", Motorista: x.Motorista || "", Situacao: x.Situacao || "Estoque", NumInicial: x.NumInicial ?? "", NumFinal: x.NumFinal ?? "", Linha: x.Linha || "", DataRegistro: lancDataIso(x.DataRegistro) || "", DataEntrega: lancDataIso(x.DataEntrega) || "", DataRetorno: lancDataIso(x.DataRetorno) || "", Observacoes: x.Observacoes || "" }, it: talItens(x) }; TAL190.comEd = null; tal190Pintar(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+window.tal190Novo = () => { if (!tal190Pode()) { toast("Seu acesso não permite registrar talões."); return; } TAL190.ed = { id: null, f: { Viagem: "", Title: "", Motorista: "", Situacao: "Estoque", NumInicial: "", NumFinal: "", Linha: "", DataRegistro: todayISO(), DataEntrega: "", DataRetorno: "", Observacoes: "" }, it: {} }; tal190Pintar(); };
+window.tal190Voltar = () => { TAL190.ed = null; tal190Pintar(); };
+const TAL190_GRID = "gap:7px;grid-template-columns:30px 112px 112px minmax(150px,1.4fr) 124px 82px 82px 84px 118px 118px 118px minmax(140px,1fr)";
+function tal190Editor() {
+  const E = TAL190.ed, x = E.id ? TAL.itens.find(y => y._id === E.id) : null, f = E.f, ro = !tal190Pode(), dis = ro ? "disabled" : "", acts = $("talActions"), body = $("talPage");
+  if (acts) acts.innerHTML = "";
+  const cad = (typeof PX11 !== "undefined" && PX11.cad) || { mot: [] }, mots = cad.mot && cad.mot.length ? cad.mot : lancMotoristas().mot.map(m => m.Title), linhas = rs158Linhas().map(l => l.cod);
+  const sel = (k, v, ops, ph) => { const ls = (ops || []).slice(); if (v && !ls.includes(v)) ls.unshift(v); return `<select class="lanc-in lanc-sel" data-tk="${k}" ${dis} aria-label="${k}"><option value="">${ph}</option>${ls.map(o => `<option ${o === v ? "selected" : ""} value="${esc(o)}">${esc(o)}</option>`).join("")}</select>`; };
+  const inp = (k, v, ph, extra) => `<input class="lanc-in" data-tk="${k}" value="${esc(v === 0 || v ? String(v) : "")}" placeholder="${esc(ph || "")}" ${extra || ""} ${dis}>`;
+  const cel = (l, h) => `<div class="lanc-cell" data-l="${esc(l)}">${h}</div>`;
+  const nums = talNums({ NumInicial: f.NumInicial, NumFinal: f.NumFinal }), ed = !ro && !["Finalizado", "Cancelado"].includes(f.Situacao);
+  const numsHtml = nums.length ? `<div class="lanc-grid tal190-nums"><div class="lanc-row lanc-head" style="grid-template-columns:30px 90px 190px 1fr"><div></div><div>Nº</div><div>Situação</div><div>Ocorrência</div></div>${nums.map(n => { const o = E.it[n] || {}; return `<div class="lanc-row tal190-n ${esc((o.s || "Em branco").replace(/\s/g, "-").toLowerCase())}" style="grid-template-columns:30px 90px 190px 1fr" data-n="${n}"><div class="lanc-idx">↳</div><div class="lanc-calc forte tal190-num">${n}</div>${cel("Situação", `<select class="lanc-in lanc-sel tal190-s" data-n="${n}" ${ed ? "" : "disabled"}>${TAL_ITEM.map(s => `<option ${s === (o.s || "Em branco") ? "selected" : ""}>${s}</option>`).join("")}</select>`)}${cel("Ocorrência", `<input class="lanc-in tal190-oc" data-n="${n}" value="${esc(o.oc || "")}" placeholder="ocorrência (opcional)" maxlength="80" ${ed ? "" : "disabled"}>`)}</div>`; }).join("")}</div>` : `<div class="sup" style="padding:8px 12px">Informe o nº inicial e o nº final para listar os números${nums.length === 0 && f.NumInicial !== "" && f.NumFinal !== "" ? " (faixa inválida ou acima de 2000 números)" : ""}.</div>`;
+  const hist = x && x.Historico ? `<details class="lanc-hist"><summary>Histórico do registro</summary><pre>${esc(x.Historico)}</pre></details>` : "";
+  body.innerHTML = `<div class="lanc-ed tal190-ed">
+    <div class="lanc-top"><button type="button" class="btn ghost" onclick="tal190Voltar()">← Voltar</button><div class="lanc-tit"><h2>${x ? `Talão ${esc(x.Title || "")}` : "Novo Talão"}</h2><span class="sup">${ro ? "Seu acesso a esta página é só de leitura." : "Preencha a linha do talão e marque os números abaixo; salve ao terminar."}</span></div><span class="grow"></span>${x ? talPill(x.Situacao) : lancPill("Rascunho")}</div>
+    <section class="lanc-card tal190-card"><div class="lanc-card-h"><h3>Talão</h3><span class="sup">ID da viagem: só o número vira NMB-${String(f.DataRegistro || todayISO()).slice(2, 4)}-nnn · Talão: só o número vira NMB-T-nnn</span></div>
+      <div class="lanc-grid"><div class="lanc-row lanc-head tal190-h" style="${TAL190_GRID}"><div>#</div><div>ID da viagem</div><div>Talão</div><div>Motorista</div><div>Situação</div><div>Nº inicial</div><div>Nº final</div><div>Linha</div><div>Registro</div><div>Entrega</div><div>Retorno</div><div>Observações</div></div>
+        <div class="lanc-row tal190-row" style="${TAL190_GRID}"><div class="lanc-idx">1</div>${cel("ID da viagem", inp("Viagem", f.Viagem, "NMB-…", 'maxlength="14"'))}${cel("Talão", inp("Title", f.Title, "NMB-T-…", 'maxlength="20"'))}${cel("Motorista", sel("Motorista", f.Motorista, mots, mots.length ? "—" : "sem cadastro"))}${cel("Situação", sel("Situacao", f.Situacao, TAL_SIT, "—"))}${cel("Nº inicial", inp("NumInicial", f.NumInicial, "0", 'inputmode="numeric"'))}${cel("Nº final", inp("NumFinal", f.NumFinal, "0", 'inputmode="numeric"'))}${cel("Linha", sel("Linha", f.Linha, linhas, "—"))}${cel("Registro", inp("DataRegistro", f.DataRegistro, "", 'type="date"'))}${cel("Entrega", inp("DataEntrega", f.DataEntrega, "", 'type="date"'))}${cel("Retorno", inp("DataRetorno", f.DataRetorno, "", 'type="date"'))}${cel("Observações", inp("Observacoes", f.Observacoes, "opcional", 'maxlength="255"'))}</div></div></section>
+    <section class="lanc-card"><div class="lanc-card-h"><h3>Números do talão</h3><span class="sup">${nums.length} número(s) · Em branco · Usado · Cancelado · Extraviado${ed ? ` · <button type="button" class="btn mini" onclick="tal190Marcar('Usado')">Marcar todos como usados</button> <button type="button" class="btn mini ghost" onclick="tal190Marcar('Em branco')">Limpar</button>` : ""}</span></div>${numsHtml}</section>
+    ${x ? `<section class="lanc-card"><h3>Comentários</h3><div id="tal190Com">${tal190ComHtml(x)}</div></section>` : ""}
+    ${hist ? `<section class="lanc-card">${hist}</section>` : ""}
+    <div class="err-msg" id="talErr" role="alert" style="display:none"></div>
+    <div class="lanc-acts">${x && tal190PodeExcluir(x) ? `<button type="button" class="btn danger-ghost" onclick="tal190Excluir(${jsArg(x._id)})">Excluir</button>` : ""}${ro ? "" : `<button type="button" class="btn ghost" onclick="tal190Voltar()">${x ? "Descartar alterações" : "Cancelar"}</button>`}<span class="grow"></span>${ro ? "" : `<button type="button" class="btn primary" id="tal190Salvar" onclick="tal190Salvar()">${x ? "Salvar" : "Registrar talão"}</button>`}</div></div>`;
+  body.querySelectorAll("[data-tk]").forEach(el => { const k = el.dataset.tk; const ler = () => { f[k] = el.value; if (k === "NumInicial" || k === "NumFinal") { f[k] = el.value.replace(/\D+/g, ""); if (el.value !== f[k]) el.value = f[k]; } }; el.addEventListener("input", ler); el.addEventListener("change", () => { ler(); if (k === "NumInicial" || k === "NumFinal" || k === "Situacao") { tal190Colhe(); setTimeout(() => { if (TAL190.ed === E) tal190Pintar(); }, 0); } });
+    if (k === "Viagem") el.addEventListener("blur", () => { const n = rvRelNorm(el.value, f.DataRegistro || todayISO()); if (n && rvEhId(n)) { el.value = n; f.Viagem = n; } });
+    if (k === "Title") el.addEventListener("blur", () => { const t = tal190Titulo(el.value); el.value = t; f.Title = t; });
+    if (k === "NumInicial") el.addEventListener("blur", () => { const nf = body.querySelector('[data-tk="NumFinal"]'); if (nf && !nf.value && f.NumInicial) { nf.value = f.NumInicial; f.NumFinal = f.NumInicial; } const t = body.querySelector('[data-tk="Title"]'); if (t && !t.value && f.NumInicial) { t.value = TAL190_PRE + f.NumInicial; f.Title = t.value; } }); });
+}
+function tal190Colhe() { const E = TAL190.ed, body = $("talPage"); if (!E || !body) return; const it = {}; body.querySelectorAll("select.tal190-s").forEach(sel => { const n = sel.dataset.n, oc = (body.querySelector(`input.tal190-oc[data-n="${n}"]`) || {}).value || "", o = {}; if (sel.value !== "Em branco") o.s = sel.value; if (oc.trim()) o.oc = oc.trim().slice(0, 80); if (Object.keys(o).length) it[n] = o; }); if (body.querySelector("select.tal190-s")) E.it = it; }
+window.tal190Marcar = s => { const body = $("talPage"); if (!body) return; body.querySelectorAll("select.tal190-s").forEach(el => { el.value = s; const row = el.closest(".tal190-n"); if (row) row.className = `lanc-row tal190-n ${s.replace(/\s/g, "-").toLowerCase()}`; }); };
+window.tal190Salvar = async () => {
+  const E = TAL190.ed; if (!E || !tal190Pode()) return; tal190Colhe(); const f = E.f, x = E.id ? TAL.itens.find(y => y._id === E.id) : null;
+  const err = (m, k) => { const el = $("talErr"); if (el) { el.style.display = "block"; el.textContent = m; } toast("Não foi salvo: " + m, 7000); const c = k && document.querySelector(`#talPage [data-tk="${k}"]`); if (c) lanc188Marca(c); return false; };
+  lanc188Limpar(); const el = $("talErr"); if (el) el.style.display = "none";
+  const de = Number(f.NumInicial), ate = Number(f.NumFinal === "" ? f.NumInicial : f.NumFinal);
+  if (f.NumInicial === "" || !(de >= 0)) return err("Informe o nº inicial.", "NumInicial"); if (!(ate >= de)) return err("O nº final é menor que o inicial.", "NumFinal"); if (ate - de > 2000) return err("Faixa grande demais (até 2000 números por talão).", "NumFinal");
+  const tit = tal190Titulo(f.Title) || (TAL190_PRE + de); f.Title = tit;
+  if (f.Viagem) { const n = rvRelNorm(f.Viagem, f.DataRegistro || todayISO()); if (!n || !rvEhId(n)) return err(`ID da viagem como NMB-${String(f.DataRegistro || todayISO()).slice(2, 4)}-012 (ou só o número).`, "Viagem"); f.Viagem = n; }
+  if (TAL.itens.some(y => y !== x && y.Title === tit)) return err(`Já existe o talão ${tit}.`, "Title");
+  const sobre = TAL.itens.find(y => y !== x && (y.Linha || "") === (f.Linha || "") && !["Cancelado", "Perdido"].includes(y.Situacao || "") && Number(y.NumInicial) <= ate && Number(y.NumFinal) >= de); if (sobre) return err(`Os números cruzam com o talão ${sobre.Title} (${sobre.NumInicial}–${sobre.NumFinal}).`, "NumInicial");
+  const campos = { Title: tit, Viagem: f.Viagem || null, Linha: f.Linha || null, NumInicial: de, NumFinal: ate, Situacao: f.Situacao || null, Motorista: f.Motorista || null, DataRegistro: f.DataRegistro || null, DataEntrega: f.DataEntrega || null, DataRetorno: f.DataRetorno || null, Observacoes: String(f.Observacoes || "").trim() || null, Itens: JSON.stringify(E.it || {}) };
+  const hist = `${lancAgora()} · ${lancQuem()} · ${x ? "editou" : "registrou"}${campos.Situacao ? " · " + campos.Situacao : ""}`;
+  const b = $("tal190Salvar"); if (b) { b.disabled = true; b.textContent = "Salvando…"; }
+  try { await tal190Cols();
+    if (x) { campos.Historico = (x.Historico ? x.Historico + "\n" : "") + hist; tal190Filtra(campos); await talEscrever(() => SP.update(TAL.site.id, TAL.list.id, x._id, campos)); Object.assign(x, campos); }
+    else { Object.assign(campos, { Autor: lancQuem(), Historico: hist }); tal190Filtra(campos); const r = await talEscrever(() => SP.create(TAL.site.id, TAL.list.id, campos)); TAL.itens.push(Object.assign({ _id: String((r && r.id) || "?") }, campos)); }
+    toast(x ? "Talão gravado." : `Talão ${tit} registrado.`); TAL190.ed = null; tal190Pintar(); return true;
+  } catch (e) { if (b) { b.disabled = false; b.textContent = x ? "Salvar" : "Registrar talão"; } return err("Não foi possível gravar: " + e.message); }
+};
+window.tal190Excluir = async id => { const x = TAL.itens.find(y => y._id === String(id)); if (!x || !tal190PodeExcluir(x)) { toast("Só administrador ou proprietário exclui um talão em operação."); return; }
+  if (!(await erpConfirmar({ titulo: "Excluir talão", html: `<p>Excluir o talão <b>${esc(x.Title)}</b> (${esc(String(x.NumInicial ?? ""))}–${esc(String(x.NumFinal ?? ""))})?</p><p class="sup">A exclusão não pode ser desfeita.</p>`, sim: "Excluir", perigo: true }))) return;
+  try { await talEscrever(() => graph(`/sites/${TAL.site.id}/lists/${TAL.list.id}/items/${x._id}`, { method: "DELETE" })); TAL.itens = TAL.itens.filter(y => y !== x); TAL190.ed = null; toast("Talão excluído."); tal190Pintar(); } catch (e) { toast("Não foi possível excluir: " + e.message, 8000); } };
+/* comentários */
+function tal190ComHtml(x) {
+  const L = tal190ComLer(x), eu = mrvComEu(), pode = h => talEdita() && (talAdm() || (h.e && eu && normEmail(h.e) === eu));
+  const itens = L.map((h, i) => ({ h, i })).reverse().map(({ h, i }) => { const quem = `<b>${esc(h.autor || "—")}</b> · <span class="sup">${esc(dtcFmt(h.data))}</span>${h.ed ? ` <span class="sup">· editado em ${esc(dtcFmt(h.ed.em))}</span>` : ""}`;
+    if (TAL190.comEd === i) return `<li><div class="pb-hist-top">${quem}</div><textarea class="lanc-in lanc-ta" id="tal190ComEd" rows="2" maxlength="1500">${esc(h.texto || "")}</textarea><div style="margin-top:6px"><button type="button" class="btn sm primary" onclick="tal190ComOk()">Ok</button> <button type="button" class="btn sm ghost" onclick="TAL190.comEd = null; tal190ComPintar()">Cancelar</button></div></li>`;
+    return `<li><div class="pb-hist-top">${quem}${pode(h) ? `<span class="pb-hist-acoes"><button type="button" class="btn-copy" title="Editar comentário" onclick="tal190ComEditar(${i})">✎</button><button type="button" class="btn-copy" title="Excluir comentário" onclick="tal190ComRemover(${i})">×</button></span>` : ""}</div><div class="pb-hist-txt">${esc(h.texto || "").replace(/\n/g, "<br>")}</div></li>`; }).join("");
+  return `${itens ? `<ul class="pb-hist tal190-hist">${itens}</ul>` : `<div class="sup" style="padding:6px 0 10px">Nenhum comentário ainda.</div>`}${talEdita() ? `<textarea class="lanc-in lanc-ta tal190-nova" id="tal190ComNova" rows="2" maxlength="1500" placeholder="Escreva um comentário (fica com seu nome e a data)"></textarea><div style="margin-top:8px;display:flex;justify-content:flex-end"><button type="button" class="btn sm primary" id="tal190ComGo" onclick="tal190ComLancar()">Adicionar comentário</button></div>` : ""}`;
+}
+window.tal190ComPintar = () => { const el = $("tal190Com"), x = TAL190.ed && TAL190.ed.id && TAL.itens.find(y => y._id === TAL190.ed.id); if (el && x) el.innerHTML = tal190ComHtml(x); };
+async function tal190ComGravar(L) { const x = TAL190.ed && TAL190.ed.id && TAL.itens.find(y => y._id === TAL190.ed.id); if (!x) return; await tal190Cols(); const f = tal190Filtra({ Comentarios: L.length ? JSON.stringify(L) : null }); if (!("Comentarios" in f)) throw new Error('a coluna "Comentários" ainda não existe na lista — rode Sistema › Configuração › Executar tudo'); await talEscrever(() => SP.update(TAL.site.id, TAL.list.id, x._id, f)); Object.assign(x, f); }
+window.tal190ComLancar = async () => { const t = $("tal190ComNova"), v = String((t && t.value) || "").trim(); if (!v) { toast("Escreva o comentário antes de adicionar."); return; } const bt = $("tal190ComGo"); if (bt) bt.disabled = true; const x = TAL.itens.find(y => y._id === TAL190.ed.id);
+  try { await tal190ComGravar(tal190ComLer(x).concat([{ autor: lancQuem(), e: mrvComEu(), data: new Date().toISOString(), texto: v.slice(0, 1500) }])); tal190ComPintar(); toast("Comentário adicionado."); } catch (e) { toast("Não foi possível gravar: " + e.message, 8000); if (bt) bt.disabled = false; } };
+window.tal190ComEditar = i => { TAL190.comEd = i; tal190ComPintar(); };
+window.tal190ComOk = async () => { const x = TAL.itens.find(y => y._id === TAL190.ed.id), L = tal190ComLer(x), i = TAL190.comEd, h = L[i], t = $("tal190ComEd"); if (!h || !t) return; const v = t.value.trim(); if (!v) { toast("O comentário não pode ficar vazio."); return; } h.texto = v.slice(0, 1500); h.ed = { em: new Date().toISOString(), por: lancQuem() }; TAL190.comEd = null; try { await tal190ComGravar(L); tal190ComPintar(); } catch (e) { toast("Não foi possível gravar: " + e.message, 8000); } };
+window.tal190ComRemover = async i => { const x = TAL.itens.find(y => y._id === TAL190.ed.id), L = tal190ComLer(x), h = L[i]; if (!h) return; if (!(await erpConfirmar({ titulo: "Excluir comentário", texto: "Excluir este comentário?", sim: "Excluir", perigo: true }))) return; L.splice(i, 1); try { await tal190ComGravar(L); tal190ComPintar(); } catch (e) { toast("Não foi possível gravar: " + e.message, 8000); } };
+/* integração com a Conferência: trechos com talão viram talões */
+async function tal190DaConferencia(E, cab, prot) {
+  const vgs = (E.linhas || []).filter(agv169EhVg), vendas = (E.linhas || []).filter(r => !agv169EhVg(r) && r.ta !== "" && r.ta != null && lancNum(r.q) > 0); if (!vendas.length) return;
+  try { await talCarregar(); } catch (e) { return; } if (!TAL.list) return; await tal190Cols();
+  const data = lancDataIso(cab.Data) || todayISO(); let novos = 0, alt = 0;
+  const porTal = {}; vendas.forEach(r => { const v = vgs.find(g => g.vg === r.vk) || {}; const de = Number(r.ta), ate = r.tb === "" || r.tb == null ? de : Number(r.tb); if (!(de >= 0) || !(ate >= de)) return; const k = TAL190_PRE + de; const o = porTal[k] = porTal[k] || { de, ate, rid: "", mot: "", l: "" }; o.ate = Math.max(o.ate, ate); if (!o.rid && v.rid) o.rid = rvRelNorm(v.rid, data) || v.rid; if (!o.mot && v.mot) o.mot = String(v.mot).trim(); if (!o.l && v.l) o.l = (String(v.l).startsWith(AGV_F) ? AGV_F : agvenLinhaCod(v.l)) || String(v.l); });
+  for (const [tit, o] of Object.entries(porTal)) {
+    const x = TAL.itens.find(y => y.Title === tit);
+    try {
+      if (x) { const f = {}; if (!x.Viagem && o.rid) f.Viagem = o.rid; if (!x.Motorista && o.mot) f.Motorista = o.mot; if (!x.Linha && o.l) f.Linha = o.l; if (Number(x.NumFinal) < o.ate) f.NumFinal = o.ate; if (!x.DataEntrega) f.DataEntrega = data; if ((x.Situacao || "") === "Estoque") f.Situacao = "Em Operação"; if (!Object.keys(f).length) continue; f.Historico = (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · atualizado pela Conferência ${prot || ""}`; tal190Filtra(f); await talEscrever(() => SP.update(TAL.site.id, TAL.list.id, x._id, f)); Object.assign(x, f); alt++; }
+      else { const f = tal190Filtra({ Title: tit, Viagem: o.rid || null, Linha: o.l || null, NumInicial: o.de, NumFinal: o.ate, Situacao: "Em Operação", Motorista: o.mot || null, DataRegistro: data, DataEntrega: data, DataRetorno: null, Observacoes: `Conferência ${prot || ""}`.trim(), Itens: "{}", Autor: lancQuem(), Historico: `${lancAgora()} · ${lancQuem()} · criado pela Conferência ${prot || ""}` }); const r = await talEscrever(() => SP.create(TAL.site.id, TAL.list.id, f)); TAL.itens.push(Object.assign({ _id: String((r && r.id) || "?") }, f)); novos++; }
+    } catch (e) { console.warn("tal190", e); }
+  }
+  if (novos || alt) toast(`Controle de Talões: ${novos} talão(ões) novo(s)${alt ? `, ${alt} atualizado(s)` : ""} pela Conferência.`, 6000);
+}
+{ const g0 = lancGravar; lancGravar = async function (campos, msgOk) {
+    const E = LANC_ED, ehVen = E && E.k === "agven", linhas = ehVen ? E.linhas.map(r => Object.assign({}, r)) : null, cab = ehVen ? Object.assign({}, E.cab) : null;
+    const x = ehVen && E.id ? LANC.agven.state.itens.find(y => String(y._id) === E.id) : null, prot = (campos && campos.Title) || (x && x.Title) || "";
+    const r = await g0.apply(this, arguments);
+    try { if (ehVen && !(campos && campos.Status === "Rejeitado")) await tal190DaConferencia({ linhas }, cab, prot); } catch (e) { console.warn("tal190 conf", e); }
+    return r; }; window.lancGravar = lancGravar; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.tal190-t th,.tal190-t td{text-align:center}.tal190-t th{white-space:nowrap}.tal190-t tbody tr{cursor:pointer}.tal190-t td.tal190-obs{text-align:left;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tal190-ed .tal190-h>div{white-space:nowrap;text-align:center;font-size:10px;letter-spacing:.02em}.tal190-ed .tal190-row .lanc-in,.tal190-ed .tal190-row select.lanc-in{text-align:center;text-align-last:center}.tal190-ed .tal190-row input[type=date]{padding-left:4px;padding-right:4px;font-size:12.5px}
+.tal190-nums{max-height:60vh;overflow:auto}.tal190-nums .lanc-head>div{text-align:center}.tal190-nums .tal190-n .lanc-in{text-align:center;text-align-last:center;min-height:0;height:34px;font-size:12.5px}.tal190-nums .tal190-n{min-height:0;padding:3px 8px}.tal190-num{justify-content:center;height:34px}
+.tal190-n.usado .tal190-num{color:#2F7D4F}.tal190-n.cancelado .tal190-num{color:#9A2A1A}.tal190-n.extraviado .tal190-num{color:#C97A00}
+.tal190-hist{margin:0 0 14px}.tal190-hist li{padding:8px 10px;margin-bottom:8px}.tal190-nova{margin-top:4px}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.191 (Rafael, 04/12 11:52) · Relatório de Viagem › Novo Relatório
+   - Horário é uma lista da Tabela de Horários pela linha escolhida (e pela data), como na Conferência; o Sentido
+     vem sozinho da linha + horário.
+   - Veículo não ocupa a largura toda: fica ao lado do Motorista.
+   - "Foto do documento preenchido" vira "Anexo" (Relatório anexo: foto ou PDF); os selos passam a "Falta o anexo"
+     e "Completo".
+   - Comentários com respiro entre um e outro e antes da caixa de novo comentário.
+   ===================================================================== */
+function mrv191Horas(lin, data) { try { return rvHorOpts({ l: lin || "" }, { cab: { Data: data || todayISO() } }) || []; } catch (e) { return []; } }
+function mrv191Select(sel) {
+  const lin = $("mrvLin"), data = $("mrvData"); if (!sel || !lin) return; const at = sel.value, hs = mrv191Horas(lin.value, data && data.value), ls = hs.slice(); if (at && !ls.includes(at)) ls.unshift(at);
+  sel.innerHTML = `<option value="">${lin.value ? (hs.length ? "Horário…" : "sem horários na tabela") : "Escolha a linha"}</option>${ls.map(h => `<option value="${esc(h)}" ${h === at ? "selected" : ""}>${esc(h)}</option>`).join("")}`;
+}
+{ const f0 = window.mrvForm; window.mrvForm = function (id) {
+    const r = f0.apply(this, arguments);
+    try {
+      const m = $("modal"); if (!m) return r; m.classList.add("mrv191");
+      const hor = $("mrvHor"); if (hor && hor.tagName !== "SELECT") { const s = document.createElement("select"); s.className = "lanc-in lanc-sel"; s.id = "mrvHor"; s.disabled = hor.disabled; s.setAttribute("aria-label", "Horário"); s.innerHTML = `<option value="${esc(hor.value)}" selected>${esc(hor.value || "")}</option>`; hor.replaceWith(s); mrv191Select(s);
+        ["mrvLin", "mrvData"].forEach(k => { const el = $(k); if (el) el.addEventListener("change", () => { mrv191Select(s); s.dispatchEvent(new Event("change", { bubbles: true })); }); });
+        s.addEventListener("change", () => { const l = $("mrvLin"), d = $("mrvSen"); if (d && l && l.value && s.value) { const v = agv169Sentido(l.value, s.value); if (v) d.value = v; } }); }
+      const vei = $("mrvVei"), fv = vei && vei.closest(".field"); if (fv) { fv.classList.add("mrv191-vei"); fv.classList.remove("full"); }
+      m.querySelectorAll(".modal-body .field > label").forEach(l => { const t = l.textContent.trim(); if (/^Foto do documento preenchido$/i.test(t)) l.textContent = "Anexo"; });
+      const box = $("mrvFotoBox"); if (box) { box.querySelectorAll(".sup").forEach(s => { if (/Nenhuma foto ainda/.test(s.textContent)) s.textContent = "Nenhum anexo ainda."; }); const h = box.parentElement && box.parentElement.querySelector(".hint"); if (h) h.textContent = "Relatório anexo: tire a foto pelo celular ou escolha o arquivo (JPG, PNG ou PDF, até 20 MB cada). Sobe ao salvar."; }
+      m.querySelectorAll(".lanc-statusbox span").forEach(s => { s.innerHTML = s.innerHTML.replace("Foto do documento anexada", "Relatório anexado").replace("Anexe a foto do documento preenchido", "Anexe o relatório preenchido (foto ou PDF)"); });
+    } catch (e) { console.warn("mrv191", e); }
+    return r; }; }
+{ const s0 = mrvSit; mrvSit = function (x) { const r = s0.apply(this, arguments); if (r && r.k === "foto") r.rot = "Falta o anexo"; return r; }; }
+{ const p0 = mrvPintar; mrvPintar = function () { const r = p0.apply(this, arguments); try { const body = $("mrvBody"); if (!body) return r; body.querySelectorAll(".cap-kpis .kpi").forEach(k => { const l = k.querySelector(".lbl"), s = k.querySelector(".sub"); if (l && /Falta a foto|Sem foto/i.test(l.textContent)) { l.textContent = "Falta o anexo"; if (s) s.textContent = "anexar o relatório"; } }); body.querySelectorAll(".pill").forEach(p => { if (/sem foto/i.test(p.textContent)) p.innerHTML = "<i></i>sem anexo"; }); body.querySelectorAll("p.cap-dica").forEach(p => { p.textContent = p.textContent.replace("Fotos na biblioteca", "Anexos na biblioteca"); }); const th = body.querySelector("table.cap-table thead tr"); if (th) [...th.children].forEach(t => { if (/Situação · Fotos/.test(t.textContent)) t.textContent = "Situação · Anexos"; }); } catch (e) {} return r; }; window.mrvPintar = mrvPintar; }
+{ const a0 = md176AlertasHtml; md176AlertasHtml = function () { return a0.apply(this, arguments).replace(/sem a foto do documento/g, "sem o relatório anexado"); }; }
+(() => { const st = document.createElement("style"); st.textContent = `
+#modal.mrv191 .form-grid > .field.mrv191-vei{grid-column:auto}#modal.mrv191 .form-grid > .field.mrv191-vei select{max-width:100%}
+#modal.mrv191 #mrvComBox .pb-hist{margin:0 0 14px}#modal.mrv191 #mrvComBox .pb-hist li{padding:8px 10px;margin-bottom:8px}#modal.mrv191 #mrvComBox textarea#mrvComNova{margin-top:6px}#modal.mrv191 #mrvComBox > .sup{margin-bottom:10px;display:block}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.192 (Rafael, 04/12 11:52) · Movimento de Caixa
+   1. Títulos "#", "Movimento" (sobre a lista) e "Observação" (sobre "Observação (opcional)") centralizados; "Origem"
+      sobre o cartão Conferência / Lançamento Manual.
+   2. Totais (Saldo anterior · Entradas · Saídas · Saldo atual) com títulos e valores centralizados.
+   3. "Lançamento Manual" em âmbar, contrastando com "Conferência" (azul).
+   4. Extrato das vendas da Conferência: títulos e dados centralizados, fonte maior. Movimento Pendente (ou novo) abre
+      já com as linhas automáticas atualizadas pelas Conferências do dia; Aprovado só muda pelo administrador
+      (botão "Atualizar linhas automáticas", à mão).
+   5. "Salvar rascunho" no Movimento de Caixa e na Conferência (o rascunho já é guardado sozinho a cada alteração e
+      sobrevive a fechar o navegador); Relatório de Viagem (novo) e Controle de Talões também guardam rascunho.
+   6. Ao escolher o movimento, só a caixa do lado certo fica (Entrada ou Saída); o outro valor é apagado.
+   7. Tabela dos movimentos registrados centralizada. 8. Sem "Totais por município".
+   9. Impressão (Movimento de Caixa e Fechamento de Vendas): assinaturas no rodapé, nomes centralizados, "Caixa
+      Responsável" (sem "Agente de Vendas" e sem "Responsável do Departamento"), sem o status "Fechado - Enviado para
+      Aprovação", títulos e dados sem quebra de linha.
+   ===================================================================== */
+/* 1 · cabeçalho */
+{ const p0 = lancPintarEditor; lancPintarEditor = function () {
+    const r = p0.apply(this, arguments); const E = LANC_ED; if (!E) return r;
+    try {
+      const body = $(LANC[E.k].bodyId); if (!body) return r;
+      if (E.k === "agmov") {
+        const head = body.querySelector(".lanc-grid .lanc-head"); if (head && !head.querySelector(".agc192-h2")) { const d1 = head.children[1]; if (d1) { d1.classList.add("agc192-h2"); d1.innerHTML = `<span class="agc192-hm">Movimento</span><span class="agc192-ho">Observação</span><span class="agc192-hg">Origem</span>`; } }
+        const x = E.id ? LANC.agmov.state.itens.find(y => String(y._id) === E.id) : null;
+        if (E.id && x && x.Status !== "Aprovado" && !E._sync192) { E._sync192 = true; if (agc172Sync(E, true)) { lancGuardarRascunho(); setTimeout(() => { if (LANC_ED === E) { lancPintarEditor(); toast("Linhas automáticas atualizadas pelas Conferências do dia."); } }, 0); return r; } }
+        agc192Ligar(E, body);
+      }
+      if (E.k === "agmov" || E.k === "agven") { const acts = body.querySelector(".lanc-acts"); const sv = acts && acts.querySelector("#lancSalvarBtn"); if (sv && !acts.querySelector(".agc192-rasc")) sv.insertAdjacentHTML("beforebegin", `<button type="button" class="btn agc192-rasc" onclick="agc192Rascunho()" title="Guarda o que está na tela neste navegador, sem enviar">Salvar rascunho</button>`); }
+    } catch (e) { console.warn("agc192", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+window.agc192Rascunho = () => { const E = LANC_ED; if (!E) return; lancGuardarRascunho(); const d = LANC[E.k], x = E.id ? d.state.itens.find(y => String(y._id) === E.id) : null; if (x && !lancPodeEditarReg(d, x)) { toast("Você não pode alterar este registro."); return; } toast(lancMudou() ? `Rascunho guardado neste navegador às ${E.salvoEm || lancAgora().slice(11)} — volte quando quiser.` : "Nada a guardar: o rascunho é igual ao que está salvo.", 5000); };
+/* 6 · entrada ou saída pelo movimento escolhido */
+function agc192Tipo(sel) { const o = sel.selectedOptions && sel.selectedOptions[0], g = o && o.closest("optgroup"); if (!g) return ""; return g.label === AGH_GR.e ? "e" : g.label === AGH_GR.s ? "s" : "es"; }
+function agc192Aplicar(row, l, tp) {
+  row.classList.remove("agc179-e", "agc179-s"); if (tp === "e" || tp === "s") row.classList.add("agc179-" + tp);
+  const ce = row.querySelector('[data-c="e"]'), cs = row.querySelector('[data-c="s"]'), celE = ce && ce.closest(".lanc-cell"), celS = cs && cs.closest(".lanc-cell");
+  if (celE) celE.classList.toggle("agc179-oculta", tp === "s"); if (celS) celS.classList.toggle("agc179-oculta", tp === "e");
+  if (tp === "e" && cs) { cs.value = ""; l.s = ""; } if (tp === "s" && ce) { ce.value = ""; l.e = ""; }
+}
+function agc192Ligar(E, body) {
+  body.querySelectorAll('.lanc-row[data-row] select[data-c="h"]').forEach(sel => { if (sel.dataset.agc192) return; sel.dataset.agc192 = "1"; const i = Number(sel.dataset.i), l = E.linhas[i]; if (!l || l.c) return;
+    sel.addEventListener("change", () => { const tp = agc192Tipo(sel); if (tp === "e" || tp === "s") { l.k = tp; } else if (!sel.value) { delete l.k; } const row = sel.closest(".lanc-row"); if (row) agc192Aplicar(row, l, tp === "e" || tp === "s" ? tp : agc179Tipo(l)); lancCalcRefresh(i); lancTotaisRefresh(); lancGuardarRascunho(); }); });
+}
+/* 9 · impressão */
+imp180Assin = function (x, agente, rot) { return printAssin([[rot || "Caixa Responsável", agente || "", ""], ["Financeiro", "", ""], ["Diretoria", x.Status === "Aprovado" ? x.Aprovador || "" : "", x.Status === "Aprovado" && x.DataAprovacao ? `em ${fmtDate(lancDataIso(x.DataAprovacao))}` : ""]]); };
+{ const s0 = imp180Sit; imp180Sit = function (x) { const r = s0.apply(this, arguments); if (r && /Fechado - Enviado/.test(r[0])) return ["", "neutro"]; return r; }; }
+const IMP192_CSS = `<style>
+.imp180 .imp180-st:empty,.imp180 .imp180-st .stamp:empty{display:none}
+.imp180 .assin>div{text-align:center}.imp180 .assin b{display:block;text-align:center}.imp180 .assin span{text-align:center}
+.imp180 .pg{display:flex;flex-direction:column;min-height:calc(100vh - 8mm);box-sizing:border-box}.imp180 .imp180-pe{margin-top:auto;padding-top:28px;break-inside:avoid;page-break-inside:avoid}.imp180-mov .imp180-pe{margin-top:auto}
+.imp180 table.t th,.imp180 table.blk th,.imp180 table.t td,.imp180 table.blk td{white-space:nowrap}.imp180 table.t td.l.obs,.imp180 table.blk td.l.mut{white-space:normal}
+.imp180 .kpis .l,.imp180 .kpis .v{white-space:nowrap}.imp180 .doc-cab .tt,.imp180 .doc-sub{white-space:nowrap}
+@media screen{.imp180 .pg{min-height:1040px}}
+</style>`;
+{ const a0 = window.agvenImprimir; window.agvenImprimir = function (id) { const p0 = printDoc; printDoc = function (o) { try { o.html = o.html.replace("</style>", "</style>" + IMP192_CSS).replace(/<div class="imp180-st"><span class="stamp neutro"><\/span><\/div>/, ""); const t = tpl165(o.html), c = t.content, as = c.querySelector(".imp180 .assin"); if (as && !as.closest(".imp180-pe")) { const w = document.createElement("div"); w.className = "imp180-pe"; as.replaceWith(w); w.appendChild(as); const rod = c.querySelector(".imp180 .pg > p.rod"); if (rod) w.before(rod); } o.html = t.innerHTML; } catch (e) {} return p0.apply(this, arguments); }; try { return a0.apply(this, arguments); } finally { printDoc = p0; } }; }
+{ const a0 = window.agmovImprimir; window.agmovImprimir = function (id) { const p0 = printDoc; printDoc = function (o) { try { o.html = o.html.replace("</style>", "</style>" + IMP192_CSS).replace(/<div class="imp180-st"><span class="stamp neutro"><\/span><\/div>/, ""); } catch (e) {} return p0.apply(this, arguments); }; try { return a0.apply(this, arguments); } finally { printDoc = p0; } }; }
+/* 5 · rascunho no Relatório de Viagem (novo) e no Controle de Talões */
+const RASC192 = { k: k => `erp.rasc192.${k}.` + ((typeof account !== "undefined" && account && (account.username || account.homeAccountId)) || "anon") };
+function rasc192Ler(k) { try { return JSON.parse(localStorage.getItem(RASC192.k(k)) || "null"); } catch (e) { return null; } }
+function rasc192Gravar(k, v) { try { if (v) localStorage.setItem(RASC192.k(k), JSON.stringify(Object.assign({ em: lancAgora() }, v))); else localStorage.removeItem(RASC192.k(k)); } catch (e) {} }
+{ const f0 = window.mrvForm; window.mrvForm = function (id) {
+    const r = f0.apply(this, arguments);
+    try { if (id) return r; const ids = ["mrvId", "mrvData", "mrvLin", "mrvHor", "mrvSen", "mrvMot", "mrvVei", "mrvObs"], colhe = () => { const o = {}; ids.forEach(k => { const el = $(k); if (el) o[k] = el.value; }); return o; };
+      const r0 = rasc192Ler("rv"); if (r0 && (r0.mrvId || r0.mrvLin || r0.mrvHor || r0.mrvMot || r0.mrvVei || r0.mrvObs)) { ids.forEach(k => { const el = $(k); if (el && r0[k] != null && !el.disabled) { if (el.tagName === "SELECT" && r0[k] && ![...el.options].some(o => o.value === r0[k])) el.insertAdjacentHTML("beforeend", `<option value="${esc(r0[k])}">${esc(r0[k])}</option>`); el.value = r0[k]; if (k === "mrvLin") el.dispatchEvent(new Event("change", { bubbles: true })); } }); ids.forEach(k => { const el = $(k); if (el && r0[k] != null && k !== "mrvLin") el.value = r0[k]; }); const h = $("mrvErr"); if (h) h.insertAdjacentHTML("beforebegin", `<div class="field full"><div class="import-help" id="mrvRasc192">Rascunho guardado neste navegador às ${esc(r0.em || "")} — recuperado. <button type="button" class="btn mini ghost" onclick="rasc192Gravar('rv', null); closeModal(); mrvForm()">Descartar</button></div></div>`); }
+      const m = $("modal"); if (m) m.addEventListener("input", () => { if (!$("mrvFotoBox")) return; rasc192Gravar("rv", colhe()); }); if (m) m.addEventListener("change", () => { if (!$("mrvFotoBox")) return; rasc192Gravar("rv", colhe()); });
+    } catch (e) { console.warn("rasc192 rv", e); }
+    return r; }; }
+{ const c0 = SP.create; SP.create = async function (siteId, listId, f) { const r = await c0.apply(this, arguments); try { if (MRV.list && listId === MRV.list.id) rasc192Gravar("rv", null); if (TAL.list && listId === TAL.list.id) rasc192Gravar("tal", null); } catch (e) {} return r; }; }
+{ const u0 = SP.update; SP.update = async function (siteId, listId, id, f) { const r = await u0.apply(this, arguments); try { if (TAL.list && listId === TAL.list.id && f && "NumInicial" in f) rasc192Gravar("tal", null); } catch (e) {} return r; }; }
+{ const e0 = tal190Editor; tal190Editor = function () { const r = e0.apply(this, arguments); try { const E = TAL190.ed, body = $("talPage"); if (!E || !body) return r;
+    if (!E._rasc192) { E._rasc192 = true; const r0 = rasc192Ler("tal"); if (r0 && r0.id === (E.id || null) && r0.f) { Object.assign(E.f, r0.f); E.it = r0.it || E.it; E._rasc192De = r0.em || ""; setTimeout(() => { if (TAL190.ed === E) tal190Editor(); }, 0); return r; } }
+    if (E._rasc192De) { const t = body.querySelector(".lanc-tit .sup"); if (t) t.innerHTML = `Rascunho guardado neste navegador às ${esc(E._rasc192De)} — recuperado. <button type="button" class="btn mini ghost" onclick="rasc192Gravar('tal', null); TAL190.ed = null; ${E.id ? `tal190Abrir(${jsArg(E.id)})` : "tal190Novo()"}">Descartar</button>`; }
+    if (!body.dataset.rasc192) { body.dataset.rasc192 = "1"; const guarda = () => { const E2 = TAL190.ed; if (!E2) return; tal190Colhe(); rasc192Gravar("tal", { id: E2.id || null, f: E2.f, it: E2.it }); }; body.addEventListener("input", guarda); body.addEventListener("change", guarda); }
+    const volta = body.querySelector('.lanc-acts .btn.ghost[onclick="tal190Voltar()"]'); if (volta) volta.setAttribute("onclick", "rasc192Gravar('tal', null); tal190Voltar()");
+  } catch (e) { console.warn("rasc192 tal", e); } return r; }; }
+(() => { const st = document.createElement("style"); st.textContent = `
+#agMovBody .lanc-head .agc192-h2{display:flex;gap:6px;text-align:center}#agMovBody .agc192-hm{flex:1 1 55%;min-width:0}#agMovBody .agc192-ho{flex:1 1 45%;min-width:0}#agMovBody .agc192-hg{flex:0 0 118px}#agMovBody .lanc-head.agc179-h>div:first-child{text-align:center}
+#agMovBody .lanc-tots .lanc-tot,#agMovBody .lanc-tots .lanc-tot .l,#agMovBody .lanc-tots .lanc-tot .v{text-align:center}
+#agMovBody .agc172-tag{background:#E8EEF8;color:#1E3A6E}#agMovBody .agc179-man{background:#FFF1D6!important;color:#7A4B00!important;border:1px solid #F3D9A4}
+#agMovBody .agc179-det{font-size:13px}#agMovBody .agc179-det th,#agMovBody .agc179-det td{text-align:center;padding:5px 8px}#agMovBody .agc179-det th{font-size:11px}#agMovBody .agc179-det td.r,#agMovBody .agc179-det th.r{text-align:center}#agMovBody .agc179-det summary{font-size:12.5px}
+#agMovBody table.lanc-lista th,#agMovBody table.lanc-lista td{text-align:center}#agMovBody table.lanc-lista td.right,#agMovBody table.lanc-lista th.right{text-align:center}
+#agMovBody .lanc-mun-tot{display:none!important}
+.agc192-rasc{margin-right:8px}
+@media (max-width:760px){#agMovBody .lanc-head .agc192-h2{display:none}}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.193 (Rafael, 04/12 11:52) · Indicadores › Motoristas: uma página por indicador
+   - Painel (o dashboard do mês, como estava) · Roleta · Odômetro · Talões, como bancos de dados da vida toda do
+     veículo e do motorista (não só do mês), com filtros por veículo, motorista e mês, e Exportar Excel.
+   - Roleta: uma linha por viagem das Conferências (não rejeitadas): data, veículo, motorista, linha, horário,
+     sentido, roleta inicial, roleta final, giros, passagens vendidas, diferença; "voltou" quando a roleta inicial
+     é menor que a final da viagem anterior do mesmo carro (a roleta não diminui) e "pulou" quando há salto.
+   - Odômetro: a mesma tabela com odômetro inicial, final e km; "voltou" e "salto" (acima de 400 km entre viagens).
+   - Talões (proposta): por motorista — talões em operação, números em branco, usados, cancelados e extraviados, o
+     último número usado e os talões com ocorrência; abaixo, a lista dos talões (ID da viagem, faixa, situação, datas).
+   ===================================================================== */
+const IND193 = { sub: "painel", vei: "", mot: "", mes: "" };
+MD167.motSub = [["painel", "Painel"], ["rol", "Roleta"], ["odo", "Odômetro"], ["tal", "Talões"]];
+function ind193Viagens() {   /* todas as viagens das Conferências, em ordem de carro/data/horário */
+  const out = [];
+  (AG_VEN_STATE.itens || []).filter(x => x.Status !== "Rejeitado").forEach(x => { const js = lancLinhasJson(x.Linhas), vendas = js.filter(o => o && !o.vg).map(o => agv169VT(Object.assign({}, o))), dia = lancDataIso(x.Data);
+    js.filter(o => o && o.vg).forEach(v => { const vd = vendas.filter(o => o.vk === v.vg), q = vd.reduce((s, o) => s + Math.max(0, Math.round(lancNum(o.q))), 0), n = k => v[k] === "" || v[k] == null ? null : Number(v[k]);
+      out.push({ d: dia, h: v.h || "", vei: String(v.vei || "").trim(), mot: String(v.mot || "").trim(), l: String(v.l || "").replace(/ - .*$/, ""), sen: v.sen || "", ri: n("ri"), rf: n("rf"), oi: n("oi"), of: n("of"), q, rid: v.rid || "", prot: x.Title || "", xid: String(x._id), st: x.Status || "" }); }); });
+  return out.sort((a, b) => a.vei.localeCompare(b.vei) || a.d.localeCompare(b.d) || a.h.localeCompare(b.h));
+}
+function ind193Checar(rows, ki, kf, salto) {   /* marca voltou/pulou por carro, na ordem cronológica */
+  const ult = {}; rows.forEach(r => { r.al = ""; const a = r[ki], b = r[kf]; if (r.vei && a != null) { const u = ult[r.vei]; if (u != null) { if (a < u) r.al = "voltou"; else if (salto && a - u > salto) r.al = "pulou"; } } if (r.vei && b != null) ult[r.vei] = b; else if (r.vei && a != null && ult[r.vei] == null) ult[r.vei] = a; });
+}
+function ind193Filtra(rows) { return rows.filter(r => (!IND193.vei || r.vei === IND193.vei) && (!IND193.mot || r.mot === IND193.mot) && (!IND193.mes || r.d.startsWith(IND193.mes))); }
+function ind193Filtros(rows, com) {
+  const veis = [...new Set(rows.map(r => r.vei).filter(Boolean))].sort(), mots = [...new Set(rows.map(r => r.mot).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR")), meses = [...new Set(rows.map(r => r.d.slice(0, 7)).filter(Boolean))].sort().reverse();
+  const sel = (id, lbl, ops, at, fmt) => `<label>${lbl}<select class="lanc-in lanc-sel" id="${id}"><option value="">Todos</option>${ops.map(o => `<option value="${esc(o)}" ${o === at ? "selected" : ""}>${esc(fmt ? fmt(o) : o)}</option>`).join("")}</select></label>`;
+  return `<div class="bdc-f ind193-f">${com.includes("vei") ? sel("ind193Vei", "Veículo", veis, IND193.vei) : ""}${com.includes("mot") ? sel("ind193Mot", "Motorista", mots, IND193.mot) : ""}${com.includes("mes") ? sel("ind193Mes", "Mês", meses, IND193.mes, mesLabel) : ""}<span class="grow"></span><button class="btn" onclick="ind193Excel()">Exportar Excel</button></div>`;
+}
+function ind193Ligar() { [["ind193Vei", "vei"], ["ind193Mot", "mot"], ["ind193Mes", "mes"]].forEach(([id, k]) => { const el = $(id); if (el) el.addEventListener("change", () => { IND193[k] = el.value; indMotPintar(); }); }); }
+const ind193N = v => v == null ? "—" : Number(v).toLocaleString("pt-BR");
+function ind193Tabela(rows, cols) { return `<div class="table-wrap"><table class="cap-table ind193-t"><thead><tr>${cols.map(c => `<th>${esc(c[0])}</th>`).join("")}</tr></thead><tbody>${rows.map(r => `<tr class="${r.al ? "ind193-" + r.al : ""}" onclick="paxTab('conf'); setTimeout(() => lancAbrir('agven', ${jsArg(r.xid)}), 700)" title="Abrir o fechamento ${esc(r.prot)}">${cols.map(c => `<td class="${c[2] || ""}">${c[1](r)}</td>`).join("")}</tr>`).join("") || `<tr><td colspan="${cols.length}" class="sup" style="text-align:center;padding:18px">Nenhuma viagem com estes filtros.</td></tr>`}</tbody></table></div>`; }
+const IND193_COLS = {
+  rol: [["Data", r => esc(fmtDate(r.d)), "nw"], ["Veículo", r => `<b>${esc(r.vei || "—")}</b>`, "nw"], ["Motorista", r => esc(r.mot || "—")], ["Linha", r => esc(r.l || "—"), "nw"], ["Horário", r => esc(r.h || "—"), "nw"], ["Sentido", r => esc(r.sen || "—")], ["ID", r => esc(r.rid || "—"), "nw"], ["Roleta inicial", r => ind193N(r.ri)], ["Roleta final", r => ind193N(r.rf)], ["Giros", r => `<b>${r.ri != null && r.rf != null ? ind193N(r.rf - r.ri) : "—"}</b>`], ["Passagens", r => ind193N(r.q)], ["Diferença", r => { if (r.ri == null || r.rf == null) return "—"; const d = (r.rf - r.ri) - r.q; return `<span class="${d ? "venc-txt" : ""}">${d > 0 ? "+" : ""}${ind193N(d)}</span>`; }], ["Alerta", r => r.al === "voltou" ? `<span class="pill st-vencido"><i></i>roleta voltou</span>` : r.al === "pulou" ? `<span class="pill st-pendente"><i></i>pulou</span>` : (r.ri == null || r.rf == null ? `<span class="sup">sem leitura</span>` : ""), "nw"]],
+  odo: [["Data", r => esc(fmtDate(r.d)), "nw"], ["Veículo", r => `<b>${esc(r.vei || "—")}</b>`, "nw"], ["Motorista", r => esc(r.mot || "—")], ["Linha", r => esc(r.l || "—"), "nw"], ["Horário", r => esc(r.h || "—"), "nw"], ["Sentido", r => esc(r.sen || "—")], ["ID", r => esc(r.rid || "—"), "nw"], ["Odômetro inicial", r => ind193N(r.oi)], ["Odômetro final", r => ind193N(r.of)], ["Km", r => `<b>${r.oi != null && r.of != null ? ind193N(r.of - r.oi) : "—"}</b>`], ["Alerta", r => r.al === "voltou" ? `<span class="pill st-vencido"><i></i>odômetro voltou</span>` : r.al === "pulou" ? `<span class="pill st-pendente"><i></i>salto</span>` : (r.oi == null || r.of == null ? `<span class="sup">sem leitura</span>` : ""), "nw"]]
+};
+function ind193Dados(k) { const rows = ind193Viagens(); if (k === "rol") ind193Checar(rows, "ri", "rf", 0); else ind193Checar(rows, "oi", "of", 400); return rows; }
+window.ind193Excel = async () => {
+  const k = IND193.sub; if (!["rol", "odo", "tal"].includes(k)) { toast("Exporte pela página Roleta, Odômetro ou Talões."); return; }
+  const { wb } = await xlsxNovo(), ws = wb.addWorksheet(k === "rol" ? "Roleta" : k === "odo" ? "Odômetro" : "Talões");
+  if (k === "tal") { ws.columns = [["Motorista", "mot", 26], ["ID da viagem", "vg", 14], ["Talão", "tit", 14], ["Linha", "l", 8], ["Nº inicial", "de", 10], ["Nº final", "ate", 10], ["Situação", "st", 14], ["Em branco", "b", 10], ["Usados", "u", 8], ["Cancelados", "c", 10], ["Extraviados", "x", 10], ["Registro", "r", 12], ["Entrega", "e", 12], ["Retorno", "v", 12], ["Observações", "o", 30]].map(([h, key, w]) => ({ header: h, key, width: w }));
+    ind193Taloes().forEach(x => { const r = talResumo(x); ws.addRow({ mot: x.Motorista || "", vg: x.Viagem || "", tit: x.Title || "", l: x.Linha || "", de: Number(x.NumInicial), ate: Number(x.NumFinal), st: x.Situacao || "", b: r.branco, u: r.usados, c: r.canc, x: r.extr, r: x.DataRegistro ? dLocal(lancDataIso(x.DataRegistro)) : null, e: x.DataEntrega ? dLocal(lancDataIso(x.DataEntrega)) : null, v: x.DataRetorno ? dLocal(lancDataIso(x.DataRetorno)) : null, o: x.Observacoes || "" }); }); ["r", "e", "v"].forEach(c => { ws.getColumn(c).numFmt = "dd/mm/yyyy"; }); }
+  else { const rol = k === "rol"; ws.columns = [["Data", "d", 12], ["Veículo", "vei", 10], ["Motorista", "mot", 26], ["Linha", "l", 8], ["Horário", "h", 8], ["Sentido", "sen", 8], ["ID", "rid", 13], [rol ? "Roleta inicial" : "Odômetro inicial", "a", 12], [rol ? "Roleta final" : "Odômetro final", "b", 12], [rol ? "Giros" : "Km", "c", 8]].concat(rol ? [["Passagens", "q", 10], ["Diferença", "dif", 10]] : []).concat([["Alerta", "al", 14], ["Fechamento", "prot", 18]]).map(([h, key, w]) => ({ header: h, key, width: w }));
+    ind193Filtra(ind193Dados(k)).forEach(r => { const a = rol ? r.ri : r.oi, b = rol ? r.rf : r.of; ws.addRow({ d: dLocal(r.d), vei: r.vei, mot: r.mot, l: r.l, h: r.h, sen: r.sen, rid: r.rid, a, b, c: a != null && b != null ? b - a : null, q: r.q, dif: rol && a != null && b != null ? (b - a) - r.q : null, al: r.al, prot: r.prot }); }); ws.getColumn("d").numFmt = "dd/mm/yyyy"; }
+  ws.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } }; ws.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF0F1E3A" } }; ws.views = [{ state: "frozen", ySplit: 1 }];
+  await xlsxBaixar(wb, `Indicadores - ${ws.name} - ${todayISO()}.xlsx`);
+};
+function ind193Taloes() { return (TAL.itens || []).filter(x => (!IND193.mot || (x.Motorista || "") === IND193.mot) && (!IND193.mes || lancDataIso(x.DataEntrega || x.DataRegistro).startsWith(IND193.mes))).slice().sort((a, b) => String(a.Motorista || "").localeCompare(String(b.Motorista || ""), "pt-BR") || Number(b.NumInicial || 0) - Number(a.NumInicial || 0)); }
+function ind193TalHtml() {
+  if (!TAL.ready) return `<div class="cap-empty"><h3>A lista "Movimento Diário — Talões" ainda não existe</h3><p>Rode Sistema › Configuração › "Executar tudo na ordem".</p></div>`;
+  const its = ind193Taloes(), por = {}; its.forEach(x => { const k = x.Motorista || "— sem motorista", m = por[k] = por[k] || { n: 0, op: 0, b: 0, u: 0, c: 0, e: 0, ult: null, oc: 0 }; const r = talResumo(x), it = talItens(x); m.n++; if (x.Situacao === "Em Operação") m.op++; m.b += r.branco; m.u += r.usados; m.c += r.canc; m.e += r.extr; Object.entries(it).forEach(([n, o]) => { if (o.s === "Usado" && (m.ult == null || Number(n) > m.ult)) m.ult = Number(n); if (o.oc) m.oc++; }); });
+  const dt = v => v ? esc(fmtDate(lancDataIso(v))) : "—";
+  return `<div class="mdp-card mdp-c12"><h3 class="mdp-h">Por motorista</h3><p class="sup">Talões sob responsabilidade de cada motorista: o que está em operação, quantos números faltam usar e as ocorrências.</p>${Object.keys(por).length ? `<div class="table-wrap"><table class="cap-table ind193-t"><thead><tr><th>Motorista</th><th>Talões</th><th>Em operação</th><th>Em branco</th><th>Usados</th><th>Cancelados</th><th>Extraviados</th><th>Último nº usado</th><th>Ocorrências</th></tr></thead><tbody>${Object.entries(por).sort((a, b) => b[1].op - a[1].op || a[0].localeCompare(b[0], "pt-BR")).map(([k, m]) => `<tr><td><b>${esc(k)}</b></td><td>${m.n}</td><td>${m.op}</td><td>${m.b}</td><td>${m.u}</td><td>${m.c}</td><td class="${m.e ? "venc-txt" : ""}">${m.e}</td><td>${m.ult == null ? "—" : m.ult}</td><td>${m.oc}</td></tr>`).join("")}</tbody></table></div>` : `<p class="sup">Nenhum talão com estes filtros.</p>`}</div>
+    <div class="mdp-card mdp-c12"><h3 class="mdp-h">Talões</h3>${its.length ? `<div class="table-wrap"><table class="cap-table ind193-t"><thead><tr><th>Motorista</th><th>ID da viagem</th><th>Talão</th><th>Linha</th><th>Nº inicial</th><th>Nº final</th><th>Situação</th><th>Em branco</th><th>Usados</th><th>Canc. · Extr.</th><th>Registro</th><th>Entrega</th><th>Retorno</th></tr></thead><tbody>${its.map(x => { const r = talResumo(x); return `<tr onclick="paxTab('tal'); setTimeout(() => tal190Abrir(${jsArg(x._id)}), 900)" title="Abrir no Controle de Talões"><td>${esc(x.Motorista || "—")}</td><td class="nw"><b>${esc(x.Viagem || "—")}</b></td><td class="nw"><b>${esc(x.Title || "")}</b></td><td>${esc(x.Linha || "—")}</td><td>${esc(String(x.NumInicial ?? ""))}</td><td>${esc(String(x.NumFinal ?? ""))}</td><td class="nw">${talPill(x.Situacao)}</td><td>${r.branco}</td><td>${r.usados}</td><td>${r.canc} · ${r.extr}</td><td class="nw">${dt(x.DataRegistro)}</td><td class="nw">${dt(x.DataEntrega)}</td><td class="nw">${dt(x.DataRetorno)}</td></tr>`; }).join("")}</tbody></table></div>` : `<p class="sup">Nenhum talão.</p>`}</div>`;
+}
+window.ind193Sub = k => { IND193.sub = k; indMotPintar(); };
+{ const p0 = window.indMotPintar; window.indMotPintar = function () {
+    const sub = IND193.sub, tabs = `<div class="seg-tabs ind193-tabs" role="tablist">${MD167.motSub.map(([k, l]) => `<button role="tab" class="${sub === k ? "on" : ""}" aria-selected="${sub === k}" onclick="ind193Sub('${k}')">${l}</button>`).join("")}</div>`;
+    if (sub === "painel") { const r = p0.apply(this, arguments); try { const b = $("mdpBody"); if (b) b.insertAdjacentHTML("afterbegin", tabs); } catch (e) {} return r; }
+    const body = $("mdpBody"); if (!body) return; const a = $("mdpActions"); if (a) a.innerHTML = `<button class="btn" onclick="window.print()" title="Imprime a página">Imprimir</button><button class="btn ghost" onclick="Promise.all([loadAgVen(true), talCarregar(true).catch(() => {})]).then(() => indMotPintar())">Atualizar</button>`;
+    const d = $("mdpDesc"); if (d) d.textContent = sub === "rol" ? "Controle de roletas: a vida toda do veículo, viagem a viagem (a roleta não diminui)" : sub === "odo" ? "Controle de odômetro: a vida toda do veículo, viagem a viagem" : "Controle de talões por motorista: o que está sob a responsabilidade de cada um";
+    if (sub === "tal") { if (TAL.list === undefined && !TAL.lendo) { body.innerHTML = tabs + `<div class="cap-empty"><p>Lendo os talões…</p></div>`; talCarregar().catch(() => {}).finally(() => { if (IND193.sub === "tal" && PAX_STATE.tab === "ind_mot") indMotPintar(); }); return; }
+      body.innerHTML = tabs + ind193Filtros(ind193Viagens().concat((TAL.itens || []).map(x => ({ vei: "", mot: x.Motorista || "", d: lancDataIso(x.DataEntrega || x.DataRegistro) || "" }))), ["mot", "mes"]) + ind193TalHtml(); ind193Ligar(); return; }
+    const rows = ind193Dados(sub), vis = ind193Filtra(rows), kpi = (l, v, s, c) => md176Kpi(l, v, s, c);
+    const sem = vis.filter(r => (sub === "rol" ? r.ri == null || r.rf == null : r.oi == null || r.of == null)).length, volt = vis.filter(r => r.al === "voltou").length, pul = vis.filter(r => r.al === "pulou").length, tot = vis.reduce((s, r) => s + (sub === "rol" ? (r.ri != null && r.rf != null ? r.rf - r.ri : 0) : (r.oi != null && r.of != null ? r.of - r.oi : 0)), 0);
+    body.innerHTML = tabs + ind193Filtros(rows, ["vei", "mot", "mes"]) + `<div class="cap-kpis cap-kpis-6">${kpi("Viagens", vis.length, `${new Set(vis.map(r => r.vei).filter(Boolean)).size} veículo(s)`)}${kpi(sub === "rol" ? "Giros" : "Km rodados", tot.toLocaleString("pt-BR"), sub === "rol" ? `${vis.reduce((s, r) => s + r.q, 0).toLocaleString("pt-BR")} passagens vendidas` : "soma das viagens com leitura")}${kpi("Sem leitura", sem, "viagens sem os dois números", sem ? "hoje" : "")}${kpi(sub === "rol" ? "Roleta voltou" : "Odômetro voltou", volt, "número menor que o da viagem anterior", volt ? "venc" : "pago")}${kpi(sub === "rol" ? "Pulou" : "Saltos", pul, sub === "rol" ? "salto entre viagens" : "mais de 400 km entre viagens", pul ? "hoje" : "")}</div>` + ind193Tabela(vis, IND193_COLS[sub]) + `<p class="cap-dica">Fonte: viagens das Conferências (não rejeitadas), todos os meses. Clique na linha para abrir o fechamento.</p>`;
+    ind193Ligar(); }; }
+(() => { const st = document.createElement("style"); st.textContent = `.ind193-tabs{margin:0 0 12px}.ind193-f{margin-bottom:12px}.ind193-t th,.ind193-t td{text-align:center}.ind193-t th{white-space:nowrap}.ind193-t td.nw{white-space:nowrap}.ind193-t tbody tr{cursor:pointer}.ind193-t tr.ind193-voltou td{background:#FDF0EE}.ind193-t tr.ind193-pulou td{background:#FFF7E6}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.194 (Rafael, 04/12 12:17) · CAP › competência da Folha = mês trabalhado
+   - Folha (Pessoal › Salários, Horas Extras, Pró-Labore, Ajuda de Custo e favorecido Funcionário sem subcategoria
+     própria): a competência é o mês de referência da folha, não o mês do pagamento. Como a CAP não tem um campo
+     "mês de referência" (a Competência É esse mês), a regra automática lê a data: pagamento até o dia 10 (o 5º dia
+     útil cai sempre antes) = folha do mês anterior; depois do dia 10 = folha do próprio mês. Quem lança pode sempre
+     escolher outra competência — o aviso "pela regra seria MM/AAAA" passa a usar essa base.
+   - Adiantamento continua no mês do pagamento; férias, 13º, INSS/FGTS e rescisão como estavam.
+   - Mês de referência fechado: cai no primeiro mês aberto com a referência original (v0.14.185), sem mudança.
+   - Só daqui para frente: os lançamentos de folha já gravados não são reprocessados.
+   ===================================================================== */
+function cap194EhFolha(v) { const sub = String(v.Subcategoria || ""), cat = String(v.Categoria || ""), fav = String(v.TipoFavorecido || ""); if (/adiantamento|férias|ferias|13|INSS|FGTS|rescis/i.test(sub)) return false; if (/Salário|Salario|Horas Extras|Pró-Labore|Pro-Labore|Ajuda de Custo|Folha/i.test(sub)) return true; return (fav === "Funcionário" || cat === "Pessoal") && !sub; }
+{ const r0 = cap184Regra; cap184Regra = function (v, ctx) {
+    try { if (!v._obrComp && String(v.TipoLancamento || "Despesa") === "Despesa" && cap194EhFolha(v)) {
+        const pag = String(v.DataPagamento || "").slice(0, 10), venc = String(v.Vencimento || "").slice(0, 10), base = pag || venc; if (!base) return null;
+        const dia = Number(base.slice(8, 10)); if (dia <= 10) return { comp: cap184MesAnt(base), motivo: "folha: mês trabalhado (paga até o 5º dia útil do mês seguinte)" };
+        return { comp: base.slice(0, 7), motivo: "folha: mês trabalhado (paga dentro do próprio mês)" }; } } catch (e) {}
+    return r0.apply(this, arguments); }; }
+/* a competência preenchida pela regra também dispara o aviso de mês fechado (antes só a troca à mão disparava) */
+{ const s0 = cap184Sugerir; cap184Sugerir = function () { const c = $("fComp"), antes = c ? c.value : null; const r = s0.apply(this, arguments); try { if (c && c.value !== antes) c.dispatchEvent(new Event("change", { bubbles: true })); } catch (e) {} return r; }; }
+/* =====================================================================
+   v0.14.195 (Rafael, 04/12 — "Decisão: remover Referência original da CAP") · Bloco 2 da v0.14.185 desligado
+   - Sai a referência original por inteiro: campo, selo "ref. MM/AAAA", filtro "Extemporâneos (n)", seção
+     "Referentes a meses anteriores" no PDF, no Excel, na impressão e na Conferência; a coluna ReferenciaOriginal sai da
+     Configuração (Executar tudo não a cria mais) e nada é gravado nela.
+   - O que fica: documento com competência de mês fechado entra no primeiro mês aberto com aviso (opção b, sem guardar
+     o mês do fato); a trava de mês fechado para registros antigos continua.
+   ===================================================================== */
+try { LISTS.cap.columns = LISTS.cap.columns.filter(c => c.name !== "ReferenciaOriginal"); } catch (e) {}
+capExtRef = function () { return ""; };
+{ const c0 = cap185Converter; cap185Converter = function (f, antes) { const r = c0.apply(this, arguments); try { if (f) delete f.ReferenciaOriginal; } catch (e) {} return r; }; }
+{ const f0 = cap185Form; cap185Form = function (f) { try { if (f) delete f.ReferenciaOriginal; } catch (e) {} }; }
+{ const c0 = SP.create, u0 = SP.update; SP.create = function (siteId, listId, f) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id && f) delete f.ReferenciaOriginal; } catch (e) {} return c0.apply(this, arguments); }; SP.update = function (siteId, listId, id, f) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id && f) delete f.ReferenciaOriginal; } catch (e) {} return u0.apply(this, arguments); }; }
+{ const a0 = cap183Arrumar; cap183Arrumar = function () { const r = a0.apply(this, arguments); try { const ref = document.querySelector("#modal [data-c183='ref']"); if (ref) { const h = ref.querySelector("#fRefOrigHint"); if (h) { h.textContent = "Só quando o documento é de um mês já fechado: o ERP lança no primeiro mês aberto e avisa."; h.classList.remove("cap185-av"); } ref.classList.remove("cap187-on"); } } catch (e) {} return r; }; }
+document.addEventListener("change", e => { if (!(e.target && e.target.id === "fComp")) return; setTimeout(() => { const h = $("fRefOrigHint"); if (!h) return; if (h.classList.contains("cap185-av")) h.innerHTML = h.innerHTML.replace(/ como extemporâneo,? com referência original [^<]*\./, "."); }, 10); }, true);
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -64628,6 +65218,15 @@ CONFIG.version = "v0.14.183";   /* CAP › Editar Lançamento: sem N/A Isenta, m
 CONFIG.version = "v0.14.184";   /* CAP — Bloco 1: competência automática por tipo (formulário, importação, recorrentes), aviso quando difere da regra, AAAA-MM garantido */
 CONFIG.version = "v0.14.185";   /* CAP — Bloco 2: referência original, lançamentos extemporâneos (mês fechado → primeiro mês aberto), selo e filtro na lista, seção Referentes a meses anteriores no pacote */
 CONFIG.version = "v0.14.186";   /* CAP — Bloco 3: dia de corte e lembrete Fechar o mês na Central da Diretoria, pacote só por competência, DRE por competência, juros/multa/desconto em Juros e dívidas no mês do pagamento */
+CONFIG.version = "v0.14.187";   /* CAP: sem Valor estimado, modo foco só na janela, sem campo Referência original */
+CONFIG.version = "v0.14.188";   /* Conferência: grid, canais abaixo dos totais, erros marcados na célula, talões nos trechos */
+CONFIG.version = "v0.14.189";   /* Estatística só após aprovação; exclusões integradas; Banco de Dados espelha a Conferência */
+CONFIG.version = "v0.14.190";   /* Movimento Diário: menu, descrição, sem Opções/Arrecadação; RV sem coluna Conferência; zerar IDs; Controle de Talões como página */
+CONFIG.version = "v0.14.191";   /* RV › Novo Relatório: horário por linha, sentido automático, veículo, Anexo, comentários */
+CONFIG.version = "v0.14.192";   /* Movimento de Caixa: cabeçalhos, totais, cores, extrato, rascunho, entrada/saída, impressões */
+CONFIG.version = "v0.14.193";   /* Indicadores › Motoristas: Painel · Roleta · Odômetro · Talões */
+CONFIG.version = "v0.14.194";   /* CAP: competência da Folha = mês trabalhado */
+CONFIG.version = "v0.14.195";   /* CAP: referência original removida (decisão de 04/12) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

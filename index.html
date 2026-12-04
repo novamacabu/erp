@@ -64907,6 +64907,75 @@ capExtRef = function () { return ""; };
 { const c0 = SP.create, u0 = SP.update; SP.create = function (siteId, listId, f) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id && f) delete f.ReferenciaOriginal; } catch (e) {} return c0.apply(this, arguments); }; SP.update = function (siteId, listId, id, f) { try { if (CAP_STATE.list && listId === CAP_STATE.list.id && f) delete f.ReferenciaOriginal; } catch (e) {} return u0.apply(this, arguments); }; }
 { const a0 = cap183Arrumar; cap183Arrumar = function () { const r = a0.apply(this, arguments); try { const ref = document.querySelector("#modal [data-c183='ref']"); if (ref) { const h = ref.querySelector("#fRefOrigHint"); if (h) { h.textContent = "Só quando o documento é de um mês já fechado: o ERP lança no primeiro mês aberto e avisa."; h.classList.remove("cap185-av"); } ref.classList.remove("cap187-on"); } } catch (e) {} return r; }; }
 document.addEventListener("change", e => { if (!(e.target && e.target.id === "fComp")) return; setTimeout(() => { const h = $("fRefOrigHint"); if (!h) return; if (h.classList.contains("cap185-av")) h.innerHTML = h.innerHTML.replace(/ como extemporâneo,? com referência original [^<]*\./, "."); }, 10); }, true);
+/* =====================================================================
+   v0.14.196 (04/12, revisão independente da rodada v0.14.187–195 · Movimento Diário) — 8 achados corrigidos
+   I1  Viagem lançada à mão na Estatística antes da Conferência não é mais apagada ao rejeitar/excluir o fechamento ou
+       o Relatório de Viagem: só o que a Conferência CRIOU sai (Observações começando por "Conferência <protocolo>");
+       o que já existia ganha "Lançamento anterior · Conferência <protocolo>" na atualização e, na retirada, só perde o
+       vínculo (relatório, observação da Conferência).
+   I2  Movimento de Caixa pendente: a sincronização automática ao abrir não vira "alteração do usuário" (a base do
+       rascunho passa a ser o estado sincronizado; nada é gravado como rascunho sem a pessoa mexer).
+   M3  Talão criado pela Conferência acompanha o fechamento: ao excluir o fechamento/RV, ou ao regravar sem aquele
+       talão nos trechos, o talão sem números marcados volta a "Estoque" sem viagem; com números marcados, fica.
+   M4  Talão não gravado por falta de permissão avisa (toast), como o RV.
+   M5  Excluir Relatório de Viagem sem ser administrador/proprietário avisa em vez de recusar em silêncio.
+   M6  Celular: descrição da linha no editor da Conferência volta ao fluxo (sem translateX).
+   M7  Controle de Talões: um rascunho por talão (chave por id); "← Voltar" e "Cancelar/Descartar" fazem o mesmo
+       (descartar: o rascunho só existe enquanto a página está aberta e ao fechar o navegador).
+   M8  Faixa de talão cruzada é recusada em qualquer linha (a numeração NMB-T-nnn é única na agência).
+   ===================================================================== */
+/* I1 */
+px189Prot = function (x) { if (!x || x.Origem === "Importação") return ""; const m = String(x.Observacoes || "").match(/^Conferência\s+(\S+)/); return m ? m[1] : ""; };
+{ const a0 = px178Alimentar; px178Alimentar = async function (E, cab, prot) {
+    const antes = new Map(); try { (PAX_STATE.itens || []).forEach(y => antes.set(px189ChaveX(y), { id: y._id, obs: String(y.Observacoes || "").trim() })); } catch (e) {}
+    const r = await a0.apply(this, arguments);
+    try { if (!prot) return r; for (const y of (PAX_STATE.itens || [])) { const a = antes.get(px189ChaveX(y)); if (!a || a.id !== y._id) continue; const obs = String(y.Observacoes || "").trim(); if (/^Conferência\s/.test(obs) && !/^Conferência\s/.test(a.obs)) { const f = { Observacoes: `Lançamento anterior · ${obs}` }; await px178Escrever(() => SP.update(PAX_STATE.site.id, PAX_STATE.list.id, y._id, f)); Object.assign(y, f); } } } catch (e) { console.warn("px196", e); }
+    return r; }; }
+function px196Desvincular(y, prot) { return { Relatorio: null, Observacoes: String(y.Observacoes || "").replace(new RegExp(`\\s*·\\s*Conferência\\s+${prot.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`), "").trim() || null }; }
+{ const a0 = px189ApagarPax; px189ApagarPax = async function (fn, motivo) {
+    /* viagens que existiam antes da Conferência (não criadas por ela) só perdem o vínculo */
+    try { if (!PAX_STATE.ready || PAX_STATE.list === undefined) await loadPax(); } catch (e) { return 0; } if (!PAX_STATE.list) return 0;
+    const m = String(motivo || "").match(/(VEN-\S+)/), prot = m ? m[1] : "";
+    const prev = (PAX_STATE.itens || []).filter(y => y.Origem !== "Importação" && !px189Prot(y) && (prot ? String(y.Observacoes || "").includes(`Conferência ${prot}`) : false) && fn(Object.assign({}, y, { Observacoes: `Conferência ${prot}` })));
+    for (const y of prev) { try { const f = px196Desvincular(y, prot); await px178Escrever(() => SP.update(PAX_STATE.site.id, PAX_STATE.list.id, y._id, f)); Object.assign(y, f); } catch (e) { console.warn("px196 desv", e); } }
+    return a0.call(this, y => !!px189Prot(y) && fn(y), motivo); }; }
+{ const m0 = window.mrvExcluir; window.mrvExcluir = async function (id) { const x = MRV.itens.find(y => y._id === String(id)); if (x && !mrvAdm()) { toast("Só administrador ou proprietário do módulo exclui um Relatório de Viagem.", 6000); return; } return m0.apply(this, arguments); }; }   /* M5 */
+/* I2 */
+{ const p0 = lancPintarEditor; lancPintarEditor = function () { const E = LANC_ED; if (E && E.k === "agmov" && E.id && !E._sync192) { const x = LANC.agmov.state.itens.find(y => String(y._id) === E.id); if (x && x.Status !== "Aprovado") { E._sync192 = true; if (agc172Sync(E, true)) { if (!E.deRascunho) E.base = JSON.stringify({ cab: E.cab, linhas: E.linhas, obs: E.obs }); else lancGuardarRascunho(); setTimeout(() => { if (LANC_ED === E) toast("Linhas automáticas atualizadas pelas Conferências do dia.", 4000); }, 0); } } } return p0.apply(this, arguments); }; window.lancPintarEditor = lancPintarEditor; }
+/* M3 + M4 */
+function tal196Criado(x, prot) { return !!prot && /criado pela Conferência\s+\S+/.test(String(x.Historico || "")) && String(x.Historico || "").includes(`criado pela Conferência ${prot}`); }
+function tal196Vazio(x) { return !Object.keys(talItens(x)).length; }
+async function tal196Soltar(x, motivo) { const f = { Situacao: "Estoque", Viagem: null, DataEntrega: null, Historico: (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · ${motivo}` }; tal190Filtra(f); await talEscrever(() => SP.update(TAL.site.id, TAL.list.id, x._id, f)); Object.assign(x, f); }
+async function tal196Acompanhar(prot, titulosAtuais, motivo) {   /* talões criados pelo fechamento que não estão mais nele */
+  try { await talCarregar(); } catch (e) { return 0; } if (!TAL.list) return 0; await tal190Cols(); let n = 0;
+  for (const x of (TAL.itens || []).filter(y => tal196Criado(y, prot) && !titulosAtuais.has(y.Title) && (y.Situacao || "") === "Em Operação")) { if (!tal196Vazio(x)) continue; try { await tal196Soltar(x, motivo); n++; } catch (e) { console.warn("tal196", e); } }
+  if (n) toast(`Controle de Talões: ${n} talão(ões) voltou(aram) para Estoque (${motivo}).`, 6000); return n;
+}
+tal190DaConferencia = async function (E, cab, prot) {
+  const vgs = (E.linhas || []).filter(agv169EhVg), vendas = (E.linhas || []).filter(r => !agv169EhVg(r) && r.ta !== "" && r.ta != null && lancNum(r.q) > 0);
+  try { await talCarregar(); } catch (e) { return; } if (!TAL.list) return; await tal190Cols();
+  const data = lancDataIso(cab.Data) || todayISO(); let novos = 0, alt = 0, falhas = 0, perm = 0;
+  const porTal = {}; vendas.forEach(r => { const v = vgs.find(g => g.vg === r.vk) || {}; const de = Number(r.ta), ate = r.tb === "" || r.tb == null ? de : Number(r.tb); if (!(de >= 0) || !(ate >= de)) return; const k = TAL190_PRE + de; const o = porTal[k] = porTal[k] || { de, ate, rid: "", mot: "", l: "" }; o.ate = Math.max(o.ate, ate); if (!o.rid && v.rid) o.rid = rvRelNorm(v.rid, data) || v.rid; if (!o.mot && v.mot) o.mot = String(v.mot).trim(); if (!o.l && v.l) o.l = (String(v.l).startsWith(AGV_F) ? AGV_F : agvenLinhaCod(v.l)) || String(v.l); });
+  for (const [tit, o] of Object.entries(porTal)) {
+    const x = TAL.itens.find(y => y.Title === tit);
+    try {
+      if (x) { const f = {}; if (!x.Viagem && o.rid) f.Viagem = o.rid; if (!x.Motorista && o.mot) f.Motorista = o.mot; if (!x.Linha && o.l) f.Linha = o.l; if (Number(x.NumFinal) < o.ate) f.NumFinal = o.ate; if (!x.DataEntrega) f.DataEntrega = data; if ((x.Situacao || "") === "Estoque") f.Situacao = "Em Operação"; if (!Object.keys(f).length) continue; f.Historico = (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · atualizado pela Conferência ${prot || ""}`; tal190Filtra(f); await talEscrever(() => SP.update(TAL.site.id, TAL.list.id, x._id, f)); Object.assign(x, f); alt++; }
+      else { const f = tal190Filtra({ Title: tit, Viagem: o.rid || null, Linha: o.l || null, NumInicial: o.de, NumFinal: o.ate, Situacao: "Em Operação", Motorista: o.mot || null, DataRegistro: data, DataEntrega: data, DataRetorno: null, Observacoes: `Conferência ${prot || ""}`.trim(), Itens: "{}", Autor: lancQuem(), Historico: `${lancAgora()} · ${lancQuem()} · criado pela Conferência ${prot || ""}` }); const r = await talEscrever(() => SP.create(TAL.site.id, TAL.list.id, f)); TAL.itens.push(Object.assign({ _id: String((r && r.id) || "?") }, f)); novos++; }
+    } catch (e) { falhas++; if (/perm|acesso|403/i.test(String(e && e.message))) perm++; console.warn("tal190", e); }
+  }
+  if (novos || alt) toast(`Controle de Talões: ${novos} talão(ões) novo(s)${alt ? `, ${alt} atualizado(s)` : ""} pela Conferência.`, 6000);
+  if (falhas) toast(perm === falhas ? `Controle de Talões não atualizado: seu acesso à aba Controle de Talões não permite gravar (${falhas} talão(ões)); o administrador grava ao aprovar.` : `${falhas} talão(ões) não entraram no Controle de Talões — confira na aba.`, 8000);
+  try { if (prot) await tal196Acompanhar(prot, new Set(Object.keys(porTal)), `fechamento ${prot} regravado sem o talão`); } catch (e) {}
+};
+{ const x0 = window.lancExcluir; window.lancExcluir = async function (k, id) { const d = LANC[k], x = d && d.state.itens.find(y => String(y._id) === String(id)), prot = x && x.Title; const r = await x0.apply(this, arguments); try { if (k === "agven" && prot && !d.state.itens.some(y => String(y._id) === String(id))) await tal196Acompanhar(prot, new Set(), `fechamento ${prot} excluído`); } catch (e) {} return r; }; }
+{ const m0 = window.mrvExcluir; window.mrvExcluir = async function (id) { const x = MRV.itens.find(y => y._id === String(id)), rid = x && x.Title; const r = await m0.apply(this, arguments); try { if (rid && !MRV.itens.some(y => y._id === String(id))) { try { await talCarregar(); } catch (e) {} for (const t of (TAL.itens || []).filter(y => y.Viagem === rid && (y.Situacao || "") === "Em Operação" && /criado pela Conferência/.test(String(y.Historico || "")) && tal196Vazio(y))) { try { await tal196Soltar(t, `Relatório ${rid} excluído`); toast(`Talão ${t.Title} voltou para Estoque (Relatório ${rid} excluído).`, 6000); } catch (e) {} } } } catch (e) {} return r; }; }
+/* M7 · rascunho por talão; Voltar = Descartar */
+{ const k0 = RASC192.k; RASC192.k = function (k) { if (k === "tal") k = "tal." + ((TAL190.ed && TAL190.ed.id) || "novo"); return k0.call(this, k); }; }
+window.tal190Voltar = () => { try { rasc192Gravar("tal", null); } catch (e) {} TAL190.ed = null; tal190Pintar(); };
+/* M8 · faixa cruzada em qualquer linha */
+{ const s0 = window.tal190Salvar; window.tal190Salvar = async function () { const E = TAL190.ed; if (E && tal190Pode()) { tal190Colhe(); const f = E.f, x = E.id ? TAL.itens.find(y => y._id === E.id) : null, de = Number(f.NumInicial), ate = Number(f.NumFinal === "" ? f.NumInicial : f.NumFinal); if (de >= 0 && ate >= de) { const sobre = TAL.itens.find(y => y !== x && !["Cancelado", "Perdido"].includes(y.Situacao || "") && Number(y.NumInicial) <= ate && Number(y.NumFinal) >= de); if (sobre) { const el = $("talErr"); if (el) { el.style.display = "block"; el.textContent = `Os números cruzam com o talão ${sobre.Title} (${sobre.NumInicial}–${sobre.NumFinal}${sobre.Linha ? ", linha " + sobre.Linha : ""}).`; } toast(`Não foi salvo: os números cruzam com o talão ${sobre.Title}.`, 7000); const c = document.querySelector('#talPage [data-tk="NumInicial"]'); if (c) lanc188Marca(c); return false; } } } return s0.apply(this, arguments); }; }
+/* M6 */
+(() => { const st = document.createElement("style"); st.textContent = `@media (max-width:720px){#agVenBody .agv177-lin .agv169-ld{left:auto;transform:none;text-align:left;width:auto;max-width:none}}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -65227,6 +65296,7 @@ CONFIG.version = "v0.14.192";   /* Movimento de Caixa: cabeçalhos, totais, core
 CONFIG.version = "v0.14.193";   /* Indicadores › Motoristas: Painel · Roleta · Odômetro · Talões */
 CONFIG.version = "v0.14.194";   /* CAP: competência da Folha = mês trabalhado */
 CONFIG.version = "v0.14.195";   /* CAP: referência original removida (decisão de 04/12) */
+CONFIG.version = "v0.14.196";   /* revisão independente do Movimento Diário: 8 achados */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

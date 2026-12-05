@@ -65281,6 +65281,63 @@ async function bd200Reconciliar(forca) {
 .btn.danger,.btn.ghost.danger,.btn.danger-ghost{color:#B3271E}
 .btn.danger:hover:not(:disabled),.btn.ghost.danger:hover:not(:disabled),.btn.danger-ghost:hover:not(:disabled){background:#FDF3F2;border-color:#E3A29C;color:#9B2018}
 .btn.danger-solid:hover:not(:disabled){background:#9B2018;border-color:#9B2018}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.202 (Rafael, 05/12 13:14)
+   REGRA GERAL DO ERP (pedido do Rafael): títulos e textos de tabelas, grades de lançamento e quadros de KPI
+   ficam CENTRALIZADOS. Só vão para a esquerda ou a direita quando ele pedir.
+   1. Quadros de KPI centralizados em todo o ERP (Indicadores › Motoristas: Viagens Informadas, Giros de Roleta…).
+   2. Tabelas (títulos e células) e grades de lançamento (cabeçalho, caixas e selects) centralizadas em todo o ERP;
+      Lançamento rápido da Estatística incluído.
+   3. Conferência: célula Total de "Vendas da Agência" e de "Vendas do Motorista" com filete navy à esquerda
+      (como o laranja do Total Geral).
+   4. Botões de novo lançamento ("+ Novo…", "Novo…", "+ …") com cantos arredondados (8 px; 7 px dentro do menu
+      azul-claro da página), em todo o ERP.
+   5. Movimento Diário: aba "Controle de Talões" passa a "Talões".
+   6. Movimento de Caixa: aprovado só muda pelo administrador — e agora também pelo proprietário da página
+      (Usuários e permissões › Movimento de Caixa › Movimentos = Proprietário): vê os aprovados na lista, abre,
+      edita, aprova/rejeita e exclui. O Controle do caixa (extrato, fechamento) continua só do administrador.
+   ===================================================================== */
+/* ---------- 5. Talões ---------- */
+try { const t = MD167.top.find(x => x[0] === "tal"); if (t) t[1] = "Talões"; } catch (e) {}
+/* ---------- 4. botões de novo lançamento arredondados ---------- */
+const NOVO202 = /^\s*(\+|nov[oa]\b)/i;
+function novo202Marcar(raiz) { (raiz || document).querySelectorAll("button.btn.primary:not(.btn-novo202), a.btn.primary:not(.btn-novo202)").forEach(b => { if (NOVO202.test(b.textContent || "")) b.classList.add("btn-novo202"); }); }
+{ let pend = false; const mo = new MutationObserver(() => { if (pend) return; pend = true; requestAnimationFrame(() => { pend = false; try { novo202Marcar(); } catch (e) {} }); }); try { mo.observe(document.body, { childList: true, subtree: true }); } catch (e) {} novo202Marcar(); }
+/* ---------- 6. Movimento de Caixa: proprietário da página = administrador nos movimentos ---------- */
+function agcx202Dono() { return !session.n1 && pagNivel("ag_conc", "mov") === "proprietario"; }
+function agcx202Como(fn) { if (!agcx202Dono()) return fn(); session.n1 = true; try { return fn(); } finally { session.n1 = false; } }
+function agcx202Limpa() {   /* o Controle do caixa (abas, extrato, relatório) continua só do administrador */
+  document.body.classList.toggle("agcx202-dono", agcx202Dono());
+  if (!agcx202Dono()) return; AGCX.aba = "mov";
+  const t = $("agMovTabs"); if (t) t.innerHTML = "";
+  document.querySelectorAll(".agcx-ext, .agcx-rel").forEach(b => b.remove());
+}
+{ const la0 = lancAprovador; lancAprovador = function (mod) { if (mod === "ag_conc" && agcx202Dono() && ((LANC_ED && LANC_ED.k === "agmov") || AGCX._pintando)) return true; return la0.apply(this, arguments); }; }
+{ const p0 = lancPaint; lancPaint = function (k) { if (k !== "agmov" || !agcx202Dono()) return p0.apply(this, arguments); AGCX.aba = "mov"; const r = agcx202Como(() => p0.apply(this, arguments)); agcx202Limpa(); setTimeout(agcx202Limpa, 0); setTimeout(agcx202Limpa, 300); return r; }; }
+{ const e0 = lancPintarEditor; lancPintarEditor = function () { if (!(LANC_ED && LANC_ED.k === "agmov") || !agcx202Dono()) return e0.apply(this, arguments); const r = agcx202Como(() => e0.apply(this, arguments)); agcx202Limpa(); setTimeout(agcx202Limpa, 0); return r; }; }
+for (const fn of ["lancAbrir", "lancExcluir", "lancAprovar", "lancRejeitar"]) {
+  const f0 = window[fn]; if (typeof f0 !== "function") continue;
+  window[fn] = function (k) { const ehMov = fn === "lancAprovar" || fn === "lancRejeitar" ? !!(LANC_ED && LANC_ED.k === "agmov") : k === "agmov"; if (!ehMov || !agcx202Dono()) return f0.apply(this, arguments); return agcx202Como(() => f0.apply(this, arguments)); };
+}
+{ const pe0 = lancPodeExcluirReg; lancPodeExcluirReg = function (d, x) { if (d && d.k === "agmov" && x && x.Status === "Aprovado" && agcx202Dono()) return podeEditar(d.mod); return pe0.apply(this, arguments); }; }
+function agcx202Texto() { const w = document.createTreeWalker(document.getElementById("main") || document.body, NodeFilter.SHOW_TEXT); const ns = []; while (w.nextNode()) ns.push(w.currentNode); ns.forEach(n => { if (/aprovação por administrador ou proprietário do módulo/.test(n.nodeValue) && PAX_STATE.tab === "caixa") n.nodeValue = n.nodeValue.replace("aprovação por administrador ou proprietário do módulo", "aprovado só muda pelo administrador ou pelo proprietário da página"); }); }
+{ const p0 = paintPax; paintPax = function () { const r = p0.apply(this, arguments); try { document.body.classList.toggle("agcx202-dono", agcx202Dono()); if (PAX_STATE.tab === "caixa") { agcx202Texto(); setTimeout(agcx202Texto, 0); } } catch (e) {} return r; }; window.paintPax = paintPax; }
+/* ---------- estilos ---------- */
+(() => { const st = document.createElement("style"); st.id = "design202"; st.textContent = `
+.kpi,.kpi *,.timx-k,.timx-k *,.tip-k,.tip-k *{text-align:center}
+.fer-kpi,.timx-k,.tip-k{align-items:center;justify-content:center}
+.kpi > :is(div,span,p):is([style*="display:flex"],[style*="display: flex"]){justify-content:center}
+#main table th,#main table td,.modal table th,.modal table td,.pop-corpo table th,.pop-corpo table td{text-align:center!important}
+.lanc-head > *,.lanc-row > .lanc-cell{text-align:center!important}
+.lanc-row .lanc-in,.lanc-row input,.lanc-row select{text-align:center!important}
+.lanc-row select,.lanc-head select{text-align-last:center}
+#px4Bar .px4-bar-t{text-align:left}
+#px4Bar :is(label,.rot,.lbl,span:not(.sup),input,select){text-align:center!important}
+#px4Bar select{text-align-last:center!important}
+.agv188-canal:not(.tot) .lanc-tots .lanc-tot.forte{border-left:3px solid #0F1E3A!important}
+.agcx202-dono .agcx-ext,.agcx202-dono .agcx-rel,.agcx202-dono #agMovTabs{display:none!important}
+.btn-novo202{border-radius:8px!important}
+.md200-pm .btn-novo202,.md176-acts .btn-novo202{border-radius:7px!important}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -65607,6 +65664,7 @@ CONFIG.version = "v0.14.198";   /* menu da barra lateral sem rolagem lateral; í
 CONFIG.version = "v0.14.199";   /* PIN no computador vale 4 h; links do código abaixo de Expandir/Recolher/Ordenar; ícone maior; app 'Nova Macabu' */
 CONFIG.version = "v0.14.200";   /* Movimento Diário: Conferência (alinhamento, sem faixa duplicada, talões após o trecho), menus da página à direita em azul-claro, Estatística (filtros + análise), Banco de Dados editável e espelho da Conferência, Talões, Folha em Branco (Financeiro/Diretoria) */
 CONFIG.version = "v0.14.201";   /* design: botões e cores harmonizados (SAC, Pesquisa, Infrações, Escala Agência, topo, favoritos, chips, estados dos botões) */
+CONFIG.version = "v0.14.202";   /* regra geral: KPIs, tabelas e grades centralizados; Total navy na Conferência; botões de novo lançamento arredondados; aba Talões; Caixa aprovado: administrador ou proprietário da página */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

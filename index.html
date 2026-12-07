@@ -65809,6 +65809,83 @@ window.agv169Mais = j => { const E = LANC_ED; if (!E) return; const r = E.linhas
   const n = Object.assign({}, r, { q: "", f: "", qa: 0, qm: 0, _g: true }); delete n._auto;
   E.linhas.splice(j + 1, 0, n); lancPintarEditor(); lancGuardarRascunho();
   const el = document.querySelector(`#agVenBody [data-i="${j + 1}"][data-c="t"]`); if (el) el.focus(); };
+/* v0.14.215 (Rafael, 07/12 11:10) · Movimento de Caixa: grupo "Entradas & Saídas" e "+ Adicionar novo movimento"
+   1. O grupo "Cartão, Pix e VT (entram e saem)" passa a se chamar "Entradas & Saídas" (lista de históricos, janela
+      "Históricos do Movimento de Caixa" e folha em branco).
+   2. "Entradas & Saídas" entra na lista "Selecione o Movimento…" dos lançamentos à mão. Escolhendo um movimento desse grupo,
+      a pessoa digita a Entrada e o ERP cria logo abaixo a linha da Saída com o mesmo valor (travada, acompanha a Entrada),
+      como nas linhas que vêm da Conferência. Trocar o movimento ou excluir a linha da Entrada tira a Saída junto.
+   3. "+ Adicionar novo movimento" no fim da lista: janela com o nome e o tipo (Entrada, Saída ou Entradas & Saídas); o
+      movimento novo entra na lista de Históricos do Movimento de Caixa ("ERP — Parâmetros" › agmov_historicos) e já fica
+      escolhido na linha. Sem permissão para gravar a lista, ele vale na tela e é aprendido quando o movimento é salvo. */
+AGH_GR.es = "Entradas & Saídas";
+const AGH215_NOVO = "__novo215__";
+let AGH215_SEQ = 0;
+function agh215Tok() { return "p" + Date.now().toString(36) + (AGH215_SEQ++).toString(36); }
+/* lista: Entradas & Saídas visível e "+ Adicionar novo movimento" */
+{ const s0 = aghSelectHtml; aghSelectHtml = function (l0, i, ro) {
+    const h = s0.apply(this, arguments);
+    if (l0 && l0.c) return h;
+    const t = tpl165(h), sel = t.content.querySelector("select"); if (!sel) return h;
+    if (!sel.querySelector(`optgroup[label="${AGH_GR.es}"]`)) {
+      const ops = aghOpcoes().filter(o => o.t === "es"); if (ops.length) { const g = document.createElement("optgroup"); g.label = AGH_GR.es; ops.forEach(o => { const op = document.createElement("option"); op.value = o.n; op.textContent = o.n; if (o.n === aghLinha(l0).o) op.setAttribute("selected", ""); g.appendChild(op); }); sel.appendChild(g); }
+    }
+    if (!ro && !sel.querySelector(`option[value="${AGH215_NOVO}"]`)) { const op = document.createElement("option"); op.value = AGH215_NOVO; op.textContent = "+ Adicionar novo movimento"; op.className = "agh215-novo"; sel.appendChild(op); }
+    return t.innerHTML; }; }
+/* pares Entrada → Saída */
+function agh215Sync(E) {
+  if (!E || E.k !== "agmov") return false; let mudou = false;
+  const L = E.linhas;
+  for (let i = L.length - 1; i >= 0; i--) { const l = L[i]; if (l.pa && !L.some(x => x !== l && !x.pa && x.par === l.par)) { L.splice(i, 1); mudou = true; } }   /* saída órfã sai */
+  L.slice().forEach(l => { if (l.c || l.pa || !l.par) return;
+    let p = L.find(x => x.pa && x.par === l.par);
+    if (!p) { p = { h: l.h, e: "", s: l.e, k: "s", par: l.par, pa: 1 }; L.splice(L.indexOf(l) + 1, 0, p); mudou = true; }
+    if (p.h !== l.h || String(p.s) !== String(l.e)) { p.h = l.h; p.s = l.e; mudou = true; } });
+  return mudou;
+}
+function agh215Ehes(n) { return !!n && aghOpcoes().some(o => o.t === "es" && o.n === n); }
+{ const A = LANC.agmov;
+  const r0 = A.ler; A.ler = function (x) { const r = r0.call(this, x), js = lancLinhasJson(x.Linhas); r.linhas.forEach((l, i) => { const o = js[i]; if (o && o.par) { l.par = o.par; if (o.pa) l.pa = 1; } }); return r; };
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) { const f = g0.call(this, cab, linhas, obs), js = lancLinhasJson(f.Linhas); js.forEach((o, i) => { const l = linhas[i]; if (l && l.par) { o.par = l.par; if (l.pa) o.pa = 1; } }); f.Linhas = JSON.stringify(js); return f; };
+  const v0 = A.validar; A.validar = function (cab, linhas) { for (let i = 0; i < linhas.length; i++) { const l = linhas[i]; if (l.par && !l.pa && !(lancNum(l.e) > 0)) return `Linha ${i + 1}: digite o valor da Entrada (a Saída vem junto).`; } return v0.apply(this, arguments); };
+}
+window.lancLinhaDel = (d0 => i => { const E = LANC_ED; if (E && E.k === "agmov") { const l = E.linhas[i]; if (l && l.pa) { toast("Esta Saída acompanha a Entrada de cima: exclua a Entrada ou troque o movimento."); return; } if (l && l.par) { const p = E.linhas.findIndex(x => x.pa && x.par === l.par); if (p >= 0) { E.linhas.splice(p, 1); if (p < i) i--; } } } return d0(i); })(window.lancLinhaDel);
+{ const p0 = lancPintarEditor; lancPintarEditor = function () {
+    const E = LANC_ED; if (E && E.k === "agmov") { try { agh215Sync(E); } catch (e) {} }
+    const r = p0.apply(this, arguments);
+    try { if (!E || E.k !== "agmov") return r; const body = $("agMovBody"); if (!body) return r;
+      E.linhas.forEach((l, i) => { const row = body.querySelector(`.lanc-row[data-row="${i}"]`); if (!row) return;
+        if (l.pa) { row.classList.add("agh215-par", "agc179-s"); row.classList.remove("agc179-e"); row.querySelectorAll("input,select").forEach(el => { el.disabled = true; }); row.querySelectorAll(".agc179-man").forEach(t => t.remove()); const c = row.querySelector(".agh-cel"); if (c && !c.querySelector(".agh215-tag")) c.insertAdjacentHTML("beforeend", `<span class="agc172-tag agc179-tag agh215-tag" title="Saída automática da Entrada de cima">Saída automática</span>`); const x = row.querySelector(".lanc-del button, .lanc-x"); if (x) x.disabled = true;
+          const ce = row.querySelector('[data-c="e"]'), cs = row.querySelector('[data-c="s"]'); if (ce && ce.closest(".lanc-cell")) ce.closest(".lanc-cell").classList.add("agc179-oculta"); if (cs && cs.closest(".lanc-cell")) cs.closest(".lanc-cell").classList.remove("agc179-oculta"); return; }
+        if (l.par && !l.c) { const ce = row.querySelector('[data-c="e"]'); if (ce && !ce.dataset.agh215) { ce.dataset.agh215 = "1"; ce.addEventListener("input", () => { const p = E.linhas.findIndex(x => x.pa && x.par === l.par); if (p < 0) return; E.linhas[p].s = l.e; const ps = body.querySelector(`[data-i="${p}"][data-c="s"]`); if (ps) ps.value = ce.value; lancCalcRefresh(p); lancTotaisRefresh(); }); } }
+        const sel = row.querySelector('select[data-c="h"]'); if (sel && !l.c && !l.pa && !sel.dataset.agh215) { sel.dataset.agh215 = "1";
+          sel.addEventListener("change", () => {
+            if (sel.value === AGH215_NOVO) { const o = sel.querySelector(`option[value="${AGH215_NOVO}"]`); sel.value = aghLinha(l).o && aghLinha(l).o !== AGH215_NOVO ? aghLinha(l).o : ""; aghLinha(l).o = sel.value; l.h = aghH(l); agh215Novo(i); return; }
+            const es = agh215Ehes(sel.value);
+            if (es && !l.par) { l.par = agh215Tok(); l.k = "e"; l.s = ""; setTimeout(() => { lancPintarEditor(); lancGuardarRascunho(); const f = $("agMovBody") && $("agMovBody").querySelector(`[data-i="${E.linhas.indexOf(l)}"][data-c="e"]`); if (f) f.focus(); }, 0); }
+            else if (!es && l.par) { delete l.par; setTimeout(() => { lancPintarEditor(); lancGuardarRascunho(); }, 0); }
+            else if (es && l.par) { setTimeout(() => { lancPintarEditor(); lancGuardarRascunho(); }, 0); }
+          }); }
+      });
+    } catch (e) { console.warn("agh215", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+window.agh215Novo = async i => {
+  const E = LANC_ED; if (!E || E.k !== "agmov") return; const l = E.linhas[i]; if (!l) return;
+  const v = await erpConfirmar({ titulo: "Adicionar novo movimento", html: `<p>O movimento novo entra na lista de Históricos do Movimento de Caixa e fica disponível nos próximos lançamentos.</p>
+    <div class="form-grid"><div class="field full"><label>Nome do movimento</label><input class="lanc-in" data-cf="n" maxlength="80" placeholder="ex.: Vendas com PagBank" autocomplete="off"></div>
+    <div class="field full"><label>Tipo</label><select class="lanc-in lanc-sel" data-cf="t"><option value="e">Entrada</option><option value="s">Saída</option><option value="es">Entradas &amp; Saídas (a Saída vem junto, com o mesmo valor)</option></select></div></div>`,
+    sim: "Adicionar", validar: o => { const n = aghLimpa(o.n); if (!n) return "Digite o nome do movimento."; if (aghOpcoes().some(x => normName(x.n) === normName(n))) return `"${n}" já está na lista.`; return ""; } });
+  if (!v || typeof v !== "object") { lancPintarEditor(); return; }
+  const n = aghLimpa(v.n), t = AGH_GR[v.t] ? v.t : "e";
+  const base = AGH.v && Array.isArray(AGH.v.itens) ? AGH.v : { itens: aghBase().map(o => ({ n: o.n, t: o.t })), fora: [] };
+  AGH.v = Object.assign({}, base, { itens: base.itens.concat([{ n, t }]) });   /* já vale na tela */
+  try { await aghRegistrar([{ n, t }]); toast(`Movimento "${n}" adicionado à lista.`); } catch (e) { toast(`"${n}" vale neste lançamento; a lista não foi gravada (${e.message}). Ele entra na lista quando o movimento for salvo.`, 8000); }
+  const st = aghLinha(l); st.o = n; l.h = aghH(l);
+  if (t === "es") { l.par = l.par || agh215Tok(); l.k = "e"; l.s = ""; } else { if (l.par) delete l.par; l.k = t; if (t === "e") l.s = ""; else l.e = ""; }
+  lancPintarEditor(); lancGuardarRascunho();
+  const body = $("agMovBody"), f = body && body.querySelector(`[data-i="${E.linhas.indexOf(l)}"][data-c="${t === "s" ? "s" : "e"}"]`); if (f) f.focus();
+};
+(() => { const st = document.createElement("style"); st.textContent = `#agMovBody .lanc-row.agh215-par{background:#FBFBFD}#agMovBody .lanc-row.agh215-par .lanc-idx{background:#FBE1DD;color:#9A2A1A}.agh215-tag{white-space:nowrap}option.agh215-novo{font-weight:700;color:#0F1E3A}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -66147,6 +66224,7 @@ CONFIG.version = "v0.14.211";   /* Movimento Diário: lançamentos aprovados só
 CONFIG.version = "v0.14.212";   /* Talões: busca por número, vida do talão e repasse para outra viagem e outro motorista (coluna nova Usos) */
 CONFIG.version = "v0.14.213";   /* Handbook do Relatório de Viagem: segundo Controle de talões no lugar de Fiscalização */
 CONFIG.version = "v0.14.214";   /* Relatório de Viagem: Ticket Agência no quadro da roleta, títulos Agência e Motorista na prestação de contas; Conferência: repetir trecho com pagamento e quantidades zerados */
+CONFIG.version = "v0.14.215";   /* Movimento de Caixa: grupo Entradas & Saídas (Entrada digitada, Saída automática logo abaixo) e + Adicionar novo movimento */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

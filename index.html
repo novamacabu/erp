@@ -65604,6 +65604,46 @@ document.addEventListener("timeupdate", ev => {
   .seg-tabs .md208-vid{margin-left:10px;align-self:center;border-radius:7px;background:#EAF2FC;border-color:#BFD3EE;color:#0F1E3A;display:inline-flex;gap:6px;align-items:center}
   .seg-tabs .md208-vid:hover{background:#DCE9FA}
   #vidChips .vid-chip{white-space:nowrap}`; document.head.appendChild(st); })();
+/* v0.14.211 (Rafael, 07/12 07:53) · Movimento Diário: lançamento aprovado só aparece para administrador e proprietário
+   Quem não é administrador nem proprietário (da página ou do módulo) deixa de ver os lançamentos já aprovados:
+   - Conferência e Movimento de Caixa: a lista e o quadro "Aprovados" somem para essa pessoa; abrir um aprovado por link é recusado.
+   - RNC: as RNC aprovadas e o quadro "Aprovadas" somem do mesmo jeito.
+   - Banco de Dados da Conferência: as linhas de fechamentos aprovados saem, e "Aprovado" sai do filtro de situação.
+   Pendente, Rascunho e Rejeitado continuam visíveis como antes. Indicadores (painéis com totais) não mudam. */
+function md211Ve(k) {
+  if (session.n1) return true;
+  try {
+    if (k === "agven") return lancAprovador("ag_conc") || pagNivel("pax", "conf") === "proprietario" || pagNivel("ag_conc", "ven") === "proprietario";
+    if (k === "agmov") return lancAprovador("ag_conc") || pagNivel("ag_conc", "mov") === "proprietario" || permPagValor("pax", "caixa") === "proprietario";
+    if (k === "rnc") return rncAdm() || pagNivel("pax", "rnc") === "proprietario";
+  } catch (e) {}
+  return false;
+}
+function md211Aviso() { toast("Lançamento aprovado: só o administrador e o proprietário da página têm acesso.", 6000); }
+{ const p0 = lancPaint; lancPaint = function (k) {
+    if ((k !== "agven" && k !== "agmov") || md211Ve(k) || (LANC_ED && LANC_ED.k === k)) return p0.apply(this, arguments);
+    const st = LANC[k].state, its = st.itens; st.itens = (its || []).filter(x => x.Status !== "Aprovado"); if (st.filtroStatus === "Aprovado") st.filtroStatus = "";
+    let r; try { r = p0.apply(this, arguments); } finally { st.itens = its; }
+    try { const body = $(LANC[k].bodyId); const kp = body && body.querySelector(`.kpi[onclick*="'Aprovado'"]`); if (kp) kp.remove(); } catch (e) {}
+    return r; }; window.lancPaint = lancPaint; }
+{ const a0 = window.lancAbrir; window.lancAbrir = function (k, id) {
+    if (id != null && (k === "agven" || k === "agmov") && !md211Ve(k)) { const x = (LANC[k].state.itens || []).find(y => String(y._id) === String(id)); if (x && x.Status === "Aprovado") { md211Aviso(); return; } }
+    return a0.apply(this, arguments); }; }
+{ const p0 = rncPintar; rncPintar = function () {
+    if (md211Ve("rnc")) return p0.apply(this, arguments);
+    const its = RNC.itens; RNC.itens = (its || []).filter(x => x.Situacao !== "Aprovada"); if (RNC.f === "Aprovada") RNC.f = "";
+    let r; try { r = p0.apply(this, arguments); } finally { RNC.itens = its; }
+    try { const kp = document.querySelector(`#rncBody .kpi[onclick*="'Aprovada'"]`); if (kp) kp.remove(); } catch (e) {}
+    return r; }; window.rncPintar = rncPintar; }
+{ const f0 = window.rncForm; window.rncForm = function (id) {
+    if (id != null && !md211Ve("rnc")) { const x = (RNC.itens || []).find(y => String(y._id) === String(id)); if (x && x.Situacao === "Aprovada") { md211Aviso(); return; } }
+    return f0.apply(this, arguments); }; }
+{ const l0 = bdcLinhas; bdcLinhas = function () { const rs = l0.apply(this, arguments); return md211Ve("agven") ? rs : rs.filter(r => r.st !== "Aprovado"); }; }
+{ const p0 = bdcPintar; bdcPintar = function () {
+    if (!md211Ve("agven") && BDC.st === "Aprovado") BDC.st = "";
+    const r = p0.apply(this, arguments);
+    try { if (!md211Ve("agven")) { const o = [...(($("bdcSt") || {}).options || [])].find(x => x.value === "Aprovado" || x.text === "Aprovado"); if (o) o.remove(); } } catch (e) {}
+    return r; }; window.bdcPintar = bdcPintar; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -65938,6 +65978,7 @@ CONFIG.version = "v0.14.206";   /* RNC: viagem pelo número, com Linha e Horári
 CONFIG.version = "v0.14.207";   /* Talões: marcar como usados por faixa (do nº ao nº) */
 CONFIG.version = "v0.14.209";   /* Relatório de Viagem: imprimir todos os horários do dia (ID, linha, data, horário e sentido; motorista em branco) */
 CONFIG.version = "v0.14.210";   /* Movimento Diário: vídeo de treinamento na página (▶ no título, botão Vídeo nas abas, capítulos) */
+CONFIG.version = "v0.14.211";   /* Movimento Diário: lançamentos aprovados só para administrador e proprietário (Conferência, Caixa, RNC e Banco de Dados) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

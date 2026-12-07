@@ -65644,6 +65644,124 @@ function md211Aviso() { toast("Lançamento aprovado: só o administrador e o pro
     const r = p0.apply(this, arguments);
     try { if (!md211Ve("agven")) { const o = [...(($("bdcSt") || {}).options || [])].find(x => x.value === "Aprovado" || x.text === "Aprovado"); if (o) o.remove(); } } catch (e) {}
     return r; }; window.bdcPintar = bdcPintar; }
+/* v0.14.212 (Rafael, 07/12 08:29) · Talões: busca, vida do talão e repasse para outra viagem/motorista
+   - Busca na lista: nº do talão (ex.: 4012 acha o talão que contém o número), NMB-T-…, motorista, viagem ou linha
+     (inclusive motoristas e viagens que já usaram o talão antes).
+   - Talão aberto ganha "Vida do talão": registro, cada uso (motorista, viagem, linha, entrega, retorno, faixa de números,
+     usados / em branco / cancelados) e as ocorrências.
+   - "Repassar para outra viagem": talão devolvido com números em branco vai para outro motorista e outra viagem a partir
+     de um número. O uso anterior fica guardado na coluna nova "Usos" (JSON; Sistema › Configuração › Executar tudo).
+     O uso atual é sempre a linha do talão (Motorista, ID da viagem, Linha, Entrega, Retorno).
+   - Conferência: trecho com talão cujo número inicial cai dentro de um talão já registrado (de outra viagem ou motorista)
+     repassa esse talão sozinho a partir daquele número, em vez de criar um talão novo por cima da mesma faixa. */
+LISTS.md_tal.columns.push({ name: "Usos", displayName: "Usos anteriores (JSON)", text: { allowMultipleLines: true, textType: "plain" } });
+try { SETUP_TEXT.md_tal = SETUP_TEXT.md_tal + ' Coluna "Usos": os usos anteriores de cada talão (repasse para outra viagem ou motorista).'; } catch (e) {}
+function tal212Usos(x) { try { const v = JSON.parse((x && x.Usos) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+function tal212Vida(x) {   /* usos anteriores + o uso atual (linha do talão) */
+  const ini = Number(x.NumInicial), fim = Number(x.NumFinal), U = tal212Usos(x).slice().sort((a, b) => Number(a.de) - Number(b.de));
+  const atualDe = U.length ? Number(U[U.length - 1].ate) + 1 : ini;
+  return U.map(u => Object.assign({ fechado: true }, u)).concat([{ de: atualDe, ate: fim, v: x.Viagem || "", m: x.Motorista || "", l: x.Linha || "", ent: lancDataIso(x.DataEntrega) || "", ret: lancDataIso(x.DataRetorno) || "", atual: true }]);
+}
+function tal212UsoDoNum(x, n) { return tal212Vida(x).find(u => n >= Number(u.de) && n <= Number(u.ate)) || null; }
+function tal212Conta(x, u) { const it = talItens(x), r = { us: 0, br: 0, cx: 0 }; for (let n = Number(u.de); n <= Number(u.ate); n++) { const s = (it[n] || {}).s || "Em branco"; if (s === "Usado") r.us++; else if (s === "Em branco") r.br++; else r.cx++; } return r; }
+function tal212PrimeiroBranco(x, it) { const i = it || talItens(x), nums = talNums(x), cur = tal212Vida(x).slice(-1)[0]; let ult = -1; nums.forEach(n => { if (n >= cur.de && (i[n] || {}).s === "Usado") ult = n; }); const r = nums.find(n => n > ult && n >= cur.de && ((i[n] || {}).s || "Em branco") === "Em branco"); return r == null ? null : r; }
+/* ---- busca na lista ---- */
+const TAL212 = { q: "" };
+function tal212Casa(x, q) {
+  if (!q) return true; const d = q.replace(/\D/g, "");
+  if (/^\d+$/.test(q.trim())) { const n = Number(d), a = Number(x.NumInicial), b = Number(x.NumFinal); if (n >= a && n <= b) return true; }
+  const txt = normName([x.Title, x.Viagem, x.Motorista, x.Linha, x.Observacoes].concat(tal212Usos(x).flatMap(u => [u.v, u.m, u.l])).join(" "));
+  return txt.includes(normName(q));
+}
+{ const p0 = tal190Pintar; tal190Pintar = function () {
+    if (TAL190.ed || !TAL.ready || !TAL212.q) { const r = p0.apply(this, arguments); tal212Barra(); return r; }
+    const its = TAL.itens; TAL.itens = its.filter(x => tal212Casa(x, TAL212.q));
+    let r; try { r = p0.apply(this, arguments); } finally { TAL.itens = its; }
+    tal212Barra(); return r; }; window.tal190Pintar = tal190Pintar; }
+function tal212Barra() {
+  const body = $("talPage"); if (!body || TAL190.ed || !TAL.ready || body.querySelector(".tal212-busca")) return;
+  const q = TAL212.q.trim(), n = /^\d+$/.test(q) ? Number(q) : null;
+  let achado = "";
+  if (n != null) {
+    const x = TAL.itens.find(y => n >= Number(y.NumInicial) && n <= Number(y.NumFinal));
+    if (x) { const o = talItens(x)[n] || {}, u = tal212UsoDoNum(x, n) || {}; achado = `<div class="tal212-achado"><b>Nº ${n}</b> está no talão <b>${esc(x.Title || "")}</b> (${esc(String(x.NumInicial))}–${esc(String(x.NumFinal))}) · ${esc(o.s || "Em branco")}${o.oc ? ` · ${esc(o.oc)}` : ""} · ${u.atual ? "com" : "usado por"} <b>${esc(u.m || "sem motorista")}</b>${u.v ? ` na viagem <b>${esc(u.v)}</b>` : ""} <button type="button" class="btn mini" onclick="tal190Abrir(${jsArg(x._id)}); setTimeout(() => { const v = document.querySelector('.tal212-vida'); if (v) v.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 300)">Ver a vida do talão</button></div>`; }
+    else achado = `<div class="tal212-achado nada">Nenhum talão registrado contém o nº <b>${n}</b>.</div>`;
+  }
+  body.insertAdjacentHTML("afterbegin", `<div class="tal212-busca"><input class="lanc-in" id="tal212Q" value="${esc(TAL212.q)}" placeholder="Buscar talão: nº do talão (ex.: 4012), NMB-T-…, motorista, viagem ou linha" aria-label="Buscar talão" autocomplete="off">${q ? `<button type="button" class="btn ghost mini" onclick="TAL212.q=''; tal190Pintar()">Limpar</button>` : ""}</div>${achado}`);
+  const i = $("tal212Q"); if (i) { i.addEventListener("input", () => { TAL212.q = i.value; erpDeb("tal212", () => { tal190Pintar(); const j = $("tal212Q"); if (j) { j.focus(); j.setSelectionRange(j.value.length, j.value.length); } }, 250); }); }
+}
+/* ---- vida do talão + repasse ---- */
+{ const e0 = tal190Editor; tal190Editor = function () {
+    const r = e0.apply(this, arguments);
+    try { const E = TAL190.ed, x = E && E.id && TAL.itens.find(y => y._id === E.id), body = $("talPage"); if (!x || !body || body.querySelector(".tal212-vida")) return r;
+      const alvo = [...body.querySelectorAll("section.lanc-card")].find(s => /Coment[aá]rios/.test((s.querySelector("h3") || {}).textContent || "")) || body.querySelector(".lanc-acts");
+      if (alvo) alvo.insertAdjacentHTML("beforebegin", `<section class="lanc-card tal212-vida" id="tal212Vida">${tal212VidaHtml(x)}</section>`);
+    } catch (e) { console.warn("tal212 vida", e); }
+    return r; }; window.tal190Editor = tal190Editor; }
+function tal212VidaHtml(x) {
+  const dt = v => v ? fmtDate(lancDataIso(v)) : "—", V = tal212Vida(x), it = talItens(x), ro = !tal190Pode();
+  const oc = Object.entries(it).filter(([, o]) => o && (o.s === "Cancelado" || o.s === "Extraviado")).sort((a, b) => Number(a[0]) - Number(b[0]));
+  const pb = tal212PrimeiroBranco(x), podeRep = !ro && pb != null && !["Cancelado", "Perdido"].includes(x.Situacao || "");
+  const passos = [`<li><span class="tal212-q">Registro</span><b>${esc(dt(x.DataRegistro))}</b> · faixa ${esc(String(x.NumInicial))}–${esc(String(x.NumFinal))}${x.Autor ? ` · por ${esc(x.Autor)}` : ""}</li>`]
+    .concat(V.map((u, i) => { const c = tal212Conta(x, u); return `<li class="${u.atual ? "atual" : ""}"><span class="tal212-q">${u.atual ? (V.length > 1 ? "Uso atual" : "Uso") : `Uso ${i + 1}`}</span><b>${esc(u.m || "sem motorista")}</b>${u.v ? ` · viagem <b>${esc(u.v)}</b>` : ""}${u.l ? ` · linha ${esc(u.l)}` : ""} · entrega ${esc(dt(u.ent))}${u.ret ? ` · retorno ${esc(dt(u.ret))}` : ""}<div class="sup">nºs ${esc(String(u.de))}–${esc(String(u.ate))} · ${c.us} usado(s) · ${c.br} em branco${c.cx ? ` · ${c.cx} cancelado(s)/extraviado(s)` : ""}${u.orig ? ` · ${esc(u.orig)}` : ""}</div></li>`; }))
+    .concat(oc.length ? [`<li><span class="tal212-q">Ocorrências</span>${oc.map(([n, o]) => `nº ${esc(n)} ${esc(o.s.toLowerCase())}${o.oc ? ` (${esc(o.oc)})` : ""}`).join(" · ")}</li>`] : [])
+    .concat([`<li><span class="tal212-q">Situação</span>${talPill(x.Situacao)}</li>`]);
+  return `<div class="lanc-card-h"><h3>Vida do talão</h3><span class="grow"></span>${podeRep ? `<button type="button" class="btn" onclick="tal212Repassar(${jsArg(x._id)})" title="Entrega os números em branco a outro motorista, em outra viagem">Repassar para Outra Viagem</button>` : ""}</div><ol class="tal212-l">${passos.join("")}</ol>${pb == null && !ro ? `<p class="sup">Sem números em branco: não há o que repassar.</p>` : ""}`;
+}
+window.tal212Repassar = async id => {
+  const x = TAL.itens.find(y => y._id === String(id)); if (!x) return; await tal190Cols();
+  if (TAL._cols && !TAL._cols.has("Usos")) { toast('A coluna "Usos" ainda não existe na lista de Talões — rode Sistema › Configuração › Executar tudo.', 9000); return; }
+  const E = TAL190.ed; if (E && E.id === x._id) { try { tal190Colhe(); } catch (e) {} }
+  const it = (E && E.id === x._id && E.it) || talItens(x), pb = tal212PrimeiroBranco(x, it), cur = tal212Vida(x).slice(-1)[0];
+  const cad = (typeof PX11 !== "undefined" && PX11.cad) || { mot: [] }, mots = cad.mot && cad.mot.length ? cad.mot : lancMotoristas().mot.map(m => m.Title), linhas = rs158Linhas().map(l => l.cod);
+  const ok = await erpConfirmar({ titulo: `Repassar o talão ${x.Title || ""}`, html: `<p>O uso atual (<b>${esc(cur.m || "sem motorista")}</b>${cur.v ? `, viagem <b>${esc(cur.v)}</b>` : ""}) fica guardado na vida do talão. Os números a partir do indicado passam para o novo motorista e a nova viagem.</p>
+    <div class="form-grid"><div class="field"><label>A partir do nº</label><input class="lanc-in" data-cf="de" inputmode="numeric" value="${esc(String(pb == null ? "" : pb))}"></div>
+    <div class="field"><label>Entrega</label><input class="lanc-in" type="date" data-cf="ent" value="${todayISO()}"></div>
+    <div class="field full"><label>Motorista</label><select class="lanc-in lanc-sel" data-cf="m"><option value="">—</option>${mots.map(m => `<option>${esc(m)}</option>`).join("")}</select></div>
+    <div class="field"><label>ID da viagem</label><input class="lanc-in" data-cf="v" placeholder="ex.: 31 ou NMB-26-031" maxlength="14"></div>
+    <div class="field"><label>Linha</label><select class="lanc-in lanc-sel" data-cf="l"><option value="">—</option>${linhas.map(l => `<option ${l === x.Linha ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div></div>`,
+    sim: "Repassar", validar: v => { const de = Number(String(v.de || "").replace(/\D/g, "")); if (!(de > Number(cur.de)) || de > Number(x.NumFinal)) return `O número tem que estar entre ${Number(cur.de) + 1} e ${x.NumFinal}.`; if (!String(v.m || "").trim()) return "Escolha o motorista."; return ""; } });
+  if (!ok) return;
+  const v = ok === true ? {} : ok; const vals = v && typeof v === "object" ? v : {};
+  const de = Number(String(vals.de || "").replace(/\D/g, "")), mot = String(vals.m || "").trim(), ent = vals.ent || todayISO(), lin = vals.l || x.Linha || "";
+  const vg = vals.v ? (rvRelNorm(vals.v, ent) || String(vals.v).trim()) : "";
+  try { await tal212Aplicar(x, { de, m: mot, v: vg, l: lin, ent, orig: "repasse manual" }, it); toast(`Talão ${x.Title} repassado a ${mot} a partir do nº ${de}.`, 6000); if (TAL190.ed && TAL190.ed.id === x._id) tal190Abrir(x._id); else tal190Pintar(); }
+  catch (e) { toast("Não foi possível repassar: " + e.message, 8000); }
+};
+async function tal212Aplicar(x, n, it) {
+  const cur = tal212Vida(x).slice(-1)[0], U = tal212Usos(x).concat([{ de: Number(cur.de), ate: n.de - 1, v: cur.v || "", m: cur.m || "", l: cur.l || "", ent: cur.ent || "", ret: cur.ret || n.ent, por: lancQuem(), em: new Date().toISOString() }]);
+  const f = { Usos: JSON.stringify(U), Motorista: n.m || null, Viagem: n.v || null, Linha: n.l || null, DataEntrega: n.ent, DataRetorno: null, Situacao: "Em Operação",
+    Historico: (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · repassado (${n.orig || "repasse"}): ${cur.m || "sem motorista"}${cur.v ? " / " + cur.v : ""} → ${n.m || "sem motorista"}${n.v ? " / " + n.v : ""} a partir do nº ${n.de}` };
+  if (it) f.Itens = JSON.stringify(it);
+  tal190Filtra(f); if (!("Usos" in f)) throw new Error('a coluna "Usos" ainda não existe — rode Sistema › Configuração › Executar tudo');
+  await talEscrever(() => SP.update(TAL.site.id, TAL.list.id, x._id, f)); Object.assign(x, f);
+}
+/* ---- Conferência: número dentro de um talão já registrado = repasse, não talão novo ---- */
+{ const c0 = tal190DaConferencia; tal190DaConferencia = async function (E, cab, prot) {
+    try {
+      await talCarregar(); if (TAL.list) { await tal190Cols(); const vgs = (E.linhas || []).filter(agv169EhVg), data = lancDataIso(cab.Data) || todayISO(), feitos = new Set();
+        const fica = (E.linhas || []).filter(r => {
+          if (agv169EhVg(r) || r.ta === "" || r.ta == null || !(lancNum(r.q) > 0)) return true;
+          const de = Number(r.ta); if (!(de >= 0)) return true;
+          const tit = TAL190_PRE + de; if (TAL.itens.some(y => y.Title === tit)) return true;
+          const x = TAL.itens.find(y => de >= Number(y.NumInicial) && de <= Number(y.NumFinal)); if (!x) return true;
+          const g = vgs.find(z => z.vg === r.vk) || {}, rid = g.rid ? (rvRelNorm(g.rid, data) || g.rid) : "", mot = String(g.mot || "").trim(), l = g.l ? ((String(g.l).startsWith(AGV_F) ? AGV_F : agvenLinhaCod(g.l)) || String(g.l)) : "";
+          const cur = tal212Vida(x).slice(-1)[0], k = x._id + "|" + de;
+          if ((cur.m || "") === mot && (cur.v || "") === rid) return false;   /* mesmo motorista e viagem: nada a fazer */
+          if (feitos.has(k) || !(de > Number(cur.de)) || !mot || (TAL._cols && !TAL._cols.has("Usos"))) return false;
+          feitos.add(k); r._rep212 = { x, n: { de, m: mot, v: rid, l, ent: data, orig: `Conferência ${prot || ""}`.trim() } }; return false;
+        });
+        for (const r of (E.linhas || [])) { if (!r._rep212) continue; const { x, n } = r._rep212; delete r._rep212; try { await tal212Aplicar(x, n); toast(`Talão ${x.Title} repassado a ${n.m} a partir do nº ${n.de} pela Conferência.`, 6000); } catch (e) { console.warn("tal212 conf", e); } }
+        E = Object.assign({}, E, { linhas: fica });
+      }
+    } catch (e) { console.warn("tal212", e); }
+    return c0.call(this, E, cab, prot); }; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.tal212-busca{display:flex;gap:8px;align-items:center;margin:0 0 12px}.tal212-busca .lanc-in{flex:1;max-width:560px}
+.tal212-achado{border:1px solid #BFD3EE;background:#EAF2FC;border-radius:7px;padding:9px 12px;margin:0 0 12px;font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tal212-achado.nada{background:#FBF3E6;border-color:#E9C98F}
+.tal212-l{list-style:none;margin:6px 0 0;padding:0 0 0 14px;border-left:2px solid #D3D8DE}.tal212-l li{position:relative;padding:6px 0 8px 10px;font-size:13px}
+.tal212-l li::before{content:"";position:absolute;left:-21px;top:11px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid #8A94A3}.tal212-l li.atual::before{border-color:#D6421F;background:#D6421F}
+.tal212-q{display:inline-block;min-width:96px;font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#3D4652}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -65979,6 +66097,7 @@ CONFIG.version = "v0.14.207";   /* Talões: marcar como usados por faixa (do nº
 CONFIG.version = "v0.14.209";   /* Relatório de Viagem: imprimir todos os horários do dia (ID, linha, data, horário e sentido; motorista em branco) */
 CONFIG.version = "v0.14.210";   /* Movimento Diário: vídeo de treinamento na página (▶ no título, botão Vídeo nas abas, capítulos) */
 CONFIG.version = "v0.14.211";   /* Movimento Diário: lançamentos aprovados só para administrador e proprietário (Conferência, Caixa, RNC e Banco de Dados) */
+CONFIG.version = "v0.14.212";   /* Talões: busca por número, vida do talão e repasse para outra viagem e outro motorista (coluna nova Usos) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

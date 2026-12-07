@@ -66016,6 +66016,373 @@ function agc216Rec(E) {
 .rv216-f{display:flex;gap:12px;align-items:center;margin:0 0 12px}.rv216-f label{display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:600;color:#3D4652}.rv216-f select{min-width:240px}
 .rv216-sd{font-weight:700;font-variant-numeric:tabular-nums}.rv216-sd.ab{color:#B3271E}.rv216-sd.ok{color:#2F7D4F}.rv216-box{padding:6px 0}
 #agMovBody .lanc-row.agh216-es{box-shadow:inset 0 0 0 1.5px #E8833A,inset 4px 0 0 #E8833A;border-radius:8px}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.217 (Rafael, 07/12 16:19) · Movimento Diário: assinaturas digitais e ajustes
+   1. Fluxo de assinaturas (Conferência e Movimento de Caixa):
+      - Quem lança e envia assina o documento com a conta (nome, e-mail, data e hora) e o documento trava:
+        nem quem enviou nem os outros editores alteram, até o Financeiro ou a Diretoria rejeitar.
+      - Financeiro (proprietário do módulo/página) assina e aprova → segue para a Diretoria; ou rejeita → volta.
+      - Diretoria (administradores) assina e aprova → fim; pode assinar a qualquer momento depois do envio, com
+        aviso quando o Financeiro ainda não assinou. Depois de aprovado só os administradores alteram;
+        administradores e proprietários veem (v0.14.211).
+      - Aprovações em reverso: assinar o Movimento de Caixa assina (Financeiro) ou aprova (Diretoria) os
+        fechamentos da Conferência do mesmo dia e agência, que ficam travados. Rejeitar o Caixa devolve esses
+        fechamentos como Rejeitado, com o mesmo motivo, para quem lançou (escolha do Rafael, 07/12).
+      - As assinaturas ficam na coluna nova "Assinaturas" (JSON) das duas listas (Sistema › Configuração ›
+        Executar tudo) e saem no Imprimir (Agente/Caixa, Financeiro, Diretoria).
+   2. Novo Fechamento de Vendas: Horário vazio = "—"; ID repetido é recusado (no mesmo fechamento ou em outro);
+      Tipo e Pagamento centralizados; Total das Vendas do Motorista em verde (Agência em azul).
+   3. Conferência · Saldo Devedor: Agência com as mesmas opções do Movimento de Caixa (Agência, Rodoviária, Sub-agência…).
+   4. Relatório de Viagem: Saldo Devedor no alto do formulário, com Registrar recebimento e Reabrir (o recebimento
+      sai do Relatório e do Movimento de Caixa ainda não assinado); valor pago trava o campo na Conferência;
+      Data, Linha, Horário, Sentido, Motorista e Veículo vêm da Conferência e ficam fixos quando o ID está num
+      fechamento (relatório solto continua editável).
+   5. Movimento de Caixa: vendas da Conferência abaixo das entradas com Editar (grava no fechamento da Conferência
+      e atualiza as linhas do Caixa); Entradas & Saídas num bloco só (contorno laranja da entrada à saída, fundo
+      claro); "Saldo Devedor" com cor própria.
+   ===================================================================== */
+LISTS.ag_vendas.columns.push({ name: "Assinaturas", displayName: "Assinaturas digitais (JSON)", text: { allowMultipleLines: true, textType: "plain" } });
+LISTS.ag_mov.columns.push({ name: "Assinaturas", displayName: "Assinaturas digitais (JSON)", text: { allowMultipleLines: true, textType: "plain" } });
+try { if (SETUP_TEXT.ag_mov) SETUP_TEXT.ag_mov += ' Coluna "Assinaturas": envio, Financeiro e Diretoria (assinatura digital).'; if (SETUP_TEXT.ag_vendas) SETUP_TEXT.ag_vendas += ' Coluna "Assinaturas": envio, Financeiro e Diretoria (assinatura digital).'; } catch (e) {}
+const MD217 = { acao: null, fakeN1: 0 };
+const MD217_KS = new Set(["agven", "agmov"]);
+{ const c0 = agcx202Como; agcx202Como = function (fn) { const dono = agcx202Dono(); if (dono) MD217.fakeN1++; try { return c0.apply(this, arguments); } finally { if (dono) MD217.fakeN1--; } }; }
+function md217Adm() { return !!session.n1 && !MD217.fakeN1; }
+function md217Fin(k) { if (md217Adm()) return false; if (MD217.fakeN1) return true; try { return !!md211Ve(k); } catch (e) { return false; } }
+function md217Sig(x) { try { const v = JSON.parse((x && x.Assinaturas) || "{}"); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } }
+function md217Eu() { const m = session.me || {}; return { n: lancQuem(), e: m.mail || m.userPrincipalName || "", em: new Date().toISOString() }; }
+function md217Etapa(x) { if (!x) return "rasc"; if (x.Status === "Aprovado") return "aprov"; if (x.Status === "Rejeitado") return "rej"; return md217Sig(x).fin ? "fin" : "env"; }
+function md217Quando(iso) { const d = new Date(iso || ""); if (isNaN(d)) return ""; const p = n => String(n).padStart(2, "0"); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+function md217Item(k, id) { return (LANC[k].state.itens || []).find(y => String(y._id) === String(id)) || null; }
+async function md217Escrever(pag, fn) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "ag_conc"; session.pagAtual = pag; try { return await fn(); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+/* ---- quem altera e quem exclui ---- */
+function md217PodeEd(d, x) {
+  if (!podeEditar(d.mod)) return false; if (!x) return true;
+  if (md217Adm()) return true;
+  const et = md217Etapa(x);
+  if (et === "rej") return true;            /* rejeitado volta para quem lança */
+  if (et === "env") return md217Fin(d.k);   /* enviado: só o Financeiro (assina, rejeita ou corrige) */
+  return false;                             /* assinado pelo Financeiro ou aprovado: só a Diretoria */
+}
+{ const e0 = lancPodeEditarReg; lancPodeEditarReg = function (d, x) { if (d && MD217_KS.has(d.k)) return md217PodeEd(d, x); return e0.apply(this, arguments); }; window.lancPodeEditarReg = lancPodeEditarReg; }
+{ const x0 = lancPodeExcluirReg; lancPodeExcluirReg = function (d, x) {
+    if (!(d && MD217_KS.has(d.k) && x)) return x0.apply(this, arguments);
+    if (!podeEditar(d.mod)) return false; if (md217Adm()) return true;
+    const et = md217Etapa(x); if (et === "env") return md217Fin(d.k); if (et === "rej") return md217Fin(d.k) || d.k === "agmov"; return false; }; window.lancPodeExcluirReg = lancPodeExcluirReg; }
+/* ---- assinatura gravada junto com o registro ---- */
+{ const g0 = lancGravar; lancGravar = async function (campos, msgOk) {
+    const E = LANC_ED, a = MD217.acao;
+    try { if (E && MD217_KS.has(E.k) && campos && a) { const x = E.id ? md217Item(E.k, E.id) : null, sig = md217Sig(x), eu = md217Eu(); let ns = null;
+        if (a === "salvar") { if (!x || x.Status === "Rejeitado") ns = { env: eu }; }
+        else if (a === "fin") ns = Object.assign({}, sig, { fin: eu });
+        else if (a === "dir") ns = Object.assign({}, sig, { dir: eu });
+        else if (a === "rej") ns = { env: sig.env || null, rej: Object.assign(eu, { mot: campos.MotivoRejeicao || "" }) };
+        if (ns) campos.Assinaturas = JSON.stringify(ns); } } catch (e) { console.warn("md217 sig", e); }
+    return g0.apply(this, arguments); }; window.lancGravar = lancGravar; }
+{ const s0 = window.lancSalvar; window.lancSalvar = async function () { const E = LANC_ED; if (!(E && MD217_KS.has(E.k))) return s0.apply(this, arguments);
+    if (E.k === "agven") { const m = md217DupMsg(E.cab, E.linhas); if (m) { lancErro(m); return; } }   /* ID repetido: antes das outras conferências */
+    MD217.acao = "salvar"; try { return await s0.apply(this, arguments); } finally { MD217.acao = null; } }; }
+async function md217ColOk(d) { await lancCols(d); const c = d.state._cols; if (c && !c.has("Assinaturas")) { lancErro('A coluna "Assinaturas" ainda não existe nesta lista. Peça a um administrador para rodar Sistema › Configuração › "Executar tudo na ordem" e tente de novo.'); return false; } return true; }
+async function md217Rel(E) {   /* fechamentos da Conferência do dia e da agência do Caixa */
+  try { if (!AG_VEN_STATE.ready) await loadAgVen(); } catch (e) {}
+  try { return agc172Conf(E).map(x => String(x._id)); } catch (e) { return []; }
+}
+window.md217Assinar = async nivel => {
+  const E = LANC_ED; if (!E || !E.id || !MD217_KS.has(E.k)) return; const d = LANC[E.k], x = md217Item(E.k, E.id); if (!x) return;
+  const et = md217Etapa(x);
+  if (nivel === "fin" && !(md217Fin(E.k) && et === "env")) { toast("Só o Financeiro (proprietário do módulo) assina nesta etapa."); return; }
+  if (nivel === "dir" && !(md217Adm() && (et === "env" || et === "fin"))) { toast("Só a Diretoria (administradores) assina nesta etapa."); return; }
+  if (!(await md217ColOk(d))) return;
+  const linhas = E.linhas.filter(l => !d.linhaVaziaQ(l)); const erro = d.validar(E.cab, linhas, { novo: false, base: JSON.parse(E.base) }); if (erro) { lancErro(erro); return; }
+  const mud = lancPodeEditarReg(d, x) && lancMudou(), semFin = nivel === "dir" && et === "env", ehMov = E.k === "agmov", rel = ehMov ? await md217Rel(E) : [], cx = x.Title || "";
+  const ok = await erpConfirmar({ titulo: nivel === "fin" ? "Assinar e aprovar · Financeiro" : "Assinar e aprovar · Diretoria",
+    html: `<p>${esc(d.resumo(E.cab))}</p>${mud ? `<p class="sup">As alterações feitas agora também serão gravadas.</p>` : ""}
+      ${semFin ? `<div class="md217-av"><b>O Financeiro ainda não assinou.</b> Assinar como Diretoria agora finaliza o processo sem a assinatura do Financeiro.</div>` : ""}
+      ${rel.length ? `<p>${rel.length} fechamento(s) da Conferência de ${esc(fmtDate(E.cab.Data))} · ${esc(E.cab.SubAgencia || "")} ${nivel === "dir" ? "ficam aprovados" : "recebem a assinatura do Financeiro"} junto com este caixa e travados.</p>` : ""}
+      <p class="sup">Assinatura digital: ${esc(lancQuem())}${(session.me && (session.me.mail || session.me.userPrincipalName)) ? " · " + esc(session.me.mail || session.me.userPrincipalName) : ""} · ${esc(lancAgora())}. ${nivel === "fin" ? "Depois de assinado, só a Diretoria altera, aprova ou rejeita." : "Depois de aprovado, só administradores alteram."}</p>`,
+    sim: "Assinar e aprovar", nao: "Voltar" });
+  if (!ok) return;
+  MD217.acao = nivel;
+  try {
+    const campos = mud ? d.gravar(E.cab, linhas, E.obs) : {};
+    if (nivel === "dir") Object.assign(campos, { Status: "Aprovado", Aprovador: lancQuem(), DataAprovacao: todayISO(), MotivoRejeicao: null, _acao: `${mud ? "editou, " : ""}assinou e aprovou (Diretoria)${semFin ? " sem a assinatura do Financeiro" : ""}` });
+    else Object.assign(campos, { Status: "Pendente", _acao: `${mud ? "editou, " : ""}assinou e aprovou (Financeiro)` });
+    await lancGravar(campos, nivel === "dir" ? "Aprovado: assinado pela Diretoria." : "Assinado pelo Financeiro: segue para a Diretoria.");
+    MD217.acao = null;
+    if (ehMov && rel.length) await md217Propagar(nivel, rel, cx, "");
+  } catch (e) { lancErro("Erro ao assinar: " + e.message); } finally { MD217.acao = null; }
+};
+window.md217Rejeitar = async () => {
+  const E = LANC_ED; if (!E || !E.id || !MD217_KS.has(E.k)) return; const d = LANC[E.k], x = md217Item(E.k, E.id); if (!x) return;
+  const et = md217Etapa(x), pode = md217Adm() ? ["env", "fin", "aprov"].includes(et) : md217Fin(E.k) && et === "env";
+  if (!pode) { toast(et === "fin" ? "Assinado pelo Financeiro: só a Diretoria rejeita." : "Seu acesso não permite rejeitar nesta etapa."); return; }
+  const ehMov = E.k === "agmov", rel = ehMov ? await md217Rel(E) : [], cx = x.Title || "";
+  const r = await erpConfirmar({ titulo: et === "aprov" ? "Rejeitar (reabrir) registro aprovado" : "Rejeitar", html: `<p>Informe o motivo — ele aparece para quem lançou corrigir e reenviar.</p><textarea data-cf="motivo" class="lanc-in lanc-ta" rows="3" aria-label="Motivo da rejeição"></textarea>${rel.length ? `<p class="sup">${rel.length} fechamento(s) da Conferência deste dia e agência voltam junto, como Rejeitado e com o mesmo motivo, para quem lançou.</p>` : ""}`, sim: "Rejeitar", perigo: true, validar: v => String(v.motivo || "").trim() ? "" : "Informe o motivo da rejeição." });
+  if (!r) return; const mot = String(r.motivo || "").trim();
+  MD217.acao = "rej";
+  try { await lancGravar({ Status: "Rejeitado", Aprovador: lancQuem(), DataAprovacao: todayISO(), MotivoRejeicao: mot, _acao: "rejeitou: " + mot.slice(0, 120) }, "Rejeitado: volta para quem lançou.");
+    MD217.acao = null; if (ehMov && rel.length) await md217Propagar("rej", rel, cx, mot); }
+  catch (e) { lancErro("Erro ao rejeitar: " + e.message); } finally { MD217.acao = null; }
+};
+/* aprovar/rejeitar antigos (lista, atalhos, testes) seguem o fluxo novo */
+{ const a0 = window.lancAprovar, r0 = window.lancRejeitar;
+  window.lancAprovar = function () { const E = LANC_ED; if (E && MD217_KS.has(E.k)) return window.md217Assinar(md217Adm() ? "dir" : "fin"); return a0.apply(this, arguments); };
+  window.lancRejeitar = function () { const E = LANC_ED; if (E && MD217_KS.has(E.k)) return window.md217Rejeitar(); return r0.apply(this, arguments); }; }
+/* ---- Caixa assinado/aprovado/rejeitado reflete nos fechamentos da Conferência ---- */
+async function md217Propagar(nivel, ids, cx, mot) {
+  const d = LANC.agven, st = d.state;
+  try { if (!st.ready || !st.list) await d.load(true); } catch (e) {} if (!st.list) return;
+  await lancCols(d); const temCol = !st._cols || st._cols.has("Assinaturas"), eu = md217Eu();
+  let n = 0, falhas = 0; const aprov = [], rejAprov = [];
+  for (const id of ids) {
+    const x = (st.itens || []).find(y => String(y._id) === String(id)); if (!x || x.Status === "Rejeitado") continue;
+    let sig = md217Sig(x); const f = {}; let acao = "";
+    if (nivel === "fin") { if (x.Status === "Aprovado" || sig.fin) continue; sig.fin = Object.assign({}, eu, { cx }); acao = `assinado pelo Financeiro com o Movimento de Caixa ${cx}`; }
+    else if (nivel === "dir") { if (x.Status === "Aprovado") continue; sig.dir = Object.assign({}, eu, { cx }); Object.assign(f, { Status: "Aprovado", Aprovador: lancQuem(), DataAprovacao: todayISO(), MotivoRejeicao: null }); acao = `aprovado pela Diretoria com o Movimento de Caixa ${cx}`; aprov.push(x.Title || ""); }
+    else { if (x.Status === "Aprovado") rejAprov.push(x.Title || ""); sig = { env: sig.env || null, rej: Object.assign({}, eu, { mot, cx }) }; Object.assign(f, { Status: "Rejeitado", Aprovador: lancQuem(), DataAprovacao: todayISO(), MotivoRejeicao: `Movimento de Caixa ${cx} rejeitado: ${mot}` }); acao = `rejeitado com o Movimento de Caixa ${cx}: ${String(mot).slice(0, 120)}`; }
+    if (temCol) f.Assinaturas = JSON.stringify(sig);
+    f.Historico = (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · ${acao}`;
+    lancFiltrarCampos(d, f);
+    try { await md217Escrever("ag_conc.ven", () => SP.update(st.site.id, st.list.id, x._id, f)); Object.assign(x, f); n++; } catch (e) { falhas++; console.warn("md217 propagar", e); }
+  }
+  for (const t of aprov) { const x = st.itens.find(y => y.Title === t); if (!x) continue; try { const lido = d.ler(x); await px178Alimentar({ linhas: lido.linhas, cab: lido.cab }, lido.cab, t); } catch (e) { console.warn("md217 pax", e); } }
+  for (const t of rejAprov) { try { await px189ApagarPax(y => px189Prot(y) === t, `fechamento ${t} rejeitado com o Movimento de Caixa ${cx}`); } catch (e) { console.warn("md217 pax rej", e); } }
+  if (n) toast(`${n} fechamento(s) da Conferência ${nivel === "dir" ? "aprovado(s)" : nivel === "fin" ? "assinado(s) pelo Financeiro" : "devolvido(s) como Rejeitado"} junto com o Movimento de Caixa ${cx}.`, 7000);
+  if (falhas) toast(`${falhas} fechamento(s) da Conferência não foram atualizados (permissão ou falha na lista). Abra a Conferência e confira.`, 9000);
+}
+/* ---- editor: trilha de assinaturas, botões e avisos ---- */
+function md217TrilhaHtml(x) {
+  const s = md217Sig(x), et = md217Etapa(x);
+  const p = (n, rot, sg, cls, alt) => `<div class="md217-p ${cls}"><b>${n} · ${rot}</b>${sg ? `<span>${esc(sg.n || "")}</span><span class="sup">✓ assinado ${esc(md217Quando(sg.em))}${sg.cx ? ` · com o Caixa ${esc(sg.cx)}` : ""}</span>` : `<span class="sup">${esc(alt || "")}</span>`}</div>`;
+  const env = s.env ? p(1, "Envio", s.env, "ok") : p(1, "Envio", null, "ok", "enviado (antes das assinaturas digitais)");
+  const fin = s.fin ? p(2, "Financeiro", s.fin, "ok") : et === "env" ? p(2, "Financeiro", null, "pend", "aguardando o proprietário do módulo") : et === "aprov" ? p(2, "Financeiro", null, "", "não assinou") : p(2, "Financeiro", null, "", "—");
+  const dir = s.dir ? p(3, "Diretoria", s.dir, "ok") : et === "aprov" ? `<div class="md217-p ok"><b>3 · Diretoria</b><span>${esc(x.Aprovador || "")}</span><span class="sup">aprovado${x.DataAprovacao ? " em " + esc(fmtDate(lancDataIso(x.DataAprovacao))) : ""}</span></div>` : p(3, "Diretoria", null, et === "fin" ? "pend" : "", et === "fin" ? "aguardando os administradores" : et === "env" ? "depois do Financeiro" : "—");
+  const rej = et === "rej" && s.rej ? `<div class="md217-p rej"><b>Rejeitado</b><span>${esc(s.rej.n || "")}</span><span class="sup">${esc(md217Quando(s.rej.em))}${s.rej.cx ? ` · com o Caixa ${esc(s.rej.cx)}` : ""}</span></div>` : "";
+  return `<div class="md217-tr">${env}${fin}${dir}${rej}</div>`;
+}
+function md217Texto(x, k) {
+  const et = md217Etapa(x), s = md217Sig(x);
+  if (et === "env") return `Enviado${s.env ? ` e assinado por <b>${esc(s.env.n)}</b>` : ""}: aguardando a assinatura do Financeiro (proprietário do módulo). A Diretoria pode assinar antes e finalizar.`;
+  if (et === "fin") return `Assinado pelo Financeiro${s.fin && s.fin.n ? ` (<b>${esc(s.fin.n)}</b>)` : ""}: aguardando a Diretoria.`;
+  if (et === "aprov") return `Aprovado pela Diretoria${x.Aprovador ? ` (<b>${esc(x.Aprovador)}</b>${x.DataAprovacao ? " em " + esc(fmtDate(lancDataIso(x.DataAprovacao))) : ""})` : ""}.`;
+  if (et === "rej") return `Rejeitado${x.Aprovador ? ` por <b>${esc(x.Aprovador)}</b>` : ""}: volta para quem lançou corrigir e reenviar.`;
+  return "";
+}
+function md217RoTexto(x, k) {
+  const et = md217Etapa(x);
+  if (!podeEditar(LANC[k].mod)) return "Seu acesso a este módulo é só de leitura.";
+  if (et === "env") return "Enviado e assinado: o documento fica travado até o Financeiro aprovar ou rejeitar.";
+  if (et === "fin") return "Assinado pelo Financeiro: só a Diretoria altera, aprova ou rejeita.";
+  if (et === "aprov") return "Aprovado pela Diretoria: só administradores alteram.";
+  return "Seu acesso não permite alterar este registro.";
+}
+{ const p0 = lancPintarEditor; lancPintarEditor = function () {
+    const r = p0.apply(this, arguments); const E = LANC_ED; if (!E || !MD217_KS.has(E.k)) return r;
+    try { const d = LANC[E.k], body = $(d.bodyId); if (!body) return r; const x = E.id ? md217Item(E.k, E.id) : null;
+      if (x) {
+        const box = body.querySelector(".lanc-statusbox"); if (box && !box.querySelector(".md217-tr")) { const sp = [...box.children].find(c => c.tagName === "SPAN" && !c.classList.contains("pill") && !c.classList.contains("venc-txt")); const html = md217Texto(x, E.k); if (sp && html) sp.innerHTML = html; box.insertAdjacentHTML("beforeend", md217TrilhaHtml(x)); }
+        const ro = body.querySelector(".ro-aviso"); if (ro) ro.textContent = md217RoTexto(x, E.k);
+        const acts = body.querySelector(".lanc-acts");
+        if (acts) { acts.querySelectorAll('button[onclick^="lancAprovar"], button[onclick^="lancRejeitar"]').forEach(b => b.remove());
+          const et = md217Etapa(x), adm = md217Adm(), fin = md217Fin(E.k) && podeEditar(d.mod), bts = [];
+          if ((adm && ["env", "fin", "aprov"].includes(et)) || (fin && et === "env")) bts.push(`<button type="button" class="btn danger-ghost md217-bt" onclick="md217Rejeitar()">${et === "aprov" ? "Rejeitar (reabrir)" : "Rejeitar"}</button>`);
+          if (fin && et === "env") bts.push(`<button type="button" class="btn ok-solid md217-bt" onclick="md217Assinar('fin')" title="Assina com a sua conta e envia para a Diretoria">Assinar e aprovar · Financeiro</button>`);
+          if (adm && (et === "env" || et === "fin")) bts.push(`<button type="button" class="btn ok-solid md217-bt" onclick="md217Assinar('dir')" title="Assina com a sua conta e aprova">Assinar e aprovar · Diretoria</button>`);
+          const sv = $("lancSalvarBtn"); if (bts.length) { if (sv) sv.insertAdjacentHTML("beforebegin", bts.join("")); else acts.insertAdjacentHTML("beforeend", bts.join("")); }
+          if (sv) sv.textContent = et === "rej" ? "Corrigir e reenviar" : et === "aprov" ? "Salvar alterações" : "Salvar alterações"; }
+      } else { const sv = $("lancSalvarBtn"); if (sv) sv.textContent = "Assinar e enviar para aprovação"; }
+    } catch (e) { console.warn("md217 editor", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+/* ---- lista: etapa abaixo da situação ---- */
+function md217IdDaLinha(tr, k) { const oc = String(tr.getAttribute("onclick") || ""); if (!oc.includes(`'${k}'`)) return null; const m = oc.match(/decodeURIComponent\('([^']+)'\)/) || oc.match(/lancAbrir\('\w+',\s*'([^']+)'\)/); return m ? decodeURIComponent(m[1]) : null; }
+{ const p0 = lancPaint; lancPaint = function (k) {
+    const r = p0.apply(this, arguments);
+    try { if (!MD217_KS.has(k) || (LANC_ED && LANC_ED.k === k)) return r; const body = $(LANC[k].bodyId); if (!body) return r;
+      body.querySelectorAll("table.lanc-lista tbody tr").forEach(tr => { if (tr.querySelector(".md217-et")) return; const id = md217IdDaLinha(tr, k); const x = id && md217Item(k, id); if (!x) return; const et = md217Etapa(x); const pill = tr.querySelector(".pill"); if (!pill) return;
+        const t = et === "env" ? "aguardando Financeiro" : et === "fin" ? "Financeiro ✓ · aguardando Diretoria" : ""; if (t) pill.insertAdjacentHTML("afterend", `<div class="sup md217-et">${esc(t)}</div>`); });
+    } catch (e) { console.warn("md217 lista", e); }
+    return r; }; window.lancPaint = lancPaint; }
+/* ---- impressão: assinaturas digitais ---- */
+function md217Box(cargo, sg, nome, sub, nota) {
+  if (sg) return `<div><b>${esc(cargo)}</b>${esc(sg.n || "")}<span style="color:#2F7D4F;font-weight:700">✓ Assinado digitalmente</span><span>${esc([sg.e, md217Quando(sg.em)].filter(Boolean).join(" · "))}</span>${nota ? `<span>${esc(nota)}</span>` : ""}</div>`;
+  return `<div><b>${esc(cargo)}</b>${esc(nome || "")}${sub ? `<span>${esc(sub)}</span>` : ""}</div>`;
+}
+imp180Assin = function (x, agente, rot) {
+  const s = md217Sig(x), et = md217Etapa(x), cargo = rot || "Caixa Responsável";   /* rótulos da v0.14.192 */
+  const a = md217Box(cargo, s.env, agente || "", "");
+  const f = s.fin ? md217Box("Financeiro", s.fin, "", "", s.fin.cx ? `com o Movimento de Caixa ${s.fin.cx}` : "") : md217Box("Financeiro", null, "", et === "aprov" ? "não assinou (aprovado pela Diretoria)" : "");
+  const dd = s.dir ? md217Box("Diretoria", s.dir, "", "", s.dir.cx ? `com o Movimento de Caixa ${s.dir.cx}` : "") : md217Box("Diretoria", null, et === "aprov" ? x.Aprovador || "" : "", et === "aprov" && x.DataAprovacao ? `em ${fmtDate(lancDataIso(x.DataAprovacao))}` : "");
+  return `<div class="assin">${a}${f}${dd}</div>`;
+};
+{ const s0 = imp180Sit; imp180Sit = function (x) { if (md217Etapa(x) === "fin") return ["Assinado pelo Financeiro · aguardando Diretoria", "neutro"]; return s0.apply(this, arguments); }; }
+
+/* ---- 2. Novo Fechamento de Vendas ---- */
+function md217RidNorm(rid, data) { const s = String(rid || "").trim(); if (!s) return ""; try { return (rvRelNorm(s, data) || s).toUpperCase(); } catch (e) { return s.toUpperCase(); } }
+function md217RidDup(rid, data, idAtual) {   /* fechamento (outro) que já tem o ID */
+  const n = md217RidNorm(rid, data); if (!n) return null;
+  for (const x of (AG_VEN_STATE.itens || [])) { if (idAtual && String(x._id) === String(idAtual)) continue; const js = lancLinhasJson(x.Linhas); if (js.some(o => o && o.vg && md217RidNorm(o.rid, lancDataIso(x.Data)) === n)) return x; }
+  return null;
+}
+function md217DupMsg(cab, linhas) {
+  const data = lancDataIso(cab && cab.Data) || todayISO(), vis = new Map(), idAt = LANC_ED && LANC_ED.k === "agven" ? LANC_ED.id : null;
+  for (const v of (linhas || []).filter(agv169EhVg)) { const n = md217RidNorm(v.rid, data); if (!n) continue;
+    if (vis.has(n)) return `ID ${n} repetido em duas viagens deste fechamento (${vis.get(n) || "—"} e ${v.h || "—"}). Cada relatório de viagem tem um ID só.`; vis.set(n, v.h || "");
+    const o = md217RidDup(n, data, idAt); if (o) return `ID ${n} já foi lançado no fechamento ${o.Title || ""} de ${fmtDate(lancDataIso(o.Data))}${o.Status ? ` (${o.Status})` : ""}. Não lance o mesmo ID duas vezes: confira o número do relatório.`; }
+  return "";
+}
+{ const A = LANC.agven, v0 = A.validar; A.validar = function (cab, linhas) { const m = md217DupMsg(cab, linhas); if (m) return m; return v0.apply(this, arguments); }; }
+function md217RidMarcar() {
+  const E = LANC_ED; if (!E || E.k !== "agven") return; const body = $("agVenBody"); if (!body) return; const data = lancDataIso(E.cab && E.cab.Data) || todayISO(), cont = new Map();
+  E.linhas.forEach(v => { if (agv169EhVg(v)) { const n = md217RidNorm(v.rid, data); if (n) cont.set(n, (cont.get(n) || 0) + 1); } });
+  E.linhas.forEach((v, i) => { if (!agv169EhVg(v)) return; const el = body.querySelector(`input[data-i="${i}"][data-c="rid"]`); if (!el) return; const n = md217RidNorm(v.rid, data), o = n ? md217RidDup(n, data, E.id) : null, rep = n && cont.get(n) > 1;
+    el.classList.toggle("md217-dup", !!(o || rep)); el.title = o ? `ID já lançado no fechamento ${o.Title || ""} (${fmtDate(lancDataIso(o.Data))})` : rep ? "ID repetido neste fechamento" : ""; });
+}
+{ const p0 = lancPintarEditor; lancPintarEditor = function () {
+    const r = p0.apply(this, arguments); const E = LANC_ED; if (!E || E.k !== "agven") return r;
+    try { const body = $("agVenBody"); if (!body) return r;
+      body.querySelectorAll('.agv169-vg select[data-c="h"] option[value=""]').forEach(o => { if (/^Horário/.test(o.textContent)) o.textContent = "—"; });
+      md217RidMarcar();
+      body.querySelectorAll('.agv169-vg input[data-c="rid"]').forEach(el => { if (el.dataset.md217) return; el.dataset.md217 = "1"; el.addEventListener("change", () => setTimeout(() => { md217RidMarcar(); if (el.classList.contains("md217-dup")) toast(`${el.title}. Não lance o mesmo ID duas vezes.`, 6000); }, 0)); });
+      md217SdTravar(E, body);
+    } catch (e) { console.warn("md217 conf", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+/* saldo devedor já recebido no Relatório de Viagem: o valor fica travado na Conferência */
+function md217Rv(rid, data) { const n = md217RidNorm(rid, data); return n ? (MRV.itens || []).find(y => String(y.Title || "").toUpperCase() === n) || null : null; }
+function md217SdTravar(E, body) {
+  const data = lancDataIso(E.cab && E.cab.Data) || todayISO();
+  E.linhas.forEach((v, i) => { if (!agv169EhVg(v) || !v.rid) return; const rv = md217Rv(v.rid, data); if (!rv || !rv216Pagos(rv).length) return; const el = body.querySelector(`[data-i="${i}"][data-c="sd"]`); if (!el) return; el.disabled = true; el.classList.add("md217-sdpago"); el.title = "Saldo já recebido no Relatório de Viagem: para mudar, reabra o saldo no Relatório de Viagem"; });
+}
+{ const a0 = window.lancAbrir; window.lancAbrir = async function (k) { if (k === "agven") { try { if (!MRV.ready && MRV.list === undefined) await mrvCarregar(); } catch (e) {} } return a0.apply(this, arguments); }; }
+
+/* ---- 3. Saldo Devedor: agências como no Movimento de Caixa ---- */
+{ const r0 = window.rv216Receber; window.rv216Receber = async function (id) {
+    const c0 = erpConfirmar; erpConfirmar = function (o) { try { if (o && /saldo devedor/i.test(o.titulo || "") && o.html) { const t = tpl165(`<div>${o.html}</div>`), sel = t.content.querySelector('select[data-cf="ag"]'); if (sel) { const at = sel.value, ls = [...new Set([at].concat(lancSubs()).filter(Boolean))]; sel.innerHTML = ls.map(a => `<option ${a === at ? "selected" : ""}>${esc(a)}</option>`).join(""); o = Object.assign({}, o, { html: t.content.firstElementChild.innerHTML }); } } } catch (e) {} return c0.call(this, o); };
+    try { return await r0.apply(this, arguments); } finally { erpConfirmar = c0; } }; }
+
+/* ---- 4. Relatório de Viagem ---- */
+function md217VgDe(rid) {   /* viagem da Conferência (fechamento não rejeitado) com este ID */
+  const n = String(rid || "").toUpperCase(); if (!n) return null;
+  for (const x of (AG_VEN_STATE.itens || [])) { if (x.Status === "Rejeitado") continue; const data = lancDataIso(x.Data), v = lancLinhasJson(x.Linhas).find(o => o && o.vg && md217RidNorm(o.rid, data) === n); if (v) return { x, v, data }; }
+  return null;
+}
+function md217VgCampos(c) { const v = c.v; return { mrvData: c.data, mrvLin: (String(v.l || "").startsWith(AGV_F) ? AGV_F : agvenLinhaCod(v.l) || v.l) || "", mrvHor: v.h || "", mrvSen: v.sen || agv169Sentido(v.l, v.h) || "", mrvMot: String(v.mot || "").trim(), mrvVei: String(v.vei || "").trim() }; }
+function md217RvFixar(rid) {
+  const c = md217VgDe(rid), m = $("modal"); if (!m) return false; m.querySelectorAll(".md217-fixo-h").forEach(e => e.remove());
+  if (!c) { return false; }
+  const vals = md217VgCampos(c);
+  Object.entries(vals).forEach(([k, v]) => { const el = $(k); if (!el) return; if (el.tagName === "SELECT" && v && ![...el.options].some(o => o.value === v)) el.insertAdjacentHTML("beforeend", `<option value="${esc(v)}">${esc(v)}</option>`); el.value = v; el.disabled = true; el.classList.add("md217-fixo"); });
+  const g = m.querySelector(".form-grid"); if (g) g.insertAdjacentHTML("afterbegin", `<div class="field full md217-fixo-h"><div class="import-help">Data, linha, horário, sentido, motorista e veículo vêm da Conferência <b>${esc(c.x.Title || "")}</b> (${esc(c.x.Status || "")}) e ficam fixos aqui. Para mudar, corrija o fechamento na Conferência.</div></div>`);
+  return true;
+}
+function md217SdHtml(x) {
+  const s = rv216Sit(x), pg = rv216Pagos(x);
+  if (!s) return `<span class="sup">Nenhum saldo devedor lançado na Conferência para este ID.</span>`;
+  const ok = s.aberto <= 0, bts = [];
+  if (!ok && mrvEdita()) bts.push(`<button type="button" class="btn mini rv216-bt" onclick="md217Receber(${jsArg(x._id)})">Registrar recebimento</button>`);
+  if (pg.length && mrvEdita()) bts.push(`<button type="button" class="btn mini ghost md217-reab" onclick="md217Reabrir(${jsArg(x._id)})" title="Retira os recebimentos do Relatório e do Movimento de Caixa ainda não assinado">Reabrir</button>`);
+  return `<div class="md217-sd"><span class="rv216-sd ${ok ? "ok" : "ab"}">${esc(fmtBRL(s.sd))}</span><span class="pill ${ok ? "st-pago" : "st-vencido"}"><i></i>${ok ? "Pago" : s.pago ? `Em aberto ${esc(fmtBRL(s.aberto))}` : "Em aberto"}</span>${bts.join("")}</div>
+    <div class="sup">Lançado na Conferência ${esc(s.prot)}${pg.length ? " · recebido: " + pg.map(p => `${esc(fmtBRL(lancNum(p.v)))} ${esc(p.f)} em ${esc(fmtDate(p.d))} (${esc(p.ag || "")})`).join("; ") : ""}. ${pg.length ? "Para corrigir o valor, reabra e corrija na Conferência." : "Para corrigir o valor, edite o fechamento na Conferência."}</div>`;
+}
+{ const f0 = window.mrvForm; window.mrvForm = function (id) {
+    const r = f0.apply(this, arguments);
+    try { const x = id != null ? MRV.itens.find(y => String(y._id) === String(id)) : null, m = $("modal");
+      if (x && m) { const ff = m.querySelector(".rv216-ff"); if (ff) ff.remove();
+        const alvo = m.querySelector(".mrv191-vei") || ($("mrvVei") && $("mrvVei").closest(".field"));
+        const html = `<div class="field full md217-sdf"><label>Saldo Devedor</label><div id="md217SdBox">${md217SdHtml(x)}</div></div>`;
+        if (alvo) alvo.insertAdjacentHTML("afterend", html); else { const g = m.querySelector(".form-grid"); if (g) g.insertAdjacentHTML("afterbegin", html); }
+        md217RvFixar(x.Title);
+      } else if (!x && m) { const idEl = $("mrvId"); if (idEl) idEl.addEventListener("blur", () => setTimeout(() => { const n = rvRelNorm(idEl.value, ($("mrvData") || {}).value || todayISO()); if (n && rvEhId(n)) { if (!md217RvFixar(n)) ["mrvData", "mrvLin", "mrvHor", "mrvMot", "mrvVei"].forEach(k => { const el = $(k); if (el && el.classList.contains("md217-fixo")) { el.disabled = false; el.classList.remove("md217-fixo"); } }); } }, 0)); }
+    } catch (e) { console.warn("md217 rv form", e); }
+    return r; }; }
+window.md217Receber = async id => { closeModal(); await window.rv216Receber(id); mrvForm(id); };
+function md217CxCom(rv) {   /* movimentos de caixa que levam recebimentos deste relatório */
+  const t = String(rv.Title || ""); return (AG_MOV_STATE.itens || []).filter(c => lancLinhasJson(c.Linhas).some(l => l && String(l.h || "").startsWith(AGH216_REC) && String(l.h || "").includes(t)));
+}
+window.md217Reabrir = async id => {
+  const x = MRV.itens.find(y => String(y._id) === String(id)); if (!x) return; if (!mrvEdita()) { toast("Seu acesso não permite reabrir o saldo."); return; }
+  const pg = rv216Pagos(x); if (!pg.length) { toast("Não há recebimento para reabrir."); return; }
+  try { if (!AG_MOV_STATE.ready) await loadAgMov(); } catch (e) {}
+  const cxs = md217CxCom(x), trav = cxs.filter(c => ["fin", "aprov"].includes(md217Etapa(c)));
+  if (trav.length) { toast(`O recebimento já está no Movimento de Caixa ${trav.map(c => c.Title).join(", ")}, ${trav.some(c => c.Status === "Aprovado") ? "aprovado" : "assinado pelo Financeiro"}. Para reabrir, a Diretoria rejeita esse caixa primeiro.`, 10000); return; }
+  closeModal();
+  const tot = pg.reduce((a, p) => a + lancNum(p.v), 0);
+  const ok = await erpConfirmar({ titulo: `Reabrir saldo devedor · ${x.Title || ""}`, html: `<p>Os recebimentos (${esc(fmtBRL(tot))}) saem do Relatório de Viagem${cxs.length ? ` e do Movimento de Caixa ${esc(cxs.map(c => c.Title).join(", "))}` : ""}. O saldo volta a ficar em aberto; para mudar o valor, corrija o fechamento na Conferência.</p>`, sim: "Reabrir", nao: "Voltar", perigo: true });
+  if (!ok) { mrvForm(id); return; }
+  try {
+    const f = { SaldoPago: "[]", Historico: (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · reabriu o saldo devedor (recebimentos retirados: ${pg.map(p => `${fmtBRL(lancNum(p.v))} ${p.f} em ${fmtDate(p.d)}`).join("; ")})` };
+    await mrvEscrever(() => SP.update(MRV.site.id, MRV.list.id, x._id, f)); Object.assign(x, f);
+    const d = LANC.agmov; await lancCols(d);
+    for (const c of cxs) { const lido = d.ler(c), js = lancLinhasJson(c.Linhas), fica = lido.linhas.filter((l, i) => { const h = String((js[i] && js[i].h) || l.h || ""); return !(h.startsWith(AGH216_REC) && h.includes(String(x.Title || ""))); });
+      const cp = d.gravar(lido.cab, fica.length ? fica : [d.linhaVazia()], lido.obs); cp.Historico = (c.Historico ? c.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · recebimento de saldo devedor de ${x.Title || ""} retirado (saldo reaberto no Relatório de Viagem)`; lancFiltrarCampos(d, cp);
+      await md217Escrever("ag_conc.mov", () => SP.update(d.state.site.id, d.state.list.id, c._id, cp)); Object.assign(c, cp); }
+    toast(`Saldo de ${x.Title || ""} reaberto${cxs.length ? " e retirado do Movimento de Caixa" : ""}.`, 6000);
+  } catch (e) { toast("Não foi possível reabrir: " + e.message, 9000); }
+  mrvPintar(); mrvForm(id);
+};
+/* recebimento continua marcado (rec) depois de gravado no Caixa */
+{ const A = LANC.agmov;
+  const r0 = A.ler; A.ler = function (x) { const r = r0.call(this, x), js = lancLinhasJson(x.Linhas); r.linhas.forEach((l, i) => { if (js[i] && js[i].rec) l.rec = 1; else if (l.c && String((js[i] && js[i].h) || l.h || "").startsWith(AGH216_REC)) l.rec = 1; }); return r; };
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) { const f = g0.call(this, cab, linhas, obs), js = lancLinhasJson(f.Linhas); js.forEach((o, i) => { if (linhas[i] && linhas[i].rec) o.rec = 1; }); f.Linhas = JSON.stringify(js); return f; }; }
+
+/* ---- 5. Movimento de Caixa: vendas editáveis, bloco Entradas & Saídas, Saldo Devedor ---- */
+agc179Vendas = function (E, forma) {   /* igual à v0.14.179, com o registro (xid) e a linha (j) de cada venda */
+  const out = []; agc172Conf(E).forEach(x => { const js = lancLinhasJson(x.Linhas), vgs = js.filter(o => o && o.vg); js.forEach((o, j) => { if (!o || o.vg) return; const r = agv169VT(Object.assign({}, o)); if (r.f !== forma) return; const q = Math.max(0, Math.round(lancNum(r.q))), qa = Math.max(0, Math.round(lancNum(r.qa))); if (!q) return; const vg = vgs.find(v => v.vg === r.vk) || {}; const p = agvTrPartes(r.tl); out.push({ xid: String(x._id), j, prot: x.Title || "", rid: r.rid || vg.rid || "", l: agvenLinhaCod(r.l || vg.l || "") || r.l || vg.l || "", h: r.h || vg.h || "", tr: p ? `${semNaoOf(p.a)} → ${semNaoOf(p.b)}` : String(r.tl || ""), t: r.t || "", qa: Math.min(q, qa), qm: Math.max(0, q - qa), u: lancNum(r.u), tot: Math.round(q * lancNum(r.u) * 100) / 100 }); }); });
+  return out.sort((a, b) => a.rid.localeCompare(b.rid) || a.h.localeCompare(b.h));
+};
+function md217CxEdita() { const E = LANC_ED; if (!E || E.k !== "agmov") return false; const x = E.id ? md217Item("agmov", E.id) : null; return lancPodeEditarReg(LANC.agmov, x); }
+{ const d0 = agc179DetHtml; agc179DetHtml = function (E, l, i) {
+    const html = String(d0.apply(this, arguments) || ""); if (!html) return html;
+    try { const forma = AGC179_FORMAS[agc179Nome(aghCabeca(l.h))]; const V = agc179Vendas(E, forma), ed = md217CxEdita(), t = tpl165(html), tb = t.content.querySelector("tbody"), hr = t.content.querySelector("thead tr"); if (!tb || !hr) return html;
+      hr.insertAdjacentHTML("beforeend", "<th></th>");
+      [...tb.querySelectorAll("tr")].forEach((tr, n) => { const v = V[n], x = v && md217Item("agven", v.xid), pode = ed && x && lancPodeEditarReg(LANC.agven, x);
+        tr.insertAdjacentHTML("beforeend", `<td class="nw">${pode ? `<button type="button" class="btn mini ghost md217-ved" onclick="md217VendaEditar(${jsArg(v.xid)}, ${v.j})" title="Corrige a venda no fechamento ${esc(v.prot)} da Conferência">Editar</button>` : x ? `<span class="sup" title="${esc(x.Status || "")}">${esc(x.Title || "")}</span>` : ""}</td>`); });
+      return t.innerHTML; } catch (e) { console.warn("md217 det", e); return html; } }; }
+window.md217VendaEditar = async (xid, j) => {
+  const E = LANC_ED; if (!E || E.k !== "agmov" || !md217CxEdita()) { toast("Este movimento não pode ser alterado."); return; }
+  const d = LANC.agven, x = md217Item("agven", xid); if (!x) return; if (!lancPodeEditarReg(d, x)) { toast(`O fechamento ${x.Title || ""} está travado (${md217RoTexto(x, "agven")})`, 7000); return; }
+  const js = lancLinhasJson(x.Linhas), o = js[j]; if (!o || o.vg) { toast("Venda não encontrada no fechamento."); return; }
+  const r0 = agv169VT(Object.assign({}, o)), q = Math.max(0, Math.round(lancNum(r0.q))), qa = Math.min(q, Math.max(0, Math.round(lancNum(r0.qa)))), p = agvTrPartes(r0.tl), FORMAS = ["Dinheiro", "Pix", "Débito", "Crédito", "Vale-Transporte"];
+  const v = await erpConfirmar({ titulo: `Editar venda · ${x.Title || ""}`, html: `<p><b>${esc(p ? `${semNaoOf(p.a)} → ${semNaoOf(p.b)}` : String(r0.tl || ""))}</b> · ${esc(r0.t || "")}${o.rid ? " · " + esc(o.rid) : ""}</p><p class="sup">A correção grava no fechamento ${esc(x.Title || "")} da Conferência e atualiza as linhas deste caixa.</p>
+    <div class="form-grid"><div class="field"><label>Pagamento</label><select class="lanc-in lanc-sel" data-cf="f">${FORMAS.map(f => `<option ${f === r0.f ? "selected" : ""}>${f}</option>`).join("")}</select></div>
+    <div class="field"><label>Valor unit. (R$)</label><input class="lanc-in" data-cf="u" inputmode="decimal" value="${esc(lancMoedaTxt(r0.u))}"></div>
+    <div class="field"><label>Qtde Agência</label><input class="lanc-in" data-cf="qa" inputmode="numeric" value="${qa}"></div>
+    <div class="field"><label>Qtde Motorista</label><input class="lanc-in" data-cf="qm" inputmode="numeric" value="${q - qa}"></div></div>`,
+    sim: "Gravar na Conferência", nao: "Voltar", validar: c => { const a = lancNum(c.qa), m = lancNum(c.qm); if (a < 0 || m < 0 || a % 1 || m % 1) return "Quantidades inteiras, sem negativo."; if (!(lancNum(c.u) >= 0)) return "Valor unitário inválido."; return ""; } });
+  if (!v || typeof v !== "object") return;
+  const nqa = Math.round(lancNum(v.qa)), nqm = Math.round(lancNum(v.qm)), nu = Math.round(lancNum(v.u) * 100) / 100, nf = FORMAS.includes(v.f) ? v.f : r0.f;
+  try {
+    const lido = d.ler(x), L = lido.linhas, chave = l0 => { const l = agv169VT(Object.assign({}, l0)); return [l.tl, l.t, l.f, Math.round(lancNum(l.q)), Math.round(lancNum(l.qa)), lancNum(l.u)].join("|"); }, ch = chave(o), nth = js.slice(0, j).filter(l => l && !l.vg && chave(l) === ch).length;
+    const alvo = L.filter(l => !agv169EhVg(l) && chave(l) === ch)[nth]; if (!alvo) throw new Error("linha do fechamento não confere");
+    const antes = `${alvo.f || ""} ${Math.round(lancNum(alvo.qa))}+${Math.round(lancNum(alvo.q)) - Math.round(lancNum(alvo.qa))} × ${fmtBRL(lancNum(alvo.u))}`;
+    alvo.f = nf; if (nf === "Vale-Transporte" && /vale-?transporte/i.test(String(alvo.t || ""))) alvo.t = "Inteira"; alvo.qa = nqa; alvo.q = nqa + nqm; alvo.u = nu;
+    await lancCols(d); const f = d.gravar(lido.cab, L, lido.obs); f.Historico = (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · venda corrigida pelo Movimento de Caixa (${antes} → ${nf} ${nqa}+${nqm} × ${fmtBRL(nu)})`; lancFiltrarCampos(d, f);
+    await md217Escrever("ag_conc.ven", () => SP.update(d.state.site.id, d.state.list.id, x._id, f)); Object.assign(x, f);
+    const E2 = LANC_ED; if (E2 && E2.k === "agmov") { if (agc172Sync(E2, true)) lancGuardarRascunho(); lancPintarEditor(); }
+    toast(`Venda corrigida no fechamento ${x.Title || ""}; as linhas do caixa foram atualizadas.`, 6000);
+  } catch (e) { toast("Não foi possível gravar na Conferência: " + e.message, 9000); }
+};
+{ const p0 = lancPintarEditor; lancPintarEditor = function () {
+    const r = p0.apply(this, arguments); const E = LANC_ED; if (!E || E.k !== "agmov") return r;
+    try { const body = $("agMovBody"); if (!body) return r;
+      E.linhas.forEach((l, i) => { if (!(l.c && (l.rec || String(l.h || "").startsWith(AGH216_REC)))) return; const row = body.querySelector(`.lanc-row[data-row="${i}"]`); if (!row) return; row.classList.add("md217-rec"); const t = row.querySelector(".agc172-tag"); if (t) { t.textContent = "Saldo Devedor"; t.title = "Recebimento registrado no Relatório de Viagem"; t.classList.add("md217-sdtag"); } });
+      /* Entradas & Saídas: um bloco da entrada à saída */
+      const grupos = new Map(); E.linhas.forEach((l, i) => { const row = body.querySelector(`.lanc-row[data-row="${i}"]`); if (!row || !row.classList.contains("agh216-es")) return; const key = l.par ? "p:" + l.par : "c:" + normName(String(l.h || "")); if (!grupos.has(key)) grupos.set(key, []); grupos.get(key).push(row); });
+      grupos.forEach(rows => { if (rows.length < 2) return; const a = rows[0], z = rows[rows.length - 1]; if (a.parentNode !== z.parentNode || a.closest(".md217-es")) return; const nos = []; let n = a; while (n) { nos.push(n); if (n === z) break; n = n.nextElementSibling; } if (nos[nos.length - 1] !== z) return; const w = document.createElement("div"); w.className = "md217-es"; a.before(w); nos.forEach(e => w.appendChild(e)); });
+    } catch (e) { console.warn("md217 cx", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.md217-tr{display:flex;flex-wrap:wrap;gap:8px;width:100%;margin-top:8px}.md217-p{flex:1 1 180px;display:flex;flex-direction:column;gap:2px;padding:8px 10px;border:1px solid var(--line,#E3E6EE);border-radius:8px;background:#fff;text-align:center}
+.md217-p b{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:#5B6472}.md217-p.ok{border-color:#9FD3B2;background:#F1FAF4}.md217-p.ok b{color:#2F7D4F}.md217-p.pend{border-color:#F3D9A4;background:#FFF8E8}.md217-p.pend b{color:#8A5A00}.md217-p.rej{border-color:#E5A39C;background:#FDECEA}.md217-p.rej b{color:#B3271E}
+.lanc-statusbox:has(.md217-tr){flex-wrap:wrap}.md217-av{margin:8px 0;padding:8px 10px;border-left:3px solid #C97A00;background:#FFF3D6;color:#5a3a00;font-size:13px}.md217-et{margin-top:2px}
+#agVenBody .agv169 select.lanc-in,#agVenBody .agv169 select{text-align:center;text-align-last:center}
+.agv188-canal.ag .lanc-tots .lanc-tot.forte{border-left:3px solid #1E3A6E!important;background:#F3F6FA!important}.agv188-canal.ag .lanc-tots .lanc-tot.forte .v{color:#1E3A6E}
+.agv188-canal.mot .lanc-tots .lanc-tot.forte{border-left:3px solid #2F7D4F!important;background:#EEF9F1!important}.agv188-canal.mot .lanc-tots .lanc-tot.forte .v{color:#2F7D4F}
+#agVenBody input.md217-dup{border-color:#D92D20!important;background:#FDECEA!important;color:#B3271E}#agVenBody input.md217-sdpago{background:#EEF9F1!important;color:#2F7D4F;border-color:#9FD3B2!important}
+.md217-sd{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:4px 0}.md217-sdf .sup{text-align:center}.lanc-in.md217-fixo{background:#F3F6FA;color:#1B2230}
+#agMovBody .md217-es{border:1.5px solid #E8833A;border-radius:10px;background:#FFF7EF;padding:4px 6px;margin:6px 0;display:flex;flex-direction:column;gap:4px}
+#agMovBody .md217-es .lanc-row.agh216-es{box-shadow:none;background:transparent}#agMovBody .md217-es .agc179-det{background:transparent}
+#agMovBody .agc172-tag.md217-sdtag{background:#F1E9FB!important;color:#5B2D91!important;border:1px solid #D7C2F2}#agMovBody .lanc-row.md217-rec{box-shadow:inset 4px 0 0 #7E57C2}
+.md217-ved{padding:2px 8px}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -66356,6 +66723,7 @@ CONFIG.version = "v0.14.213";   /* Handbook do Relatório de Viagem: segundo Con
 CONFIG.version = "v0.14.214";   /* Relatório de Viagem: Ticket Agência no quadro da roleta, títulos Agência e Motorista na prestação de contas; Conferência: repetir trecho com pagamento e quantidades zerados */
 CONFIG.version = "v0.14.215";   /* Movimento de Caixa: grupo Entradas & Saídas (Entrada digitada, Saída automática logo abaixo) e + Adicionar novo movimento */
 CONFIG.version = "v0.14.216";   /* Conferência: ID, roleta e odômetro obrigatórios (RNC ao enviar sem) e Saldo Devedor; Relatório de Viagem: Saldo Devedor, filtro de motorista e recebimento no Caixa; Caixa: vendas fechadas e Entradas & Saídas em laranja */
+CONFIG.version = "v0.14.217";   /* Movimento Diário: assinaturas digitais (envio, Financeiro, Diretoria) com trava por etapa e aprovação do Caixa refletindo na Conferência; ID repetido recusado; Saldo Devedor no Relatório de Viagem com reabrir e campos fixos da Conferência; Caixa com vendas editáveis e bloco Entradas & Saídas */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

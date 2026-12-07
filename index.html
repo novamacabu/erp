@@ -65522,6 +65522,88 @@ window.rv209Imprimir = async (dataIso, so, porPag) => {
         const pp = m.querySelector('[data-fk="pp"].on'); closeModal(); rv209Imprimir(d, linSel(), pp ? Number(pp.dataset.fv) : 2); }, true);
     } catch (e) { console.warn("rv209", e); }
     return r; }; }
+/* ===== v0.14.210 · Movimento Diário: vídeo de treinamento na página (como na CAP) =====
+   A página do Movimento Diário virou abas (v0.14.176+) e o ▶ do título sumiu (procurava #agVenRoot, da página antiga).
+   - ▶ redondo ao lado do título "Movimento Diário": abre o vídeo de treinamento do começo.
+   - Botão "▶ Vídeo" no fim da linha das abas: abre o mesmo vídeo no capítulo da aba aberta (Conferência, Relatório de Viagem, Movimento de Caixa, Talões, RNC).
+   - Na janela, os capítulos viram os chips: um clique pula para a parte do vídeo.
+   O arquivo é um só (MD 0), na mesma pasta de antes: site Agentes › Vídeos do ERP/Movimento Diário. Enviar/Trocar: administrador ou proprietário da página Conferência.
+   Os tempos dos capítulos são do vídeo "Treinamento - Movimento Diário (v6)" (10min28s); se o vídeo for trocado por outro corte, acertar MD208_CAPS. */
+const MD208_CAPS = [
+  { k: "ini", t: "Início", s: 0 },
+  { k: "caminho", t: "O caminho do turno", s: 13 },
+  { k: "conf", t: "Conferência", s: 78 },
+  { k: "rv", t: "Relatório de Viagem", s: 266.5 },
+  { k: "tal", t: "Talões", s: 315.5 },
+  { k: "cx", t: "Movimento de Caixa", s: 393.5 },
+  { k: "rnc", t: "RNC", s: 485.5 },
+  { k: "papel", t: "Papel e Excel", s: 534.5 },
+  { k: "fim", t: "Checklist do turno", s: 586.5 }
+];
+const MD208_ABA = { "Conferência": "conf", "Relatório de Viagem": "rv", "Movimento de Caixa": "cx", "Talões": "tal", "RNC": "rnc" };
+function md208Pagina() { const t = document.querySelector("#paxBody .md176-topo"); return t && /^#\/financeiro\/movimento-diario/.test(location.hash) ? t : null; }
+function md208AbaAtual() { const t = md208Pagina(); if (!t) return ""; const b = t.querySelector('[role=tab][aria-selected="true"]') || t.querySelector("[role=tab].on, [role=tab].active"); return b ? b.textContent.trim() : ""; }
+try {
+  Object.assign(VIDM.agven, {
+    nome: "Movimento Diário",
+    ativo: () => !!md208Pagina(),
+    h1: () => { const h = document.querySelector("#main .page-head h1"); return md208Pagina() && h ? h : null; },
+    view: () => "geral", barra: () => null
+  });
+  VIDM.agmov.ativo = () => false;   /* o Movimento de Caixa é uma aba do Movimento Diário: o vídeo de treinamento cobre as duas */
+} catch (e) { console.warn("v0.14.210 VIDM", e); }
+VID.cap = "";
+/* botão "▶ Vídeo" na linha das abas, abrindo no capítulo da aba aberta (só quando o vídeo já existe) */
+function md208Botao() {
+  const t = md208Pagina(), velho = $("md208VidBtn");
+  const tabs = t && t.querySelector(".seg-tabs");
+  const S = vidS("agven"), tem = !!(S.itens && S.itens.geral);
+  if (!tabs || !tem) { if (velho) velho.remove(); return; }
+  const aba = md208AbaAtual(), ck = MD208_ABA[aba] || "", c = MD208_CAPS.find(x => x.k === ck);
+  const tit = c ? `Vídeo de treinamento: ${c.t}` : "Vídeo de treinamento do Movimento Diário";
+  const sig = ck || "ini";
+  if (velho && velho.dataset.sig === sig && tabs.contains(velho) && tabs.lastElementChild === velho) return;
+  if (velho) velho.remove();
+  tabs.insertAdjacentHTML("beforeend", `<button type="button" class="btn sm vid-btn md208-vid" id="md208VidBtn" data-sig="${sig}" onclick="vidAbrir('geral','agven','${sig}')" title="${esc(tit)}" aria-label="${esc(tit)}">${VID_ICO}<span>Vídeo</span></button>`);
+}
+{ const p0 = vidPintar; vidPintar = function () { const r = p0.apply(this, arguments); try { if (vidAtivoM() === "agven") md208Botao(); else { const b = $("md208VidBtn"); if (b) b.remove(); } } catch (e) { console.warn("md208Botao", e); } return r; }; window.vidPintar = vidPintar; }
+/* abrir num capítulo */
+{ const a0 = vidAbrir; vidAbrir = function (k, m, cap) {
+    VID.cap = (m === "agven" && cap) ? cap : (m === "agven" ? "ini" : "");
+    const r = a0.call(this, k, m);
+    if (VID.cap) { const v = $("vidPlayer"); if (v) md208Pular(VID.cap, true); }
+    return r;
+  }; window.vidAbrir = vidAbrir; }
+function md208Pular(ck, aoCarregar) {
+  const v = $("vidPlayer"), c = MD208_CAPS.find(x => x.k === ck); if (!v || !c) return;
+  VID.cap = ck;
+  const vai = () => { try { v.currentTime = Math.max(0, Math.min(c.s, (v.duration || c.s + 1) - 1)); } catch (e) {} const p = v.play(); if (p && p.catch) p.catch(() => {}); };
+  if (aoCarregar || !(v.readyState >= 1 && v.currentSrc)) {
+    const f = () => { v.removeEventListener("loadedmetadata", f); if (VID.cap === ck) vai(); };
+    v.addEventListener("loadedmetadata", f);
+    if (!aoCarregar && v.readyState >= 1) f();
+  } else vai();
+  vidPintarJanela();
+}
+/* capítulo em andamento acompanha o vídeo */
+function md208CapAtual(t) { let k = MD208_CAPS[0].k; for (const c of MD208_CAPS) if (t >= c.s - 0.3) k = c.k; return k; }
+/* chips da janela: os capítulos (o vídeo é um só) */
+{ const c0 = vidChipsHtml; vidChipsHtml = function () {
+    if (VID.m !== "agven") return c0.apply(this, arguments);
+    const its = vidS("agven").itens || {}; if (!its.geral) return "";
+    return MD208_CAPS.map(c => `<button type="button" class="vid-chip ${c.k === VID.cap ? "on" : ""}" data-k="${c.k}" aria-pressed="${c.k === VID.cap}" onclick="md208Pular('${c.k}')" title="Ir para: ${esc(c.t)}">${esc(c.t)}</button>`).join("");
+  }; window.vidChipsHtml = vidChipsHtml; }
+document.addEventListener("timeupdate", ev => {
+  const v = ev.target; if (!v || v.id !== "vidPlayer" || VID.m !== "agven" || !$("vidChips")) return;
+  const k = md208CapAtual(v.currentTime || 0); if (k === VID.cap) return;
+  VID.cap = k; $("vidChips").querySelectorAll(".vid-chip").forEach(b => { const on = b.dataset.k === k; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+}, true);
+/* título da janela: "Movimento Diário · Treinamento" */
+{ const t0 = vidTocar; vidTocar = async function (k) { const r = t0.apply(this, arguments); try { if (VID.m === "agven" && $("vidTit")) $("vidTit").textContent = "Movimento Diário · Treinamento"; } catch (e) {} return r; }; window.vidTocar = vidTocar; }
+(function () { const st = document.createElement("style"); st.textContent = `
+  .seg-tabs .md208-vid{margin-left:10px;align-self:center;border-radius:7px;background:#EAF2FC;border-color:#BFD3EE;color:#0F1E3A;display:inline-flex;gap:6px;align-items:center}
+  .seg-tabs .md208-vid:hover{background:#DCE9FA}
+  #vidChips .vid-chip{white-space:nowrap}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -65855,6 +65937,7 @@ CONFIG.version = "v0.14.205";   /* Relatório de Viagem em branco: assinaturas C
 CONFIG.version = "v0.14.206";   /* RNC: viagem pelo número, com Linha e Horário acima e listas que se filtram entre si */
 CONFIG.version = "v0.14.207";   /* Talões: marcar como usados por faixa (do nº ao nº) */
 CONFIG.version = "v0.14.209";   /* Relatório de Viagem: imprimir todos os horários do dia (ID, linha, data, horário e sentido; motorista em branco) */
+CONFIG.version = "v0.14.210";   /* Movimento Diário: vídeo de treinamento na página (▶ no título, botão Vídeo nas abas, capítulos) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

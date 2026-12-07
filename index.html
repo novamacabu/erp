@@ -65886,6 +65886,136 @@ window.agh215Novo = async i => {
   const body = $("agMovBody"), f = body && body.querySelector(`[data-i="${E.linhas.indexOf(l)}"][data-c="${t === "s" ? "s" : "e"}"]`); if (f) f.focus();
 };
 (() => { const st = document.createElement("style"); st.textContent = `#agMovBody .lanc-row.agh215-par{background:#FBFBFD}#agMovBody .lanc-row.agh215-par .lanc-idx{background:#FBE1DD;color:#9A2A1A}.agh215-tag{white-space:nowrap}option.agh215-novo{font-weight:700;color:#0F1E3A}`; document.head.appendChild(st); })();
+/* v0.14.216 (Rafael, 07/12 11:41) · Conferência, Relatório de Viagem e Movimento de Caixa
+   Conferência (Novo Fechamento de Vendas)
+   1. ID, Roleta inicial/final e Odômetro inicial/final ficam obrigatórios (marcados com * e com o campo vazio destacado).
+      Dá para enviar sem eles: o aviso de incoerências lista o que falta e registra a RNC (rascunho) da viagem, com motorista,
+      viagem e horário, para saber onde o preenchimento falhou.
+   2. "Saldo Devedor" ao lado de Motorista: o valor que o motorista ficou devendo ao caixa naquela viagem.
+   Relatório de Viagem
+   1. Coluna "Saldo Devedor" (vem da Conferência pelo ID) e filtro por motorista.
+   2. Botão "Conferência" (quem edita a página): janela para registrar o recebimento do saldo no Movimento de Caixa
+      (valor, forma, data, agência). O recebimento fica no relatório (coluna nova "SaldoPago"; Sistema › Configuração ›
+      Executar tudo) e entra no Movimento de Caixa daquele dia e agência como linha automática, igual às da Conferência.
+      O saldo fica vermelho enquanto em aberto e verde quando pago.
+   Movimento de Caixa
+   1. A lista de vendas da Conferência abaixo de cada entrada vem fechada (abre no clique).
+   2. Linhas de Entradas & Saídas (a entrada e a saída que se anulam) com contorno laranja. */
+/* ---------- Conferência: obrigatórios + Saldo Devedor ---------- */
+const AGV216_GRID = "gap: 4px; grid-template-columns: 26px 90px 72px 70px 38px minmax(182px,3fr) 86px minmax(84px,1fr) 64px 64px 74px 74px 36px 76px 120px 30px";
+const AGV216_OBR = [["rid", "ID"], ["ri", "roleta inicial"], ["rf", "roleta final"], ["oi", "odômetro inicial"], ["of", "odômetro final"]];
+if (!LANC.agven.cols.some(c => c.k === "sd")) LANC.agven.cols.push({ k: "sd", lbl: "Saldo Devedor", tipo: "money", w: "104px" });
+{ const s0 = agv169SecaoHtml; agv169SecaoHtml = function (E, ro) {
+    const t = tpl165(s0.apply(this, arguments)), c = t.content;
+    try {
+      const h = c.querySelector(".agv169-h");
+      if (h && !h.querySelector(".agv216-sd")) { const ch = [...h.children]; const mot = ch.find(d => d.textContent.trim() === "Motorista"); if (mot) mot.insertAdjacentHTML("afterend", `<div class="agv216-sd">Saldo Devedor</div>`);
+        ch.forEach(d => { const tx = d.textContent.trim(); if (["ID", "Roleta ini.", "Roleta fim", "Odôm. ini.", "Odôm. fim"].includes(tx)) d.innerHTML = `${esc(tx)}<span class="req">*</span>`; }); h.style.cssText = AGV216_GRID; }
+      const col = LANC.agven.cols.find(x => x.k === "sd");
+      c.querySelectorAll(".agv169-vg").forEach(row => { row.style.cssText = AGV216_GRID; if (row.querySelector('[data-c="sd"]')) return;
+        const m = row.querySelector('[data-c="mot"]'), cel = m && m.closest(".lanc-cell"); if (!cel) return; const i = Number(m.dataset.i), v = (E.linhas || [])[i] || {};
+        cel.insertAdjacentHTML("afterend", `<div class="lanc-cell agv216-sdc" data-l="Saldo Devedor">${lancCelHtml(col, v.sd, i, ro)}</div>`);
+        AGV216_OBR.forEach(([k]) => { const el = row.querySelector(`[data-c="${k}"]`); if (el && el.tagName === "INPUT") el.setAttribute("required", ""); }); });
+    } catch (e) { console.warn("agv216", e); }
+    return t.innerHTML; }; }
+{ const A = LANC.agven;   /* saldo devedor gravado na linha da viagem (vg) */
+  const g0 = A.gravar; A.gravar = function (cab, linhas, obs) { const f = g0.apply(this, arguments), js = lancLinhasJson(f.Linhas);
+    linhas.filter(agv169EhVg).forEach(v => { const o = js.find(x => x && x.vg === v.vg); if (o) { const n = Math.round(lancNum(v.sd) * 100) / 100; if (n > 0) o.sd = n; else delete o.sd; } }); f.Linhas = JSON.stringify(js); return f; };
+  const r0 = A.ler; A.ler = function (x) { const r = r0.apply(this, arguments), js = lancLinhasJson(x.Linhas); (r.linhas || []).forEach(l => { if (!agv169EhVg(l)) return; const o = js.find(y => y && y.vg && String(y.vg) === String(l.vg)); if (o && o.sd) l.sd = Number(o.sd); }); return r; }; }
+let AGV216_SALVANDO = false;
+{ const c0 = agv169Checar; agv169Checar = function (E, vg, H) {
+    const al = c0.apply(this, arguments);
+    if (AGV216_SALVANDO) { const falta = AGV216_OBR.filter(([k]) => vg[k] === "" || vg[k] == null || String(vg[k]).trim() === "").map(([, n]) => n); if (falta.length) al.unshift(`não preenchido: ${falta.join(", ")}${vg.h ? ` (viagem das ${vg.h})` : ""}`); }
+    return al; }; }
+{ const s0 = window.lancSalvar; window.lancSalvar = async function () { const E = LANC_ED; AGV216_SALVANDO = !!(E && E.k === "agven"); try { return await s0.apply(this, arguments); } finally { AGV216_SALVANDO = false; } }; }
+{ const r0 = rncDeViagem; rncDeViagem = function (E, v, al, prot) { const f = r0.apply(this, arguments);
+    if (al.some(a => /^não preenchido/.test(a)) && al.every(a => /^não preenchido/.test(a))) { const t = al.join(" "); f.Campo = /roleta/.test(t) && /odômetro/.test(t) ? "Roleta e odômetro" : /roleta/.test(t) ? "Roleta" : /odômetro/.test(t) ? "Odômetro" : "ID do relatório"; }
+    return f; }; }
+/* ---------- Relatório de Viagem: saldo devedor ---------- */
+LISTS.md_rv.columns.push({ name: "SaldoPago", displayName: "Recebimentos do saldo devedor (JSON)", text: { allowMultipleLines: true, textType: "plain" } });
+try { SETUP_TEXT.md_rv = (SETUP_TEXT.md_rv || "") + ' Coluna "SaldoPago": recebimentos do saldo devedor do motorista (botão Conferência do Relatório de Viagem).'; } catch (e) {}
+const RV216 = { mot: "", cols: null };
+async function rv216Cols() { if (RV216.cols || !MRV.list) return RV216.cols; try { const cs = await graphAll(`/sites/${MRV.site.id}/lists/${MRV.list.id}/columns?$select=name`); RV216.cols = new Set(cs.map(c => c.name)); } catch (e) { RV216.cols = null; } return RV216.cols; }
+function rv216Sd(rid) {   /* saldo devedor lançado na Conferência para este ID */
+  if (!rid) return null; let r = null;
+  (AG_VEN_STATE.itens || []).forEach(x => { if (x.Status === "Rejeitado") return; lancLinhasJson(x.Linhas).forEach(o => { if (o && o.vg && o.rid === rid && lancNum(o.sd) > 0) r = { sd: Math.round(lancNum(o.sd) * 100) / 100, prot: x.Title || "", ag: x.Agencia || "", mot: String(o.mot || "").trim(), data: lancDataIso(x.Data) }; }); });
+  return r;
+}
+function rv216Pagos(x) { try { const v = JSON.parse((x && x.SaldoPago) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+function rv216Sit(x) { const s = rv216Sd(x.Title); if (!s) return null; const pago = Math.round(rv216Pagos(x).reduce((a, p) => a + lancNum(p.v), 0) * 100) / 100; return Object.assign({}, s, { pago, aberto: Math.max(0, Math.round((s.sd - pago) * 100) / 100) }); }
+{ const p0 = mrvPintar; mrvPintar = function () {
+    const its = MRV.itens; if (RV216.mot) MRV.itens = (its || []).filter(x => (x.Motorista || "") === RV216.mot);
+    let r; try { r = p0.apply(this, arguments); } finally { MRV.itens = its; }
+    try { const body = $("mrvBody"); if (!body || !MRV.ready) return r;
+      if (!body.querySelector(".rv216-f")) { const mots = [...new Set((its || []).map(x => x.Motorista).filter(Boolean))].sort((a, b) => a.localeCompare(b, "pt-BR"));
+        body.insertAdjacentHTML("afterbegin", `<div class="rv216-f"><label>Motorista <select class="lanc-in lanc-sel" id="rv216Mot"><option value="">Todos</option>${mots.map(m => `<option ${m === RV216.mot ? "selected" : ""}>${esc(m)}</option>`).join("")}</select></label></div>`);
+        const s = $("rv216Mot"); if (s) s.addEventListener("change", () => { RV216.mot = s.value; mrvPintar(); }); }
+      const tb = body.querySelector("table.lanc-lista"); if (!tb) return r;
+      const hr = tb.querySelector("thead tr"); if (hr && !hr.querySelector(".rv216-th")) { const ths = [...hr.children], alvo = ths.find(t => t.textContent.trim() === "Veículo") || ths[5]; if (alvo) alvo.insertAdjacentHTML("afterend", `<th class="rv216-th">Saldo Devedor</th>`); }
+      tb.querySelectorAll("tbody tr").forEach(tr => { if (tr.querySelector(".rv216-td")) return; const m = String(tr.getAttribute("onclick") || "").match(/mrvForm\((?:decodeURIComponent\()?['"]([^'"]+)['"]/); const id = m ? decodeURIComponent(m[1]) : ""; const x = (its || []).find(y => String(y._id) === id);
+        const tds = [...tr.children], alvo = tds[[...hr.children].findIndex(t => t.classList.contains("rv216-th")) - 1]; if (!alvo) return;
+        alvo.insertAdjacentHTML("afterend", `<td class="rv216-td nw">${x ? rv216Cel(x) : ""}</td>`); });
+    } catch (e) { console.warn("rv216", e); }
+    return r; }; window.mrvPintar = mrvPintar; }
+function rv216Cel(x) {
+  const s = rv216Sit(x); if (!s) return `<span class="sup">—</span>`;
+  const ok = s.aberto <= 0;
+  return `<span class="rv216-sd ${ok ? "ok" : "ab"}" title="${ok ? "Pago" : "Em aberto"} · Conferência ${esc(s.prot)}${s.pago ? ` · recebido ${esc(fmtBRL(s.pago))}` : ""}">${esc(fmtBRL(s.sd))}</span>${!ok && mrvEdita() ? ` <button type="button" class="btn mini rv216-bt" onclick="event.stopPropagation(); rv216Receber(${jsArg(x._id)})" title="Registrar o recebimento do saldo no Movimento de Caixa">Conferência</button>` : ok ? ` <span class="sup">pago</span>` : ""}`;
+}
+window.rv216Receber = async id => {
+  const x = MRV.itens.find(y => String(y._id) === String(id)); if (!x) return; if (!mrvEdita()) { toast("Seu acesso não permite registrar o recebimento."); return; }
+  await rv216Cols(); if (RV216.cols && !RV216.cols.has("SaldoPago")) { toast('A coluna "SaldoPago" ainda não existe na lista de Relatórios de Viagem — rode Sistema › Configuração › Executar tudo.', 9000); return; }
+  const s = rv216Sit(x); if (!s || s.aberto <= 0) { toast("Não há saldo em aberto nesta viagem."); return; }
+  const ags = [...new Set([s.ag].concat((AG_VEN_STATE.itens || []).map(y => y.Agencia)).filter(Boolean))];
+  const v = await erpConfirmar({ titulo: `Conferência · saldo devedor ${x.Title || ""}`, html: `<p><b>${esc(s.mot || x.Motorista || "Motorista")}</b> · viagem ${esc(x.Title || "")} · saldo ${esc(fmtBRL(s.sd))}${s.pago ? ` · já recebido ${esc(fmtBRL(s.pago))}` : ""}.</p><p class="sup">O recebimento entra no Movimento de Caixa da data e da agência escolhidas, como linha automática.</p>
+    <div class="form-grid"><div class="field"><label>Valor recebido (R$)</label><input class="lanc-in" data-cf="v" inputmode="decimal" value="${esc(lancMoedaTxt(s.aberto))}"></div>
+    <div class="field"><label>Forma</label><select class="lanc-in lanc-sel" data-cf="f">${["Dinheiro", "Pix", "Débito", "Crédito"].map(f => `<option>${f}</option>`).join("")}</select></div>
+    <div class="field"><label>Data</label><input class="lanc-in" type="date" data-cf="d" value="${todayISO()}"></div>
+    <div class="field"><label>Agência</label><select class="lanc-in lanc-sel" data-cf="ag">${ags.map(a => `<option ${a === s.ag ? "selected" : ""}>${esc(a)}</option>`).join("")}</select></div>
+    <div class="field full"><label>Observação</label><input class="lanc-in" data-cf="obs" maxlength="120" placeholder="opcional"></div></div>`,
+    sim: "Registrar no Caixa", validar: o => { const n = lancNum(o.v); if (!(n > 0)) return "Informe o valor recebido."; if (n > s.aberto + 0.001) return `O valor passa do saldo em aberto (${fmtBRL(s.aberto)}).`; if (!o.d) return "Informe a data."; return ""; } });
+  if (!v || typeof v !== "object") return;
+  const pg = { v: Math.round(lancNum(v.v) * 100) / 100, f: v.f || "Dinheiro", d: v.d, ag: v.ag || s.ag || "", obs: String(v.obs || "").trim(), mot: s.mot || x.Motorista || "", por: lancQuem(), em: new Date().toISOString() };
+  const L = rv216Pagos(x).concat([pg]), f = { SaldoPago: JSON.stringify(L), Historico: (x.Historico ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · saldo devedor recebido: ${fmtBRL(pg.v)} (${pg.f}) em ${fmtDate(pg.d)} · ${pg.ag}` };
+  try { await mrvEscrever(() => SP.update(MRV.site.id, MRV.list.id, x._id, f)); Object.assign(x, f); toast(`Recebimento de ${fmtBRL(pg.v)} registrado: entra no Movimento de Caixa de ${fmtDate(pg.d)} (${pg.ag}).`, 7000); mrvPintar(); }
+  catch (e) { toast("Não foi possível registrar: " + e.message, 8000); }
+};
+{ const f0 = window.mrvForm; window.mrvForm = function (id) {
+    const r = f0.apply(this, arguments);
+    try { const x = id != null && MRV.itens.find(y => String(y._id) === String(id)); const s = x && rv216Sit(x); const grid = document.querySelector("#modal .form-grid");
+      if (x && grid && !grid.querySelector(".rv216-ff")) grid.insertAdjacentHTML("beforeend", `<div class="field full rv216-ff"><label>Saldo Devedor da viagem</label><div class="rv216-box">${s ? `${rv216Cel(x)}<span class="sup"> · lançado na Conferência ${esc(s.prot)}${rv216Pagos(x).length ? " · " + rv216Pagos(x).map(p => `${esc(fmtBRL(lancNum(p.v)))} ${esc(p.f)} em ${esc(fmtDate(p.d))}`).join("; ") : ""}</span>` : `<span class="sup">Nenhum saldo devedor lançado na Conferência para este ID.</span>`}</div></div>`);
+    } catch (e) {}
+    return r; }; }
+/* recebimentos entram no Movimento de Caixa como linhas automáticas */
+const AGH216_REC = "Recebimento de Saldo Devedor";
+{ const o0 = aghOpcoes; aghOpcoes = function () { const L = o0.apply(this, arguments); return L.some(o => normName(o.n) === normName(AGH216_REC)) ? L : L.concat([{ n: AGH216_REC, t: "e" }]); }; }
+function agc216Rec(E) {
+  const data = E.cab && E.cab.Data, sub = normName((E.cab && E.cab.SubAgencia) || ""), out = []; if (!data) return out;
+  (MRV.itens || []).forEach(x => rv216Pagos(x).forEach(p => { if (p.d !== data || (sub && normName(p.ag || "") !== sub)) return; const h = `${AGH216_REC} · ${[p.mot, x.Title].filter(Boolean).join(" · ")}`, v = Math.round(lancNum(p.v) * 100) / 100; if (!(v > 0)) return;
+    out.push({ h, e: v, s: "", c: 1, rec: 1 }); if (p.f && p.f !== "Dinheiro") out.push({ h, e: "", s: v, c: 1, rec: 1 }); }));
+  return out;
+}
+{ const l0 = agc172Linhas; agc172Linhas = function (E) { return l0.apply(this, arguments).concat(agc216Rec(E)); }; }
+{ const a0 = window.lancAbrir; window.lancAbrir = async function (k) { if (k === "agmov") { try { if (!MRV.ready || !MRV.list) await mrvCarregar(); } catch (e) {} } return a0.apply(this, arguments); }; }
+/* ---------- Movimento de Caixa: vendas fechadas, Entradas & Saídas em laranja ---------- */
+{ const d0 = agc179DetHtml; agc179DetHtml = function () { return String(d0.apply(this, arguments) || "").replace("<details open>", "<details>"); }; }
+{ const p0 = lancPintarEditor; lancPintarEditor = function () {
+    const r = p0.apply(this, arguments); const E = LANC_ED; if (!E || E.k !== "agmov") return r;
+    try { const body = $("agMovBody"); if (!body) return r;
+      const cab = l => normName(aghCabeca(l.h)), comE = new Set(), comS = new Set();
+      E.linhas.forEach(l => { if (!l.c) return; if (lancNum(l.e) > 0) comE.add(cab(l)); if (lancNum(l.s) > 0) comS.add(cab(l)); });
+      E.linhas.forEach((l, i) => { const row = body.querySelector(`.lanc-row[data-row="${i}"]`); if (!row) return;
+        const es = !!l.par || !!(l.c && comE.has(cab(l)) && comS.has(cab(l)));
+        row.classList.toggle("agh216-es", es);
+        if (l.c && l.rec) { const t = row.querySelector(".agc172-tag"); if (t && !/Saldo/.test(t.textContent)) { t.textContent = "Saldo Devedor"; t.title = "Recebimento registrado no Relatório de Viagem"; } } });
+    } catch (e) { console.warn("agh216", e); }
+    return r; }; window.lancPintarEditor = lancPintarEditor; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.agv169-h .agv216-sd{white-space:nowrap}.agv169-h>div{white-space:normal!important;line-height:1.15}.agv169-vg :is(input[data-c=ri],input[data-c=rf],input[data-c=oi],input[data-c=of]){padding-left:3px!important;padding-right:3px!important;font-size:13px;text-align:center}.agv169-vg .agv216-sdc .lanc-in{padding-right:6px;text-align:right}.agv169-h .req{color:#B3271E;margin-left:2px}
+.agv169-vg input.lanc-in[required]:placeholder-shown,.agv169-vg input.lanc-in[required]:invalid{border-color:#E2B400;background:#FFFBEA}
+.rv216-f{display:flex;gap:12px;align-items:center;margin:0 0 12px}.rv216-f label{display:flex;gap:8px;align-items:center;font-size:12.5px;font-weight:600;color:#3D4652}.rv216-f select{min-width:240px}
+.rv216-sd{font-weight:700;font-variant-numeric:tabular-nums}.rv216-sd.ab{color:#B3271E}.rv216-sd.ok{color:#2F7D4F}.rv216-box{padding:6px 0}
+#agMovBody .lanc-row.agh216-es{box-shadow:inset 0 0 0 1.5px #E8833A,inset 4px 0 0 #E8833A;border-radius:8px}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -66225,6 +66355,7 @@ CONFIG.version = "v0.14.212";   /* Talões: busca por número, vida do talão e 
 CONFIG.version = "v0.14.213";   /* Handbook do Relatório de Viagem: segundo Controle de talões no lugar de Fiscalização */
 CONFIG.version = "v0.14.214";   /* Relatório de Viagem: Ticket Agência no quadro da roleta, títulos Agência e Motorista na prestação de contas; Conferência: repetir trecho com pagamento e quantidades zerados */
 CONFIG.version = "v0.14.215";   /* Movimento de Caixa: grupo Entradas & Saídas (Entrada digitada, Saída automática logo abaixo) e + Adicionar novo movimento */
+CONFIG.version = "v0.14.216";   /* Conferência: ID, roleta e odômetro obrigatórios (RNC ao enviar sem) e Saldo Devedor; Relatório de Viagem: Saldo Devedor, filtro de motorista e recebimento no Caixa; Caixa: vendas fechadas e Entradas & Saídas em laranja */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

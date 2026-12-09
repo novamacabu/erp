@@ -10680,13 +10680,17 @@ async function dispararEnvio(){
   /* v0.14.124: confirmação com o modo de envio (normal, só coordenadores, teste) */
   let md={modo:"normal",marcar:"sim"};
   try{ await infDestCarregar(); }catch(e){}
-  const pc=erpConfirmar({titulo:"Disparar envio",html:`<p>${esc(msg.split("\n\n")[1]||msg)}</p>${typeof infModoHtml==="function"?infModoHtml("d-modo-r"):""}`,sim:"📨 Disparar"});
-  setTimeout(()=>{ const bx=document.querySelector("#modal .inf-modo"); if(bx){ infModoLigar(bx); bx.addEventListener("change",()=>{ md=infModoLer(bx); }); } },0);
+  let cats=["Gravíssima","Grave"];   /* v0.14.219: categorias escolhidas na rodada */
+  const temCats=typeof infCatsHtml==="function";
+  const pc=erpConfirmar({titulo:"Disparar envio",html:`${temCats?infCatsHtml(pendTodas):`<p>${esc(msg.split("\n\n")[1]||msg)}</p>`}${typeof infModoHtml==="function"?infModoHtml("d-modo-r"):""}`,sim:"📨 Disparar"});
+  setTimeout(()=>{ const bx=document.querySelector("#modal .inf-modo"); if(bx){ infModoLigar(bx); bx.addEventListener("change",()=>{ md=infModoLer(bx); }); }
+    const bc=document.querySelector("#modal .inf-cats"); if(bc){ infCatsLigar(bc,pendTodas); bc.addEventListener("change",()=>{ cats=infCatsLer(bc); }); } },0);
   if(!(await pc)) return;
+  if(temCats&&!cats.length){bannerErro("Nenhuma categoria escolhida: nada foi enviado. Marque ao menos uma (Gravíssima, Grave, Média, Baixa ou Todas).");return;}
   const btn=$("btn-disparar");const rot=btn.innerHTML;
   btn.disabled=true;btn.innerHTML='<span class="giro">↻</span> Disparando…';
   try{
-    await erpWebhookResposta(await erpWebhook(webhookEnvioUrl,{escopo:"todos",modo:md.modo,marcar:md.marcar},30000)); /* v0.12.13: escopo explícito + token do login Microsoft; sucesso só com {"ok":true} · v0.14.124: modo */
+    await erpWebhookResposta(await erpWebhook(webhookEnvioUrl,{escopo:"todos",modo:md.modo,marcar:md.marcar,classes:temCats?infCatsCodigo(cats):"XG"},30000)); /* v0.12.13: escopo explícito + token do login Microsoft; sucesso só com {"ok":true} · v0.14.124: modo */
     if(md.modo!=="normal"){ bannerOk(md.modo==="teste"?"<b>Envio de teste disparado.</b> Só o time de teste recebe; nada é marcado como notificado.":"<b>Envio aos coordenadores disparado.</b> Os motoristas não recebem"+(md.marcar==="sim"?"; os casos serão marcados como notificados.":"; os casos continuam pendentes.")); return; }
     bannerOk("<b>Envio disparado com sucesso!</b> O cenário de notificações está rodando no Make. Aguarde 1–2 minutos e clique em <b>↻ Atualizar dados</b> para ver os itens marcados como notificados.");
   }catch(e){
@@ -59612,6 +59616,8 @@ LISTS.inf_locais = {
   description: "Operacional NMB · locais da Área Restrita e se entram no fluxo de notificações (Ativo). Local inativo: o painel não cobra e o Make não envia.",
   columns: [
     { name: "Ativo",        displayName: "Ativo (notifica)",      boolean: {} },
+    { name: "Latitude",     displayName: "Latitude",              number: { decimalPlaces: "automatic", displayAs: "number", minimum: -90, maximum: 90 } },    /* v0.14.219: coordenada do local; vazia = o extrato do motorista abre o Maps pela busca do nome (aproximado) */
+    { name: "Longitude",    displayName: "Longitude",             number: { decimalPlaces: "automatic", displayAs: "number", minimum: -180, maximum: 180 } },
     { name: "AlteradoPor",  displayName: "Alterado por",          text: { allowMultipleLines: false, maxLength: 100 } },
     { name: "Observacoes",  displayName: "Observações",           text: { allowMultipleLines: true, textType: "plain" } }
   ]
@@ -59695,10 +59701,11 @@ function infLocaisHtml() {
   const rows = [...cont.values()].sort((a, b) => b.n - a.n || String(a.nome).localeCompare(String(b.nome), "pt-BR")), ed = infRegrasPode() && INFR.ll;
   const nIn = rows.filter(r => infLocalInativo(r.nome)).length;
   return `<p class="sup" style="margin-top:0">Local <b>inativo</b> não entra no fluxo de notificações: no painel a infração aparece como "Local inativo" (sem envio e fora das pendências) e o Make não envia. Contagem dos últimos ${I ? I.janela : 92} dias carregados no painel.</p>
+    <p class="sup">Coordenadas: o botão "Ver local" do extrato do motorista abre o Google Maps no ponto exato. Sem coordenada, abre pela busca do nome e avisa que a localização é aproximada. Para copiar: no Google Maps, segure o dedo (ou clique com o botão direito) no lugar e copie os números, por exemplo <code>-22.312345, -41.765432</code>.</p>
     ${!INFR.ll ? `<div class="import-help">A lista "Infrações — Locais da Área Restrita" ainda não existe: um administrador cria em Configuração › Executar tudo.</div>` : ""}
     <div class="inf-resumo"><span><b>${rows.length}</b> local(is)</span><span class="${nIn ? "a" : ""}"><b>${nIn}</b> inativo(s)</span></div>
-    <div class="table-wrap"><table class="cap-table"><thead><tr><th>Local</th><th class="n">Infrações</th><th>Situação</th><th></th></tr></thead><tbody>${rows.map(r => { const ina = infLocalInativo(r.nome), it = INFR.locais.find(l => normName(l.Title) === normName(r.nome));
-      return `<tr class="${ina ? "inf-loc-in" : ""}"><td><b>${esc(r.nome)}</b>${it && it.AlteradoPor ? `<div class="sup">alterado por ${esc(it.AlteradoPor)}</div>` : ""}</td><td class="n">${r.n}</td><td>${ina ? `<span class="inf-chip r">Inativo · não notifica</span>` : `<span class="inf-chip ok">Ativo</span>`}</td><td class="nw">${ed ? `<button class="btn mini" onclick="infLocalTrocar(${esc(jsArg(r.nome))}, ${ina ? "true" : "false"})">${ina ? "Ativar" : "Inativar"}</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="4" class="sup">Nenhum local de Área Restrita nos dados carregados.</td></tr>`}</tbody></table></div>`;
+    <div class="table-wrap"><table class="cap-table"><thead><tr><th>Local</th><th class="n">Infrações</th><th>Situação</th><th>Coordenadas (Google Maps)</th><th></th></tr></thead><tbody>${rows.map((r, ix) => { const ina = infLocalInativo(r.nome), it = INFR.locais.find(l => normName(l.Title) === normName(r.nome));
+      return `<tr class="${ina ? "inf-loc-in" : ""}"><td><b>${esc(r.nome)}</b>${it && it.AlteradoPor ? `<div class="sup">alterado por ${esc(it.AlteradoPor)}</div>` : ""}</td><td class="n">${r.n}</td><td>${ina ? `<span class="inf-chip r">Inativo · não notifica</span>` : `<span class="inf-chip ok">Ativo</span>`}</td><td>${infLocCoordCel(r.nome, it, ed, "infLC" + ix)}</td><td class="nw">${ed ? `<button class="btn mini" onclick="infLocalTrocar(${esc(jsArg(r.nome))}, ${ina ? "true" : "false"})">${ina ? "Ativar" : "Inativar"}</button>` : ""}</td></tr>`; }).join("") || `<tr><td colspan="5" class="sup">Nenhum local de Área Restrita nos dados carregados.</td></tr>`}</tbody></table></div>`;
 }
 function infRegrasPintar() {
   const b = $("rgBody"); if (!b) return; try { $("modal").dataset.sujo = ""; } catch (e) {}
@@ -59762,6 +59769,57 @@ window.infLocalTrocar = async (nome, ativar) => {
   toast(ativar ? `${nome}: ativo de novo.` : `${nome}: inativo (fora das notificações).`); infRegrasPintar(); if (window.__INF) { window.__INF.normalizar(); window.__INF.renderizar(); }
 };
 /* correção automática no painel: quem edita o painel grava a classificação da regra nas infrações carregadas que divergem */
+/* v0.14.219 (09/12): coordenadas dos locais da Área Restrita, usadas pelo extrato público do motorista (extrato.html) */
+const infLocTem = it => !!it && it.Latitude != null && it.Longitude != null && it.Latitude !== "" && it.Longitude !== "" && isFinite(Number(it.Latitude)) && isFinite(Number(it.Longitude));
+function infLocCoordCel(nome, it, ed, id) {
+  const tem = infLocTem(it), v = tem ? `${Number(it.Latitude)}, ${Number(it.Longitude)}` : "";
+  const ver = tem ? `<a class="sup" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(Number(it.Latitude) + "," + Number(it.Longitude))}">ver no mapa ↗</a>` : `<span class="sup">sem coordenada · o extrato abre pela busca do nome (aproximado)</span>`;
+  if (!ed) return `${tem ? esc(v) : "—"}<div>${ver}</div>`;
+  return `<div class="inf-lc"><input id="${id}" value="${esc(v)}" placeholder="-22.312345, -41.765432" inputmode="decimal" autocomplete="off" onkeydown="if(event.key==='Enter'){event.preventDefault();infLocalCoord(${esc(jsArg(nome))}, '${id}')}"><button class="btn mini" onclick="infLocalCoord(${esc(jsArg(nome))}, '${id}')">Salvar</button></div>${ver}`;
+}
+/* aceita "-22.31, -41.76", "-22,31; -41,76", "-22.31 -41.76" ou um link do Google Maps com @lat,long */
+function infCoordLer(txt) {
+  const s = String(txt || "").trim(); if (!s) return null;
+  const u = /@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/.exec(s) || /[?&](?:q|query|ll)=(-?\d{1,2}\.\d+)(?:,|%2C)(-?\d{1,3}\.\d+)/i.exec(s);
+  const m = u || /^(-?\d{1,2}(?:\.\d+)?)\s*[,;\s]\s*(-?\d{1,3}(?:\.\d+)?)$/.exec(s) || /^(-?\d{1,2}(?:,\d+)?)\s*[;\s]\s*(-?\d{1,3}(?:,\d+)?)$/.exec(s);
+  if (!m) throw new Error('Use o formato "-22.312345, -41.765432" (copie do Google Maps).');
+  const la = Number(m[1].replace(",", ".")), lo = Number(m[2].replace(",", "."));
+  if (!(la >= -90 && la <= 90 && lo >= -180 && lo <= 180)) throw new Error("Coordenada fora do mundo: latitude de -90 a 90 e longitude de -180 a 180.");
+  if (la >= 0 || lo >= 0) throw new Error("No Brasil a latitude e a longitude são negativas (ex.: -22.31, -41.76). Confira se não faltou o sinal de menos.");
+  return { la: Math.round(la * 1e6) / 1e6, lo: Math.round(lo * 1e6) / 1e6 };
+}
+window.infLocalCoord = async (nome, id) => {
+  if (!infRegrasPode() || !INFR.ll) return; const inp = $(id); let c;
+  try { c = infCoordLer(inp ? inp.value : ""); } catch (x) { toast(x.message, 7000); if (inp) inp.focus(); return; }
+  const eu = (session.me && session.me.displayName) || "", it = INFR.locais.find(l => normName(l.Title) === normName(nome));
+  const f = { Latitude: c ? c.la : null, Longitude: c ? c.lo : null, AlteradoPor: eu };
+  try { if (it) { await SP.update(INFR.site.id, INFR.ll.id, it._id, f); Object.assign(it, f); }
+    else { const n = await SP.create(INFR.site.id, INFR.ll.id, Object.assign({ Title: nome, Ativo: true }, f)); INFR.locais.push(Object.assign({ _id: String(n.id) }, n.fields || {}, { Title: nome, Ativo: true }, f)); } }
+  catch (x) { toast("Não foi possível gravar: " + x.message, 7000); return; }
+  toast(c ? `${nome}: coordenada salva. O extrato do motorista passa a abrir o ponto exato.` : `${nome}: coordenada apagada. O extrato volta a abrir pela busca do nome (aproximado).`, 6000); infRegrasPintar();
+};
+/* v0.14.219 (09/12): Disparar envio por categoria (Gravíssima, Grave, Média, Baixa ou Todas). O portão repassa ao motor "classes" (X G M B). */
+const INF_CATS = [["Gravíssima", "X", "gravissima"], ["Grave", "G", "grave"], ["Média", "M", "media"], ["Baixa", "B", "baixa"]];
+function infCatsHtml(pend) {
+  const n = c => pend.filter(i => i.classificacao === c).length;
+  return `<div class="inf-cats"><div class="inf-modo-t">Categorias a enviar</div><div class="inf-cats-op">
+    <label class="chk"><input type="checkbox" class="inf-cat-todas"> <b>Todas</b>&nbsp;<small>(${pend.length})</small></label>
+    ${INF_CATS.map(([c, , k]) => `<label class="chk"><input type="checkbox" class="inf-cat" value="${c}" ${c === "Gravíssima" || c === "Grave" ? "checked" : ""}> <span class="inf-rg-c c-${k}">${c}</span>&nbsp;<small>(${n(c)})</small></label>`).join("")}
+    </div><div class="inf-cats-txt sup"></div></div>`;
+}
+function infCatsLer(box) { return box ? [...box.querySelectorAll(".inf-cat:checked")].map(x => x.value) : ["Gravíssima", "Grave"]; }
+const infCatsCodigo = cats => INF_CATS.filter(([c]) => cats.includes(c)).map(([, k]) => k).join("");
+function infCatsLigar(box, pend) {
+  if (!box) return; const todas = box.querySelector(".inf-cat-todas"), cs = [...box.querySelectorAll(".inf-cat")], txt = box.querySelector(".inf-cats-txt");
+  const sync = () => { const sel = infCatsLer(box), n = pend.filter(i => sel.includes(i.classificacao)).length; todas.checked = sel.length === cs.length;
+    txt.innerHTML = sel.length ? `Vão as pendentes de <b>${sel.length === cs.length ? "todas as categorias" : esc(sel.join(", "))}</b> de todo o histórico (independe dos filtros do painel): <b>${n}</b> caso(s) no último retrato.` : `<span style="color:var(--err)">Escolha ao menos uma categoria.</span>`; };
+  todas.addEventListener("change", () => { cs.forEach(c => { c.checked = todas.checked; }); sync(); });
+  cs.forEach(c => c.addEventListener("change", sync)); sync();
+}
+(function () { const st = document.createElement("style"); st.id = "erp-v014219"; st.textContent = `
+.inf-lc{display:flex;gap:6px;align-items:center;margin-bottom:2px}.inf-lc input{width:190px;max-width:100%;font:inherit;font-size:12.5px;padding:5px 8px;border:1px solid var(--line);border-radius:6px}
+.inf-cats{margin:10px 0 6px}.inf-cats-op{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0}.inf-cats-op .chk{display:inline-flex;align-items:center;gap:6px;cursor:pointer}.inf-cats-txt{margin-top:2px}
+`; document.head.appendChild(st); })();
 async function infRegrasCorrigirCarregadas() {
   try { const I = window.__INF; if (!I || !I.podeEd() || !INFR.versoes.length) return;
     const difs = I.dados.filter(i => i.clsRegra && i.clsGravada !== i.clsRegra && /^\d+$/.test(String(i.id)) && I.LISTAS[i.lista]).slice(0, 400).map(i => ({ id: i.id, lista: i.lista, nova: i.clsRegra }));
@@ -66725,6 +66783,7 @@ CONFIG.version = "v0.14.215";   /* Movimento de Caixa: grupo Entradas & Saídas 
 CONFIG.version = "v0.14.216";   /* Conferência: ID, roleta e odômetro obrigatórios (RNC ao enviar sem) e Saldo Devedor; Relatório de Viagem: Saldo Devedor, filtro de motorista e recebimento no Caixa; Caixa: vendas fechadas e Entradas & Saídas em laranja */
 CONFIG.version = "v0.14.217";   /* Movimento Diário: assinaturas digitais (envio, Financeiro, Diretoria) com trava por etapa e aprovação do Caixa refletindo na Conferência; ID repetido recusado; Saldo Devedor no Relatório de Viagem com reabrir e campos fixos da Conferência; Caixa com vendas editáveis e bloco Entradas & Saídas */
 CONFIG.version = "v0.14.218";   /* Painel de Infrações: modos de envio Só coordenadores e Teste ligados (Make: portão v4.1 e motor v3 leem a lista Infrações — Destinatários) */
+CONFIG.version = "v0.14.219";   /* Infrações: Disparar envio por categoria; extrato público do motorista (extrato.html, link assinado na mensagem); coordenadas dos locais da Área Restrita no Painel › Regras › Locais */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

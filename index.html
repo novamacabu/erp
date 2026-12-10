@@ -67232,6 +67232,125 @@ function gar2Ligar(body) {
 .gar2-pl{width:250px;padding:12px;border:1px solid #b9c8e6;border-radius:8px;background:#fff;display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;white-space:nowrap}.gar2-pl .h{display:flex;gap:16px;justify-content:center}.gar2-pl .h span{display:flex;flex-direction:column;align-items:center}.gar2-pl .h small{font-size:10.5px;font-weight:700;color:var(--ink-2)}.gar2-pl .h b{font-size:17px;color:var(--navy)}
 .gar2-pl.v{border:2px dashed #b3271e;background:#fff6f5}.gar2-pl .sp{color:#b3271e;font-weight:800;font-size:13.5px}.gar2-pl.hj{box-shadow:inset 0 3px 0 var(--orange)}.gar2-eqb{font-size:13px;font-weight:800;padding:3px 12px;border-radius:999px;background:var(--navy);color:#fff}
 .gar2-pl .dia{width:100%;display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:6px;border-top:1px solid var(--line-2)}.gar2-pl .dia>small{font-size:10.5px;font-weight:800;color:var(--ink-2)}.gar2-pl .pp{display:flex;flex-direction:column;align-items:center}.gar2-pl .pp b{font-size:13.5px;color:var(--navy)}.gar2-pl .pp small{font-size:11px;color:var(--ink-2)}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.229 (Rafael, 10/12 18:03, "aprovado") · Escala da Equipe: Cobertura das Linhas, Resumo por Período e Linhas do Tempo
+   Telas aprovadas no artefato "Escala pronta · 07 a 13/12":
+   - Aba nova "Cobertura" (a primeira, e a que abre): todo horário do Painel de Horários do dia, linha por linha e por
+     origem. Verde = motorista e carro; âmbar = falta um dos dois; vermelho = sem ninguém. Clicar no horário escolhe
+     motorista e carro. É onde se vê se a escala atende todos os horários de todas as linhas.
+   - Motoristas ganha três visões: "Resumo por Período" (uma linha por motorista, só a sequência de horários de Segunda
+     a Sexta, Sábado e Domingo e Feriados; clicar abre o Quadro do Dia), "Montar" (a grade de arrastar) e "Linha do
+     Tempo" (régua do dia, com a faixa vermelha do que ainda está sem motorista).
+   - Veículos ganha "Montar" e "Linha do Tempo" (com a faixa do que está sem carro).
+   - "Imprimir Quadro" no Resumo: a escala em A4 deitado, para o mural.
+   - Ordem das abas pela rota de preenchimento: Cobertura · Veículos · Motoristas · Dia a Dia · Mapa da Frota · Garagens.
+   Nada muda nos dados: são leituras da mesma semana gravada.
+   ===================================================================== */
+ESC.tab = "cob";
+MOD_RESET.garagem = (r0 => () => { if (r0) r0(); ESC.tab = "cob"; })(MOD_RESET.garagem);
+function escOk(iso, t) { const a = escAl(iso, t.k) || {}, cs = ESC._cs || (ESC._cs = new Set(escVeics().map(v => v.n))), ms = ESC._ms || (ESC._ms = new Set(escMots().map(m => m.id))); const m = a.m && ms.has(String(a.m)) ? String(a.m) : "", v = a.v && cs.has(String(a.v)) && !escMan(String(a.v), iso) ? String(a.v) : ""; return { m, v, st: m && v ? "ok" : m || v ? "am" : "er" }; }
+function escCls(t) { return t.fret ? "fr" : t.de === "Santa Maria Madalena" || t.para === "Santa Maria Madalena" ? "mad" : t.para === "Macaé" ? "ida" : "vol"; }
+function escLinhas(vs) { const g = new Map(); vs.forEach(t => { const k = t.fret ? "Fretamento" : t.lin; if (!g.has(k)) g.set(k, []); g.get(k).push(t); }); return [...g.entries()].sort((a, b) => (a[0] === "Fretamento") - (b[0] === "Fretamento") || a[0].localeCompare(b[0], "pt-BR", { numeric: true })); }
+function escLinTit(k, ts) { if (k === "Fretamento") return k; const t = ts.find(x => x.para === "Macaé") || ts[0]; return `${k} · ${t.de} × ${t.para}`; }
+function escLgd2() { return `<div class="esc-lgd"><span><i class="ida"></i>Sentido Macaé</span><span><i class="vol"></i>Saindo de Macaé</span><span><i class="mad"></i>Linha de Santa Maria Madalena</span><span><i class="fr"></i>Fretamento</span><span><i class="es"></i>Escoteiro (sem Passageiros)</span></div>`; }
+/* ---- abas na ordem da rota e visões ---- */
+{ const t0 = escTopoHtml; escTopoHtml = function () { const t = document.createElement("template"); t.innerHTML = t0.apply(this, arguments); const tabs = t.content.querySelector(".seg-tabs"); if (tabs) { const bs = [...tabs.querySelectorAll("button")], de = k => bs.find(b => (b.getAttribute("onclick") || "").includes(`'${k}'`)), cob = document.createElement("button"); cob.setAttribute("role", "tab"); cob.setAttribute("onclick", "escTab('cob')"); cob.className = ESC.tab === "cob" ? "on" : ""; cob.textContent = "Cobertura"; [cob].concat(["vei", "mot", "dia", "mapa", "gar", "acc"].map(de).filter(Boolean)).forEach(b => tabs.appendChild(b)); } return t.innerHTML; }; window.escTopoHtml = escTopoHtml; }
+function escVm(tab) { const v = tab === "vei" ? ESC.vvei : ESC.vmot; return tab === "vei" ? (v === "tl" ? "tl" : "grade") : (v === "grade" || v === "tl" ? v : "per"); }
+window.escVer = (tab, v) => { if (tab === "vei") ESC.vvei = v; else ESC.vmot = v; ESC.sel = null; paintGar(); };
+function escVerHtml(tab) { const at = escVm(tab), L = tab === "vei" ? [["grade", "Montar"], ["tl", "Linha do Tempo"]] : [["per", "Resumo por Período"], ["grade", "Montar"], ["tl", "Linha do Tempo"]]; return `<div class="esc-vw">${L.map(x => `<button type="button" class="${x[0] === at ? "on" : ""}" onclick="escVer('${tab}', '${x[0]}')">${x[1]}</button>`).join("")}</div>`; }
+{ const c0 = escCorpoHtml; escCorpoHtml = function () { ESC._cs = null; ESC._ms = null;
+    if (ESC.erro || !ESC.ready || !["cob", "mot", "vei"].includes(ESC.tab)) return c0.apply(this, arguments);
+    if (ESC.tab === "cob") return escCobHtml(); const v = escVm(ESC.tab);
+    return escVerHtml(ESC.tab) + (v === "per" ? escPerHtml() : v === "tl" ? escTlHtml(ESC.tab) : c0.apply(this, arguments)); }; window.escCorpoHtml = escCorpoHtml; }
+/* ---- Cobertura das Linhas ---- */
+function escCobHtml() {
+  const iso = escDias()[ESC.dia], vs = escViagens(iso), mots = escMots(), c = { ok: 0, am: 0, er: 0 };
+  if (!vs.length) return `<div class="esc-chips">${escDiasChips()}</div><div class="cap-empty"><h3>Nenhuma saída neste dia</h3><p>O Painel de Horários não tem horários ativos para ${esc(escQuadro(iso).q)}.</p></div>`;
+  let kps = "", secs = "";
+  escLinhas(vs).forEach(([k, ts]) => { const S = ts.map(t => escOk(iso, t)), nok = S.filter(x => x.st === "ok").length, nam = S.filter(x => x.st === "am").length; S.forEach(x => c[x.st]++);
+    kps += `<div class="esc-ckp"><small>${esc(k)}</small><b>${nok} <i>de ${ts.length} completas</i></b><div class="esc-pb"><i class="g" style="width:${(nok / ts.length * 100).toFixed(1)}%"></i><i class="y" style="width:${(nam / ts.length * 100).toFixed(1)}%"></i></div><small>${S.filter(x => x.m).length} com motorista · ${S.filter(x => x.v).length} com carro</small></div>`;
+    const ors = [...new Set(ts.map(t => t.de))].sort((a, b) => (a === "Macaé") - (b === "Macaé") || a.localeCompare(b, "pt-BR"));
+    secs += `<section class="cap-card esc-cln"><h3>${esc(escLinTit(k, ts))}</h3>${ors.map(o => { const tt = ts.filter(t => t.de === o); return `<div class="esc-clr"><span>Saindo de ${esc(o)} · ${tt.length}</span><div class="esc-cts">${tt.map(t => { const s = escOk(iso, t), m = mots.find(x => x.id === s.m); return `<button type="button" class="esc-cbt ${s.st}" data-k="${esc(t.k)}" onclick="escSaida(${jsArg(t.k)})"><b>${esc(t.h)}</b><small>${esc(m ? escNomeCurto(m.nome) : "Sem Motorista")}</small><small>${esc(s.v ? "Carro " + s.v : "Sem Carro")}</small></button>`; }).join("")}</div></div>`; }).join("")}</section>`; });
+  return `<div class="esc-chips">${escDiasChips()}<span class="pill st-neutro">Painel de Horários · ${esc(escQuadro(iso).q)}</span></div>
+    <div class="esc-chips"><span class="pill st-neutro">${vs.length} horário(s) no Painel</span><span class="pill st-pago"><i></i>${c.ok} completo(s)</span><span class="pill ${c.am ? "st-pendente" : "st-pago"}"><i></i>${c.am} pela metade</span><span class="pill ${c.er ? "st-vencido" : "st-pago"}"><i></i>${c.er} sem ninguém</span></div>
+    <div class="esc-lgd"><span><i class="cok"></i>Completo: Motorista e Carro</span><span><i class="cam"></i>Falta Motorista ou Carro</span><span><i class="cer"></i>Sem Motorista e sem Carro</span></div>
+    <p class="esc-dica c">Clique num horário para escolher o motorista e o carro. Para montar em bloco, use as abas Veículos e Motoristas.</p>
+    <div class="esc-ckps">${kps}</div>${secs}`;
+}
+/* ---- Resumo por Período ---- */
+function escPeriodos() { const g = new Map(); escDias().forEach(iso => { const q = escQuadro(iso).q; if (!g.has(q)) g.set(q, []); g.get(q).push(iso); }); const O = ["Segunda a sexta", "Sábados", "Domingos e feriados"], N = { "Segunda a sexta": "Segunda a Sexta", "Sábados": "Sábado", "Domingos e feriados": "Domingo e Feriados" }; return O.filter(q => g.has(q)).map(q => ({ q, n: N[q], dias: g.get(q) })); }
+function escPerDe(id, dias) {   /* o dia mais repetido do período vira a referência; os outros contam como "diferentes" */
+  const sig = iso => { const st = escSt(id, iso); return st ? "S:" + st : escItens(id, iso).map(x => (x.esc ? "e" : "") + x.h + (x.k || x.para)).join("|"); }, cont = new Map(); dias.forEach(iso => { const s = sig(iso); cont.set(s, (cont.get(s) || []).concat([iso])); });
+  const ord = [...cont.entries()].sort((a, b) => (b[0] !== "") - (a[0] !== "") || b[1].length - a[1].length), ref = ord[0][1][0]; return { ref, dif: dias.filter(iso => sig(iso) !== ord[0][0]) };
+}
+function escPills(its) { return `<span class="esc-sq">${its.map(x => `<span class="esc-sp ${x.esc ? "es" : escCls(x.x)}">${x.esc ? "Escoteiro " : ""}${esc(x.h)}</span>`).join("<s>›</s>")}</span>`; }
+function escPerHtml() {
+  const mots = escMots(), P = escPeriodos(), s = ESC.sel;
+  if (!mots.length) return `<div class="cap-empty"><h3>Nenhum motorista no cadastro</h3><p>A escala usa os funcionários com cargo "Motorista" de Recursos Humanos › Funcionários.</p></div>`;
+  const cab = `<div></div>${P.map((p, i) => `<div class="esc-eh">${esc(p.n.toUpperCase())}</div>${i === 0 ? `<div class="esc-eh">JORNADA</div>` : ""}`).join("")}`;
+  const linhas = mots.map(m => { const folgas = escDias().filter(iso => escSt(m.id, iso) === "F").map(iso => escDiaRot(iso));
+    const cels = P.map((p, i) => { const r = escPerDe(m.id, p.dias), st = escSt(m.id, r.ref), j = escJornada(m.id, r.ref), sel = s && s.t === "mot" && s.r === m.id && p.dias.includes(s.d) ? " on" : "", dif = r.dif.length ? `<small class="df">${r.dif.map(escDiaRot).join(", ")}: diferente</small>` : "";
+      const jr = i === 0 ? `<div class="esc-ec jr">${j && j.sai != null ? `<b>${esc(escHM(j.ent))} às ${esc(escHM(j.sai))}</b>${j.ef != null ? "Efetivo " + esc(escHh(j.ef)) : ""}` : j ? `<b>${esc(escHM(j.ent))}</b>Saída a Calcular` : "—"}</div>` : "";
+      let cel;
+      if (j) cel = `<button type="button" class="esc-ec bt${escAlCls(j.al)}${sel}" data-per="${esc(m.id)}|${r.ref}" onclick="escPerSel(${jsArg(m.id)}, ${jsArg(r.ref)})">${escPills(j.it)}${dif}</button>`;
+      else if (st === "F") cel = `<div class="esc-ec fo">Folga${dif}</div>`; else if (st.charAt(0) === "X") cel = `<div class="esc-ec fo">${esc(st.slice(2) || "Afastado")}${dif}</div>`;
+      else cel = `<button type="button" class="esc-ec di${sel}" data-per="${esc(m.id)}|${r.ref}" onclick="escPerSel(${jsArg(m.id)}, ${jsArg(r.ref)})">Livre${dif}</button>`;
+      return cel + jr; }).join("");
+    return `<div class="esc-ec nm"><b>${esc(escNomeCurto(m.nome))}</b><small>${folgas.length ? "Folga: " + esc(folgas.join(", ")) : "Sem Folga Marcada"}</small></div>${cels}`; }).join("");
+  return `<div class="esc-chips"><span class="esc-dica">Uma linha por motorista, só com a sequência de horários. Clique numa sequência para abrir o Quadro do Dia.</span><button class="btn sm" onclick="escImprimirQuadro()">Imprimir Quadro</button></div>${escLgd2()}
+    <div class="esc-rol"><div class="esc-eg" style="grid-template-columns:190px ${P.map((p, i) => "minmax(0," + (i === 0 ? "1.25" : "1") + "fr)" + (i === 0 ? " 150px" : "")).join(" ")}">${cab}${linhas}</div></div>${escDetHtml()}`;
+}
+window.escPerSel = (id, iso) => { const s = ESC.sel; ESC.sel = s && s.r === id && s.d === iso ? null : { t: "mot", r: id, d: iso, mover: false }; paintGar(); };
+window.escImprimirQuadro = () => {
+  const mots = escMots(), P = escPeriodos(), txt = j => j.it.map(x => (x.esc ? "Escoteiro " : x.fret ? "Fretamento " : "") + x.h + (x.esc || x.fret ? "" : x.para === "Macaé" ? " →" : " ←")).join("  ›  ");
+  const rows = mots.map(m => `<tr><td class="c"><b>${esc(escNomeCurto(m.nome))}</b></td>${P.map((p, i) => { const r = escPerDe(m.id, p.dias), st = escSt(m.id, r.ref), j = escJornada(m.id, r.ref); return `<td class="c">${j ? esc(txt(j)) : st === "F" ? "<b>Folga</b>" : st.charAt(0) === "X" ? esc(st.slice(2)) : "Livre"}${r.dif.length ? `<br><small>${esc(r.dif.map(escDiaRot).join(", "))}: diferente</small>` : ""}</td>${i === 0 ? `<td class="c">${j ? esc(escHM(j.ent)) : "—"}</td><td class="c">${j && j.sai != null ? esc(escHM(j.sai)) : "—"}</td><td class="c"><b>${j && j.ef != null ? esc(escHh(j.ef)) : "—"}</b></td>` : ""}`; }).join("")}</tr>`).join("");
+  printDoc({ titulo: "Escala dos Motoristas", paisagem: true, fonte: 12, css: "table.blk td{padding:5px 6px;font-size:11.5px}table.blk th{font-size:10.5px}", html: `<div class="pg">${printCab("Escala dos Motoristas", `Vigência: ${escSemRot()}`)}<table class="blk"><tr><th>Motorista</th>${P.map((p, i) => `<th>${esc(p.n)}</th>${i === 0 ? "<th>Entrada</th><th>Saída</th><th>Efetivo</th>" : ""}`).join("")}</tr>${rows}</table><p class="rod">→ sentido Macaé · ← saindo de Macaé · os horários estão na ordem em que acontecem. Transportadora Nova Macabu · impresso pelo ERP NMB em ${new Date().toLocaleDateString("pt-BR")}</p></div>` });
+};
+/* ---- Linha do Tempo (motoristas e veículos) ---- */
+function escTlHtml(tab) {
+  const mot = tab !== "vei", iso = escDias()[ESC.dia], vs = escViagens(iso), mots = escMots(), d = escD();
+  if (!vs.length) return `<div class="esc-chips">${escDiasChips()}</div><div class="cap-empty"><h3>Nenhuma saída neste dia</h3><p>O Painel de Horários não tem horários ativos para ${esc(escQuadro(iso).q)}.</p></div>`;
+  const dur = t => { const x = escDurDe(t.fret ? "Fretamento" : t.de, t.para); return x ? x.md : 60; };
+  let ini = 240, fim = 1380; vs.forEach(t => { ini = Math.min(ini, escMin(t.h)); fim = Math.max(fim, escMin(t.h) + dur(t)); }); ini = Math.floor(ini / 60) * 60; fim = Math.min(1560, Math.ceil(fim / 60) * 60);
+  const pc = m => ((m - ini) / (fim - ini) * 100).toFixed(2), W = x => (x / (fim - ini) * 100).toFixed(2), hs = []; for (let h = ini / 60; h <= fim / 60; h++) hs.push(h);
+  const grade = hs.slice(1, -1).map(h => `<i class="hr" style="left:${pc(h * 60)}%"></i>`).join(""), eixo = `<div></div><div class="esc-ax">${hs.map(h => `<span style="left:${pc(h * 60)}%">${String(h % 24).padStart(2, "0")}h</span>`).join("")}</div><div></div>`;
+  const bar = (t, l2, top, cls) => `<button type="button" class="esc-bar ${cls}" data-k="${esc(t.k)}" style="top:${top}px;left:${pc(escMin(t.h))}%;width:${W(dur(t))}%" onclick="escSaida(${jsArg(t.k)})" title="${esc(`${t.h} · ${t.fret ? "Fretamento" : `${t.de} → ${t.para}`}${t.fret ? "" : " · " + t.lin}`)}">${esc(t.h)}<small>${esc(l2)}</small></button>`;
+  const falta = vs.filter(t => { const s = escOk(iso, t); return mot ? !s.m : !s.v; }), lanes = []; let fb = "";
+  falta.forEach(t => { let k = lanes.findIndex(f => f <= escMin(t.h)); if (k < 0) { lanes.push(0); k = lanes.length - 1; } lanes[k] = escMin(t.h) + dur(t) + 4; fb += bar(t, t.fret ? "Fretamento" : t.lin, 5 + 40 * k, "sm"); });
+  let linhas = `<div class="esc-who tr"><b>${mot ? "Sem Motorista" : "Sem Carro"}</b><span>${falta.length} saída(s) do Painel</span></div><div class="esc-tl fa" style="height:${Math.max(46, 10 + 40 * lanes.length)}px">${grade}${fb}</div><div class="esc-rt fa"><b>${falta.length}</b>${falta.length ? "A Resolver" : "Tudo Coberto"}</div>`;
+  if (mot) mots.forEach(m => { const st = escSt(m.id, iso), j = escJornada(m.id, iso);
+    if (!j) { linhas += `<div class="esc-who"><b>${esc(escNomeCurto(m.nome))}</b><span>${st === "F" ? "Folga" : st.charAt(0) === "X" ? esc(st.slice(2)) : "Livre"}</span></div><div class="esc-tl${st ? " off" : ""}">${grade}</div><div class="esc-rt">—</div>`; return; }
+    const ivs = j.ints.map(x => `<i class="iv" style="left:${pc(x[0])}%;width:${W(x[1] - x[0])}%"></i>`).join(""), jn = j.sai != null ? `<i class="jn" style="left:${pc(j.ent)}%;width:${W(j.sai - j.ent)}%"></i>` : "";
+    const bars = j.it.map(x => x.esc ? `<span class="esc-bar es" style="top:5px;left:${pc(escMin(x.h))}%;width:${W(x.dur ? x.dur.md : 60)}%" title="${esc(`${x.h} · Escoteiro · ${x.de} → ${x.para}`)}">${esc(x.h)}<small>Escoteiro</small></span>` : bar(x.x, (escOk(iso, x.x).v) || "Sem Carro", 5, escCls(x.x))).join("");
+    linhas += `<div class="esc-who"><b>${esc(escNomeCurto(m.nome))}</b><span>${j.it.filter(x => !x.esc).length} saída(s)</span></div><div class="esc-tl">${grade}${jn}${ivs}${bars}</div><div class="esc-rt${escAlCls(j.al)}" title="${esc(j.al.map(x => x.t).join("\n"))}">${j.ef != null ? `<b>${esc(escHh(j.ef))}</b>Trabalho Efetivo` : "—"}${j.al.length ? `<span>${j.al.length} ${j.al.length === 1 ? "alerta" : "alertas"}</span>` : ""}</div>`; });
+  else escVeics().forEach(v => {
+    if (escMan(v.n, iso)) { linhas += `<div class="esc-who man">${ESC_BUS}<b>Carro ${esc(v.n)}</b><span>Manutenção</span></div><div class="esc-tl man">${grade}</div><div class="esc-rt">—</div>`; return; }
+    const ts = escDoCar(v.n, iso), al = escCarLog(v.n, iso), oc = ts.reduce((s, t) => s + dur(t), 0);
+    linhas += `<div class="esc-who">${ESC_BUS}<b>Carro ${esc(v.n)}</b><span>${ts.length ? ts.length + " saída(s)" : "Parado no Dia"}</span></div><div class="esc-tl">${grade}${ts.map(t => { const m = mots.find(x => x.id === escOk(iso, t).m); return bar(t, m ? m.nome.split(/\s+/)[0] : "Sem Motorista", 5, escCls(t)); }).join("")}</div><div class="esc-rt${escAlCls(al)}" title="${esc(al.map(x => x.t).join("\n"))}">${ts.length ? `<b>${esc(escHh(oc))}</b>Rodando` : "<b>—</b>Parado"}${al.length ? `<span>${al.length} ${al.length === 1 ? "alerta" : "alertas"}</span>` : ""}</div>`; });
+  const pl = escLinhas(vs).map(([k, ts]) => { const n = ts.filter(t => { const s = escOk(iso, t); return mot ? s.m : s.v; }).length; return `<span class="pill ${n === ts.length ? "st-pago" : n ? "st-pendente" : "st-vencido"}"><i></i>${esc(k)}: ${n} de ${ts.length} com ${mot ? "motorista" : "carro"}</span>`; }).join("");
+  return `<div class="esc-chips">${escDiasChips()}</div><div class="esc-chips">${pl}</div>${escLgd2()}
+    <p class="esc-dica c">A primeira faixa, em vermelho, são os horários do Painel que ainda estão sem ${mot ? "motorista" : "carro"}. Clique numa barra para escolher o motorista e o carro.${mot ? " Faixa hachurada: intervalo. Traços escuros: entrada e saída." : " Os vãos em branco são o carro parado."}</p>
+    <div class="esc-rol"><div class="esc-tg">${eixo}${linhas}</div></div>`;
+}
+(() => { const st = document.createElement("style"); st.textContent = `
+.esc-vw{display:flex;justify-content:center;margin:0 0 12px}.esc-vw button{padding:8px 18px;font:inherit;font-size:13px;font-weight:700;border:1px solid var(--control-line,#d3d8de);background:#fff;color:var(--navy);margin-left:-1px;cursor:pointer;white-space:nowrap}.esc-vw button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.esc-lgd i.mad,.esc-sp.mad,.esc-bar.mad{background:#f1eafb;border-color:#c9b6ea;color:#3d2470}.esc-lgd i.cok{background:#e6f4ea;border-color:#7cc296}.esc-lgd i.cam{background:#fff3c9;border-color:#d9a400}.esc-lgd i.cer{background:#fde8e6;border:1.5px dashed #d9574d}
+.esc-ckps{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-bottom:12px}.esc-ckp{background:#fff;border:1px solid var(--line);border-radius:6px;padding:12px 14px;display:flex;flex-direction:column;gap:6px;align-items:center;text-align:center}.esc-ckp small{font-size:12px;font-weight:700;color:var(--ink-2);white-space:nowrap}.esc-ckp b{font-size:26px;font-weight:800;color:var(--navy);white-space:nowrap}.esc-ckp b i{font-style:normal;font-size:14px;color:var(--ink-2);font-weight:700}
+.esc-pb{width:100%;height:8px;border-radius:999px;background:#fde8e6;overflow:hidden;display:flex}.esc-pb i{display:block;height:8px}.esc-pb .g{background:#2e9e5b}.esc-pb .y{background:#e0a800}
+.esc-cln{padding:14px 16px;margin-bottom:12px;text-align:center}.esc-cln h3{margin:0 0 10px;font-size:16px;color:var(--navy);white-space:nowrap}.esc-clr{display:grid;grid-template-columns:230px minmax(0,1fr);gap:10px;align-items:center;padding:4px 0}.esc-clr>span{font-size:12.5px;font-weight:800;color:var(--ink-2);white-space:nowrap}.esc-cts{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.esc-cbt{width:128px;border-radius:6px;border:1.5px solid;padding:6px 4px;display:flex;flex-direction:column;align-items:center;gap:1px;white-space:nowrap;font:inherit;cursor:pointer;overflow:hidden}.esc-cbt b{font-size:17px;font-weight:800}.esc-cbt small{font-size:11px;font-weight:700}
+.esc-cbt.ok{background:#e6f4ea;border-color:#7cc296;color:#14613a}.esc-cbt.am{background:#fff3c9;border-color:#d9a400;color:#6b4a00}.esc-cbt.er{background:#fde8e6;border-color:#d9574d;border-style:dashed;color:#b3271e}
+.esc-eg{display:grid;gap:5px;min-width:1180px}.esc-eh{background:var(--navy);color:#fff;border-radius:4px;padding:8px;font-size:12px;font-weight:800;letter-spacing:.04em;white-space:nowrap;text-align:center}
+.esc-ec{background:#fff;border:1px solid var(--line);border-radius:5px;min-height:46px;padding:5px 8px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:inherit;color:inherit;text-align:center;white-space:nowrap}.esc-ec.bt,.esc-ec.di{cursor:pointer}.esc-ec.on{outline:3px solid var(--orange);outline-offset:-1px;background:#fff8f5}
+.esc-ec.fo{background:#f1f2f4;color:var(--ink-2);font-weight:800;font-size:13.5px}.esc-ec.di{border:1.5px dashed #197a46;color:#197a46;font-weight:700;font-size:12.5px;background:transparent}.esc-ec.al1{border:2px solid #d9a400}.esc-ec.al2{border:2px solid #b3271e}
+.esc-ec.nm b{font-size:14px;color:var(--navy)}.esc-ec.nm small,.esc-ec .df{font-size:11px;font-weight:700;color:var(--ink-2)}.esc-ec .df{color:#7a5400}.esc-ec.jr{font-size:12px;font-weight:700;color:var(--ink-2)}.esc-ec.jr b{font-size:14px;color:var(--navy)}
+.esc-sq{display:flex;flex-wrap:wrap;gap:5px;align-items:center;justify-content:center}.esc-sq s{text-decoration:none;color:#9aa1ab;font-weight:800}.esc-sp{padding:4px 9px;border-radius:999px;border:1px solid;font-size:13.5px;font-weight:800;white-space:nowrap}
+.esc-sp.ida,.esc-bar.ida{background:#eaf0fb;border-color:#b9c8e6;color:#0f1e3a}.esc-sp.vol,.esc-bar.vol{background:#fff1ea;border-color:#f6c3ae;color:#7a2a10}.esc-sp.fr,.esc-bar.fr{background:#e6f4ea;border-color:#7cc296;color:#14613a}.esc-sp.es,.esc-bar.es{background:#fff3c9;border-color:#d9a400;color:#6b4a00}
+.esc-tg{display:grid;grid-template-columns:176px minmax(0,1fr) 130px;gap:6px;min-width:1240px;align-items:stretch}.esc-tg .esc-who{position:sticky;left:0;z-index:2}.esc-ax{position:relative;height:22px}.esc-ax span{position:absolute;transform:translateX(-50%);font-size:11px;font-weight:700;color:var(--ink-2)}
+.esc-tl{position:relative;height:46px;background:#fff;border:1px solid var(--line);border-radius:4px}.esc-tl.fa{background:#fff6f5;border-color:#d9574d}.esc-tl.off{background:#f1f2f4}.esc-tl.man{background:repeating-linear-gradient(135deg,#fde8e6 0 8px,#f7c9c4 8px 16px);border-color:#b3271e}
+.esc-tl .hr{position:absolute;top:0;bottom:0;width:1px;background:#eef0f3}.esc-tl .iv{position:absolute;top:6px;bottom:6px;background:repeating-linear-gradient(135deg,#f1f2f4 0 6px,#e2e5e9 6px 12px);border-radius:3px}.esc-tl .jn{position:absolute;top:2px;bottom:2px;border-left:2px solid var(--navy);border-right:2px solid var(--navy)}
+.esc-bar{position:absolute;height:36px;border-radius:5px;border:1px solid;display:flex;flex-direction:column;align-items:center;justify-content:center;font:inherit;font-size:12px;font-weight:800;line-height:1.15;white-space:nowrap;box-sizing:border-box;padding:0;overflow:hidden;cursor:pointer}.esc-bar small{font-size:9.5px;font-weight:700}span.esc-bar{cursor:default}.esc-bar.sm{background:#fde8e6;border:1.5px dashed #b3271e;color:#b3271e}
+.esc-rt{background:#fff;border:1px solid var(--line);border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:12px;font-weight:700;color:var(--ink-2);white-space:nowrap;text-align:center}.esc-rt b{font-size:14px;color:var(--navy)}.esc-rt.fa{border-color:#d9574d;color:#b3271e}.esc-rt.fa b{color:#b3271e}.esc-rt.al1{border:2px solid #d9a400}.esc-rt.al1 span{color:#7a5400}.esc-rt.al2{border:2px solid #b3271e}.esc-rt.al2 span{color:#b3271e}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -67584,6 +67703,7 @@ CONFIG.version = "v0.14.225";   /* Painel de Infrações: mais espaço entre os 
 CONFIG.version = "v0.14.226";   /* Painel de Infrações: cada grupo de filtro em um cartão próprio */
 CONFIG.version = "v0.14.227";   /* Escala: ao publicar, uma linha por motorista (AAAA-MM-DD|id) para o cenário Minha Escala ler só a escala de cada um */
 CONFIG.version = "v0.14.228";   /* Escala da Equipe: um cartão por horário (arrasta um por vez), quadro do dia com jornada e alertas de logística, Parâmetros da Escala; Garagens redesenhadas (mapa do mês em Conceição, cartões e plantões por equipe em Macaé) */
+CONFIG.version = "v0.14.229";   /* Escala da Equipe: aba Cobertura (todo horário do Painel por linha, verde/âmbar/vermelho), Motoristas com Resumo por Período, Montar e Linha do Tempo, Veículos com Linha do Tempo, Imprimir Quadro; abas na ordem da rota */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

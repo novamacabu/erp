@@ -66486,6 +66486,295 @@ const IMP221_CSS = "<style>.imp180 .imp180-st{margin:6px 0 10px;padding:1px 3px 
 .md221-ab{font-weight:700;color:#B3271E;padding:9px 0;text-align:center}.md221-resta{margin-top:4px;text-align:center}.md221-resta.parc{color:#8A5A00;font-weight:600}
 #agMovBody .agc179-det,#agMovBody .md217-es .agc179-det{background:#EEF3FB;border:1px solid #C9D6EC;border-radius:8px;padding:4px 10px 6px;box-sizing:border-box;margin-top:0;margin-bottom:4px}
 #agMovBody .agc179-det table{border-color:#C9D6EC}#agMovBody .agc179-det summary{color:#1E3A6E}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.222 (Rafael, 10/12 08:53) · Escala da Equipe, etapa 1 da obra
+   A página Operacional › Equipe › Escala da Equipe passa a ter cinco abas:
+     Motoristas · Veículos · Dia a Dia · Garagens (a escala das garagens que já existia) · Mapa da Frota.
+   - As saídas vêm do Painel de Horários (quadro do dia da semana e feriados); os motoristas, do cadastro de
+     Funcionários (cargo Motorista); os carros, de Frota › Veículos (Em manutenção e Baixado não recebem viagem).
+   - Cada saída do dia recebe um motorista e um carro. Tudo fica numa lista nova, "Operacional — Escala (semanas)",
+     um registro por semana (coluna Dados em JSON). Sistema › Configuração › Executar tudo cria a lista.
+   - Motoristas e Veículos: grade pessoa/carro × dia; arrastar o cartão (ou clicar nele e depois no destino) troca
+     as viagens de motorista, de carro ou de dia. Faixa vermelha "Sem Motorista" / "Sem Carro" com o que falta.
+   - Dia a Dia: as saídas por linha, com trajeto por extenso; clicar na saída escolhe motorista e carro.
+   - Mapa da Frota: verde = todas as saídas com motorista; amarelo = falta motorista ou roda só meio período;
+     vermelho = sem escala ou em manutenção.
+   Etapa 2 (não entra aqui): exportar para a GlobalBus, impressão e "Minha Escala" no celular.
+   ===================================================================== */
+LISTS.esc_sem = {
+  key: "esc_sem", displayName: "Operacional — Escala (semanas)", siteKey: "operacional", titleAs: "Semana",
+  description: "Operacional NMB · escala dos motoristas e dos veículos, um registro por semana (segunda-feira). Editado em Operacional › Equipe › Escala da Equipe.",
+  columns: [
+    { name: "Dados", displayName: "Dados da semana (JSON)", text: { allowMultipleLines: true, textType: "plain" } },
+    { name: "Situacao", displayName: "Situação", choice: choice(["Rascunho", "Publicada"]) },
+    { name: "Historico", displayName: "Histórico", text: { allowMultipleLines: true, textType: "plain" } }
+  ]
+};
+SETUP_ORDER.push("esc_sem");
+SETUP_TEXT.esc_sem = `Cria no site Operacional a lista "Operacional — Escala (semanas)" (vazia): a escala dos motoristas e dos veículos de cada semana, montada em Operacional › Equipe › Escala da Equipe.`;
+const ESC = { tab: "mot", seg: "", dia: 0, site: null, list: undefined, item: null, dados: null, veics: [], ready: false, erro: "", sel: null, arr: null, mapaSel: "" };
+const ESC_PT = { "Macabu": "Conceição de Macabu", "Conceição": "Conceição de Macabu", "Macaé": "Macaé", "Madalena": "Santa Maria Madalena" };
+const ESC_DN = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"], ESC_SEM = "__sem";
+const ESC_BUS = '<svg viewBox="0 0 48 24" class="esc-bus" aria-hidden="true"><rect x="1" y="3" width="46" height="15" rx="3" fill="currentColor"/><rect x="5" y="6" width="7" height="5" fill="#fff"/><rect x="14" y="6" width="7" height="5" fill="#fff"/><rect x="23" y="6" width="7" height="5" fill="#fff"/><rect x="32" y="6" width="7" height="5" fill="#fff"/><rect x="41" y="6" width="4" height="8" fill="#fff"/><circle cx="12" cy="19" r="3.2" fill="#16181d"/><circle cx="36" cy="19" r="3.2" fill="#16181d"/></svg>';
+function escIso(d) { return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; }
+function escAdd(iso, n) { const d = new Date(iso + "T12:00:00"); d.setDate(d.getDate() + n); return escIso(d); }
+function escSegDe(iso) { const d = new Date(iso + "T12:00:00"); return escAdd(iso, -((d.getDay() + 6) % 7)); }
+function escDias() { return [0, 1, 2, 3, 4, 5, 6].map(i => escAdd(ESC.seg, i)); }
+function escDiaRot(iso) { const d = new Date(iso + "T12:00:00"); return `${ESC_DN[(d.getDay() + 6) % 7]} ${String(d.getDate()).padStart(2, "0")}`; }
+function escSemRot() { const a = new Date(ESC.seg + "T12:00:00"), b = new Date(escAdd(ESC.seg, 6) + "T12:00:00"), M = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"], p = n => String(n).padStart(2, "0");
+  return a.getMonth() === b.getMonth() ? `${p(a.getDate())} a ${p(b.getDate())} de ${M[b.getMonth()]} de ${b.getFullYear()}` : `${p(a.getDate())}/${p(a.getMonth() + 1)} a ${p(b.getDate())}/${p(b.getMonth() + 1)}/${b.getFullYear()}`; }
+function escVazio() { return { a: {}, s: {}, e: {}, man: {}, fixo: [] }; }
+function escD() { if (!ESC.dados) ESC.dados = escVazio(); const d = ESC.dados; ["a", "s", "e", "man"].forEach(k => { if (!d[k] || typeof d[k] !== "object") d[k] = {}; }); if (!Array.isArray(d.fixo)) d.fixo = []; return d; }
+function escEdita() { return ESC.ready && podeEditar("garagem"); }
+/* ---- saídas do Painel de Horários naquele dia ---- */
+function escQuadro(iso) { const dk = HOR_DK[new Date(iso + "T12:00:00").getDay()], fer = typeof feriadoNome === "function" ? feriadoNome(iso) : ""; return { q: fer || dk === "dom" ? "Domingos e feriados" : dk === "sab" ? "Sábados" : "Segunda a sexta", dk: fer ? "fer" : dk }; }
+function escLinha(x) { if (x.Bloco === "Fretamento" || x.Servico === "Fretamento") return "Fretamento"; if (x.Linha) return x.Linha; if (x.Bloco === "Madalena" || x.Origem === "Madalena" || escPara(x) === "Santa Maria Madalena") return "Linha 2000"; return /direto|pre[cç]o [uú]nico/i.test(x.Servico || "") ? "Linha 1001" : "Linha 1000"; }
+function escPara(x) {
+  if (x.Bloco === "Fretamento" || x.Servico === "Fretamento") return "Fretamento";
+  if (x.Origem === "Madalena") return "Macaé"; if (x.Origem !== "Macaé") return "Macaé";
+  const vaiMad = x.Bloco === "Madalena" || x.Madalena === "Ponto Final Madalena" || /vai para madalena/i.test(x.Observacao || "") || x.Linha === "Linha 2000";
+  return vaiMad ? "Santa Maria Madalena" : "Conceição de Macabu";
+}
+function escViagens(iso) {
+  const { q, dk } = escQuadro(iso), vis = new Map();
+  return (HOR_STATE.itens || []).filter(x => x.Ativo !== false && x.Quadro === q && x.Horario && horDiasDe(x).includes(dk)).sort((a, b) => String(a.Horario).localeCompare(String(b.Horario)) || Number(a.Ordem || 0) - Number(b.Ordem || 0)).map(x => {
+    let k = [x.Bloco || "", x.Origem || "", x.Horario, x.Servico || ""].join("|"); const n = (vis.get(k) || 0) + 1; vis.set(k, n); if (n > 1) k += "|" + n;
+    const fret = x.Bloco === "Fretamento" || x.Servico === "Fretamento", de = ESC_PT[x.Origem] || x.Origem || "";
+    return { k, h: x.Horario, de, para: escPara(x), lin: escLinha(x), fret, serv: x.Servico || "", obs: x.Observacao || "" }; });
+}
+function escAl(iso, k, criar) { const d = escD(); if (!d.a[iso]) { if (!criar) return null; d.a[iso] = {}; } if (!d.a[iso][k]) { if (!criar) return null; d.a[iso][k] = {}; } return d.a[iso][k]; }
+function escMots() { try { return lancMotoristas().mot.map(f => ({ id: String(f._id), nome: String(f.Title || "") })); } catch (e) { return []; } }
+function escNomeCurto(n) { const p = String(n || "").trim().split(/\s+/); return p.length > 2 ? `${p[0]} ${p[p.length - 1]}` : p.join(" "); }
+function escMotNome(id) { const m = escMots().find(x => x.id === String(id)); return m ? m.nome : ""; }
+function escVeics() { return (ESC.veics || []).filter(v => v.Situacao !== "Baixado").map(v => ({ n: String(v.Title || ""), sit: v.Situacao || "" })).filter(v => v.n).sort((a, b) => a.n.localeCompare(b.n, "pt-BR", { numeric: true })); }
+function escManBase(n) { const v = (ESC.veics || []).find(x => String(x.Title) === String(n)); return !!v && v.Situacao === "Em manutenção"; }
+function escMan(n, iso) { const d = escD(); if ((d.man[n] || []).includes(iso)) return true; return escManBase(n) && iso >= todayISO(); }
+function escSt(id, iso) { const d = escD(); return (d.s[iso] || {})[id] || ""; }
+function escDoMot(id, iso) { const mots = new Set(escMots().map(m => m.id)); return escViagens(iso).filter(t => { const a = escAl(iso, t.k), m = a && a.m && mots.has(String(a.m)) ? String(a.m) : ""; return id === ESC_SEM ? !m : m === id; }); }
+function escDoCar(n, iso) { const cs = new Set(escVeics().map(v => v.n)); return escViagens(iso).filter(t => { const a = escAl(iso, t.k), v = a && a.v && cs.has(String(a.v)) && !escMan(String(a.v), iso) ? String(a.v) : ""; return n === ESC_SEM ? !v : v === n; }); }
+/* ---- carregar e gravar ---- */
+async function escCarregar(force) {
+  ESC.erro = "";
+  if (!ESC.seg) { ESC.seg = escSegDe(todayISO()); ESC.dia = (new Date(todayISO() + "T12:00:00").getDay() + 6) % 7; }
+  try {
+    if (!ESC.site) ESC.site = await SP.site(CONFIG.sites.operacional);
+    const lists = (force || ESC.list === undefined) ? await SP.lists(ESC.site.id) : null;
+    if (lists) { ESC.list = lists.find(l => l.displayName === LISTS.esc_sem.displayName) || null; ESC._lv = lists.find(l => l.displayName === LISTS.frota_veic.displayName) || null; }
+    await Promise.all([loadHor(false).catch(() => {}), lancAuxCarregar().catch(() => {}),
+      (async () => { ESC.veics = ESC._lv ? (await SP.items(ESC.site.id, ESC._lv.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})) : []; })().catch(() => { ESC.veics = []; })]);
+    ESC.ready = !!ESC.list; ESC.item = null; ESC.dados = escVazio();
+    if (ESC.list) { ESC._itens = (await SP.items(ESC.site.id, ESC.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})); escAbrirSemana(); }
+  } catch (e) { ESC.erro = e.message; }
+}
+function escAbrirSemana() { ESC.item = (ESC._itens || []).find(x => x.Title === ESC.seg) || null; ESC.dados = escVazio(); if (ESC.item) { try { const v = JSON.parse(ESC.item.Dados || "{}"); if (v && typeof v === "object") ESC.dados = v; } catch (e) {} } escD(); ESC.sel = null; }
+async function escGravar(acao) {
+  if (!escEdita()) { toast("Seu acesso à Escala é só de leitura."); return false; }
+  const d = escD(), f = { Dados: JSON.stringify(d), Situacao: (ESC.item && ESC.item.Situacao) || "Rascunho" };
+  f.Historico = ((ESC.item && ESC.item.Historico) ? ESC.item.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · ${acao}`; if (f.Historico.length > 20000) f.Historico = f.Historico.slice(-20000);
+  try {
+    if (ESC.item) { await SP.update(ESC.site.id, ESC.list.id, ESC.item._id, f); Object.assign(ESC.item, f); }
+    else { const r = await SP.create(ESC.site.id, ESC.list.id, Object.assign({ Title: ESC.seg }, f)); ESC.item = Object.assign({ _id: String(r.id), Title: ESC.seg }, f); (ESC._itens = ESC._itens || []).push(ESC.item); }
+    return true;
+  } catch (e) { toast("Não foi possível gravar a escala: " + e.message, 9000); return false; }
+}
+/* ---- página ---- */
+{ const g0 = pageGar; pageGar = function () { return g0.apply(this, arguments).replace(/<p class="lead">[\s\S]*?<\/p>/, '<p class="lead">Quem dirige, qual carro sai e quem está na garagem. As saídas vêm do Painel de Horários, os motoristas do cadastro de Funcionários e os carros da Frota.</p>'); }; window.pageGar = pageGar; }
+{ const r0 = renderGar; renderGar = async function () { const body = $("garBody"); if (!body) return; await Promise.all([loadGar(true).catch(e => { GAR_STATE._erro = e.message; }), escCarregar(true)]); paintGar(); }; window.renderGar = renderGar; }
+{ const p0 = paintGar; paintGar = function () {
+    const body = $("garBody"); if (!body) return;
+    if (ESC.tab === "gar") { p0.apply(this, arguments); if (!body.querySelector(".esc-topo")) body.insertAdjacentHTML("afterbegin", escTopoHtml()); return; }
+    const acts = $("garActions"); if (acts) acts.innerHTML = escEdita() ? `<button class="btn" onclick="escCopiarSemana()">Copiar Semana Anterior</button>` : "";
+    body.innerHTML = escTopoHtml() + escCorpoHtml(); escLigar(body);
+  }; window.paintGar = paintGar; }
+MOD_RESET.garagem = (r0 => () => { if (r0) r0(); ESC.tab = "mot"; ESC.seg = ""; ESC.sel = null; ESC.mapaSel = ""; })(MOD_RESET.garagem);
+function escTopoHtml() {
+  const T = [["mot", "Motoristas"], ["vei", "Veículos"], ["dia", "Dia a Dia"], ["gar", "Garagens"], ["mapa", "Mapa da Frota"]];
+  return `<div class="esc-topo"><div class="seg-tabs" role="tablist">${T.map(t => `<button role="tab" class="${ESC.tab === t[0] ? "on" : ""}" onclick="escTab('${t[0]}')">${t[1]}</button>`).join("")}</div>
+    ${ESC.tab === "gar" ? "" : `<div class="esc-sem"><button class="btn sm" onclick="escSemana(-1)" aria-label="Semana anterior">‹</button><b>${esc(escSemRot())}</b><button class="btn sm" onclick="escSemana(1)" aria-label="Próxima semana">›</button><button class="btn sm ghost" onclick="escSemana(0)">Semana Atual</button></div>`}</div>`;
+}
+window.escTab = t => { ESC.tab = t; ESC.sel = null; paintGar(); };
+window.escSemana = n => { ESC.seg = n ? escAdd(ESC.seg, 7 * n) : escSegDe(todayISO()); escAbrirSemana(); paintGar(); };
+window.escDia = i => { ESC.dia = i; ESC.mapaSel = ""; paintGar(); };
+function escCorpoHtml() {
+  if (ESC.erro) return `<div class="cap-empty"><h3>Não foi possível carregar a escala</h3><p>${esc(ESC.erro)}</p></div>`;
+  if (!ESC.ready) return `<div class="cap-empty"><h3>A lista da Escala ainda não existe</h3><p>Rode Sistema › Configuração › "Executar tudo na ordem" para criar "Operacional — Escala (semanas)". Depois volte aqui para montar a semana.</p></div>`;
+  return ESC.tab === "vei" ? escVeiHtml() : ESC.tab === "dia" ? escDiaHtml() : ESC.tab === "mapa" ? escMapaHtml() : escMotHtml();
+}
+function escDiasChips() { return `<div class="esc-dias">${escDias().map((iso, i) => `<button class="${i === ESC.dia ? "on" : ""}" onclick="escDia(${i})">${esc(escDiaRot(iso))}</button>`).join("")}</div>`; }
+function escFaixa(t) { const h = t.map(x => x.h); return h.length ? `${h[0]} – ${h[h.length - 1]}` : ""; }
+function escRegua(t) { return `<svg class="esc-reg" viewBox="0 0 190 12" preserveAspectRatio="none" aria-hidden="true"><rect x="0" y="5" width="190" height="2" fill="#b9c8e6"/>${t.map(x => `<rect x="${Math.max(0, Math.min(180, Math.round((parseInt(x.h.slice(0, 2), 10) + parseInt(x.h.slice(3), 10) / 60 - 4) / 19 * 180)))}" y="1" width="10" height="10" rx="2" fill="currentColor"/>`).join("")}</svg>`; }
+function escLinhaDe(t) { const v = t.find(x => !x.fret) || t[0]; if (!v) return ["", ""]; if (v.fret) return ["Fretamento", ""]; const mad = t.some(x => x.de === "Santa Maria Madalena" || x.para === "Santa Maria Madalena"); return [mad ? "Santa Maria Madalena" : "Conceição de Macabu", "× Macaé"]; }
+function escCelAttr(tipo, r, iso, arrasta) { return `data-esc="${tipo}" data-r="${esc(r)}" data-d="${iso}" ${arrasta && escEdita() ? 'draggable="true"' : ""}`; }
+function escSelCls(tipo, r, iso) { const s = ESC.sel; return s && s.t === tipo && s.r === r && s.d === iso ? " sel" : ""; }
+/* ---- Motoristas ---- */
+function escMotHtml() {
+  const dias = escDias(), mots = escMots(), d = escD(); let nSem = 0, nLivre = 0, nAf = 0; const falta = dias.map(iso => { const n = escDoMot(ESC_SEM, iso).length; nSem += n; return n; });
+  if (!mots.length) return `<div class="cap-empty"><h3>Nenhum motorista no cadastro</h3><p>A escala usa os funcionários com cargo "Motorista" de Recursos Humanos › Funcionários.</p></div>`;
+  const cel = (m, iso) => { const t = escDoMot(m.id, iso), st = m.id === ESC_SEM ? "" : escSt(m.id, iso), sel = escSelCls("mot", m.id, iso);
+    if (t.length) { const ln = escLinhaDe(t), cars = [...new Set(t.map(x => (escAl(iso, x.k) || {}).v).filter(Boolean))]; return `<button type="button" class="esc-cel ${m.id === ESC_SEM ? "sm" : t[0].h < "12:00" ? "am" : "pm"}${sel}" ${escCelAttr("mot", m.id, iso, true)}><b>${esc(escFaixa(t))}</b><small>${esc(m.id === ESC_SEM ? `${t.length} saída(s)` : ln[0])}</small><small>${esc(m.id === ESC_SEM ? "sem motorista" : ln[1])}</small>${cars.length ? `<span class="ft">${ESC_BUS} ${esc(cars.length > 2 ? cars.length + " carros" : cars.join(" · "))}</span>` : ""}</button>`; }
+    if (m.id === ESC_SEM) return `<button type="button" class="esc-cel v${sel}" ${escCelAttr("mot", m.id, iso, false)} tabindex="-1"></button>`;
+    if (st.charAt(0) === "X") { if (iso === dias[0]) nAf++; return `<button type="button" class="esc-cel x${sel}" ${escCelAttr("mot", m.id, iso, false)}><small>${esc(st.slice(2) || "Afastado")}</small></button>`; }
+    if (st === "F") return `<button type="button" class="esc-cel f${sel}" ${escCelAttr("mot", m.id, iso, true)}><b>Folga</b></button>`;
+    nLivre++; return `<button type="button" class="esc-cel l${sel}" ${escCelAttr("mot", m.id, iso, false)}><small>Livre · Apto</small></button>`; };
+  const linhas = mots.concat([{ id: ESC_SEM, nome: "Sem Motorista" }]).map(m => `<div class="esc-who${m.id === ESC_SEM ? " tr" : ""}"><b>${esc(m.id === ESC_SEM ? m.nome : escNomeCurto(m.nome))}</b><span>${m.id === ESC_SEM ? "Arraste para um Motorista" : d.fixo.includes(m.id) ? "Fixo neste Bloco" : "Rodízio"}</span></div>${dias.map(iso => cel(m, iso)).join("")}`).join("");
+  return `<div class="esc-chips"><span class="pill ${nSem ? "st-vencido" : "st-pago"}"><i></i>${nSem} saída(s) sem motorista</span><span class="pill st-pago"><i></i>${nLivre} dia(s) de motorista livre</span><span class="pill st-pendente"><i></i>${nAf} afastado(s)</span><span class="esc-dica">Arraste um cartão para outro dia ou motorista, ou clique nele e depois no destino.</span></div>
+    <div class="esc-rol"><div class="esc-gd"><div></div>${dias.map((iso, i) => `<div class="esc-dh ${falta[i] ? "wa" : "ok"}${iso === todayISO() ? " hj" : ""}"><b>${esc(escDiaRot(iso))}</b><span>${falta[i] ? `${falta[i]} sem motorista` : "Tudo coberto"}</span></div>`).join("")}${linhas}</div></div>${escDetHtml()}`;
+}
+function escDetHtml() {
+  const s = ESC.sel; if (!s || s.t !== "mot") return `<div class="esc-det"><h3>Detalhe do Bloco</h3><p>Clique num cartão para ver as viagens do bloco, com o trajeto por extenso, e para escolher o carro de cada saída. Clique numa casa vazia para marcar Folga, Férias ou Atestado.</p></div>`;
+  const t = escDoMot(s.r, s.d), ed = escEdita(), d = escD(), veics = escVeics().filter(v => !escMan(v.n, s.d)), mots = escMots(), nome = s.r === ESC_SEM ? "Sem Motorista" : escMotNome(s.r);
+  const itens = t.map(x => ({ h: x.h, html: `<div class="esc-leg"><b>${esc(x.h)}</b><span>${esc(x.fret ? "Fretamento" : `${x.de} → ${x.para}`)}</span>${x.fret ? "" : `<span class="sup">${esc(x.lin)}</span>`}${ed ? `<select class="lanc-in lanc-sel" onchange="escSet(${jsArg(s.d)}, ${jsArg(x.k)}, 'v', this.value)" aria-label="Carro"><option value="">Sem carro</option>${veics.map(v => `<option ${(escAl(s.d, x.k) || {}).v === v.n ? "selected" : ""}>${esc(v.n)}</option>`).join("")}</select><select class="lanc-in lanc-sel" onchange="escSet(${jsArg(s.d)}, ${jsArg(x.k)}, 'm', this.value)" aria-label="Motorista"><option value="">Sem motorista</option>${mots.map(m => `<option value="${esc(m.id)}" ${s.r === m.id ? "selected" : ""}>${esc(escNomeCurto(m.nome))}</option>`).join("")}</select>` : `<span>${esc((escAl(s.d, x.k) || {}).v ? "Carro " + escAl(s.d, x.k).v : "Sem carro")}</span>`}</div>` }));
+  const es = s.r === ESC_SEM ? [] : ((d.e[s.d] || {})[s.r] || []); es.forEach((e, i) => itens.push({ h: e.h + "~", html: `<div class="esc-leg e"><b>${esc(e.h)}</b><span>Escoteiro · ${esc(e.t || "")}</span><span class="sup">Deslocamento sem passageiros</span>${ed ? `<button class="btn sm ghost" onclick="escEscDel(${i})">Remover</button>` : ""}</div>` }));
+  itens.sort((a, b) => a.h.localeCompare(b.h));
+  const fixo = d.fixo.includes(s.r);
+  return `<div class="esc-det"><h3>${esc(nome)} · ${esc(escDiaRot(s.d))}</h3><p>${t.length ? `${t.length} saída(s) · clique no destino na grade para mover o bloco.` : "Sem viagens neste dia."}</p>${itens.map(x => x.html).join("")}
+    ${ed && s.r !== ESC_SEM ? `<div class="esc-bts"><button class="btn sm" onclick="escEscAdd()">Adicionar Escoteiro</button><button class="btn sm" onclick="escStatus('F')">Marcar Folga</button><button class="btn sm" onclick="escStatus('X:Férias')">Marcar Férias</button><button class="btn sm" onclick="escStatus('X:Atestado')">Marcar Atestado</button><button class="btn sm" onclick="escStatus('')">Deixar Livre</button><button class="btn sm ${fixo ? "primary" : ""}" onclick="escFixo()">${fixo ? "Fixo neste Bloco" : "Fixar neste Bloco"}</button></div>` : ""}</div>`;
+}
+window.escSet = async (iso, k, campo, v) => { if (!escEdita()) return; const a = escAl(iso, k, true); a[campo] = v || ""; const t = escViagens(iso).find(x => x.k === k); await escGravar(`${campo === "v" ? "carro" : "motorista"} da saída ${t ? t.h : ""} de ${fmtDate(iso)}: ${campo === "v" ? (v || "sem carro") : (escMotNome(v) || "sem motorista")}`); paintGar(); };
+window.escStatus = async st => { const s = ESC.sel; if (!s || s.t !== "mot" || s.r === ESC_SEM || !escEdita()) return; const d = escD();
+  if (st && escDoMot(s.r, s.d).length) { const ok = await erpConfirmar({ titulo: st === "F" ? "Marcar Folga" : "Marcar Afastamento", html: `<p>${esc(escMotNome(s.r))} tem ${escDoMot(s.r, s.d).length} saída(s) em ${esc(escDiaRot(s.d))}. Elas voltam para "Sem Motorista".</p>`, sim: "Confirmar" }); if (!ok) return; escDoMot(s.r, s.d).forEach(t => { escAl(s.d, t.k, true).m = ""; }); }
+  if (!d.s[s.d]) d.s[s.d] = {}; if (st) d.s[s.d][s.r] = st; else delete d.s[s.d][s.r];
+  await escGravar(`${escMotNome(s.r)} em ${fmtDate(s.d)}: ${st === "F" ? "folga" : st ? st.slice(2) : "livre"}`); paintGar(); };
+window.escFixo = async () => { const s = ESC.sel; if (!s || s.r === ESC_SEM || !escEdita()) return; const d = escD(), i = d.fixo.indexOf(s.r); if (i >= 0) d.fixo.splice(i, 1); else d.fixo.push(s.r); await escGravar(`${escMotNome(s.r)}: ${i >= 0 ? "volta ao rodízio" : "fixo no bloco"}`); paintGar(); };
+window.escEscAdd = async () => { const s = ESC.sel; if (!s || s.r === ESC_SEM || !escEdita()) return; const L = ["Macaé → Conceição de Macabu", "Conceição de Macabu → Macaé", "Macaé → Santa Maria Madalena", "Santa Maria Madalena → Macaé", "Conceição de Macabu → Santa Maria Madalena", "Santa Maria Madalena → Conceição de Macabu"];
+  const v = await erpConfirmar({ titulo: "Adicionar Escoteiro", html: `<p>Deslocamento sem passageiros de ${esc(escMotNome(s.r))} em ${esc(escDiaRot(s.d))}.</p><div class="form-grid"><div class="field"><label>Horário</label><input class="lanc-in" type="time" data-cf="h"></div><div class="field"><label>Trajeto</label><select class="lanc-in lanc-sel" data-cf="t">${L.map(x => `<option>${esc(x)}</option>`).join("")}</select></div></div>`, sim: "Adicionar", validar: c => /^\d\d:\d\d$/.test(c.h || "") ? "" : "Informe o horário." });
+  if (!v) return; const d = escD(); if (!d.e[s.d]) d.e[s.d] = {}; (d.e[s.d][s.r] = d.e[s.d][s.r] || []).push({ h: v.h, t: v.t }); await escGravar(`escoteiro de ${escMotNome(s.r)} em ${fmtDate(s.d)} às ${v.h} (${v.t})`); paintGar(); };
+window.escEscDel = async i => { const s = ESC.sel; if (!s || !escEdita()) return; const d = escD(), l = (d.e[s.d] || {})[s.r] || []; l.splice(i, 1); await escGravar(`escoteiro removido de ${escMotNome(s.r)} em ${fmtDate(s.d)}`); paintGar(); };
+/* mover: mesmo dia troca as viagens entre as duas linhas; outro dia leva os mesmos horários para o destino */
+async function escMover(a, b) {
+  if (!escEdita()) { toast("Seu acesso à Escala é só de leitura."); return; }
+  if (a.r === b.r && a.d === b.d) { ESC.sel = null; paintGar(); return; }
+  const campo = a.t === "mot" ? "m" : "v", doDe = a.t === "mot" ? escDoMot : escDoCar, nomeDe = r => r === ESC_SEM ? (a.t === "mot" ? "Sem Motorista" : "Sem Carro") : a.t === "mot" ? escMotNome(r) : "Carro " + r, d = escD();
+  if (a.t === "mot" && b.r !== ESC_SEM && escSt(b.r, b.d).charAt(0) === "X") { toast(`${escMotNome(b.r)} está afastado (${escSt(b.r, b.d).slice(2)}) em ${escDiaRot(b.d)}: não recebe escala.`, 7000); ESC.sel = null; paintGar(); return; }
+  if (a.t === "vei" && b.r !== ESC_SEM && escMan(b.r, b.d)) { toast(`Carro ${b.r} está em manutenção em ${escDiaRot(b.d)}: não recebe viagem.`, 7000); ESC.sel = null; paintGar(); return; }
+  if (a.t === "vei" && a.d !== b.d) { toast(`As viagens são daquele dia: escolha outro carro na mesma coluna (${escDiaRot(a.d)}).`, 7000); ESC.sel = null; paintGar(); return; }
+  if (a.d !== b.d && (a.r === ESC_SEM || b.r === ESC_SEM)) { toast("Para a faixa vermelha, solte no mesmo dia.", 6000); ESC.sel = null; paintGar(); return; }
+  const ta = doDe(a.r, a.d).map(t => t.k), tb = doDe(b.r, b.d).map(t => t.k), val = r => r === ESC_SEM ? "" : r;
+  if (a.d === b.d) { ta.forEach(k => { escAl(a.d, k, true)[campo] = val(b.r); }); if (a.r !== ESC_SEM && b.r !== ESC_SEM) tb.forEach(k => { escAl(a.d, k, true)[campo] = val(a.r); }); }
+  else { const vA = new Set(escViagens(a.d).map(t => t.k)), vB = new Set(escViagens(b.d).map(t => t.k));
+    ta.forEach(k => { escAl(a.d, k, true).m = ""; }); tb.forEach(k => { escAl(b.d, k, true).m = ""; });
+    ta.filter(k => vB.has(k)).forEach(k => { escAl(b.d, k, true).m = b.r; }); tb.filter(k => vA.has(k)).forEach(k => { escAl(a.d, k, true).m = a.r; }); }
+  if (a.t === "mot" && a.r !== ESC_SEM && b.r !== ESC_SEM) { const sa = escSt(a.r, a.d), sb = escSt(b.r, b.d), put = (r, iso, v) => { if (!d.s[iso]) d.s[iso] = {}; if (v) d.s[iso][r] = v; else delete d.s[iso][r]; }; put(b.r, b.d, sa.charAt(0) === "X" ? "" : sa); put(a.r, a.d, sb); }
+  ESC.sel = null;
+  await escGravar(`${ta.length} saída(s) de ${nomeDe(a.r)} em ${fmtDate(a.d)} para ${nomeDe(b.r)}${a.d !== b.d ? " em " + fmtDate(b.d) : ""}`);
+  toast(`Movido para ${nomeDe(b.r)}, ${escDiaRot(b.d)}.`, 4000); paintGar();
+}
+function escLigar(body) {
+  body.querySelectorAll("[data-esc]").forEach(el => {
+    const p = { t: el.dataset.esc, r: el.dataset.r, d: el.dataset.d }, tem = el.draggable === true || el.classList.contains("am") || el.classList.contains("pm") || el.classList.contains("sm") || el.classList.contains("t");
+    el.addEventListener("click", () => { const s = ESC.sel;
+      if (s && s.t === p.t && s.mover) { escMover(s, p); return; }
+      if (p.t === "vei" && !tem) { escManAlternar(p.r, p.d); return; }
+      if (p.t === "mot" && p.r === ESC_SEM && !tem) return;
+      ESC.sel = Object.assign({ mover: tem }, p); paintGar(); });
+    if (el.draggable) el.addEventListener("dragstart", ev => { ESC.arr = p; try { ev.dataTransfer.setData("text/plain", p.r); ev.dataTransfer.effectAllowed = "move"; } catch (e) {} });
+    el.addEventListener("dragover", ev => { if (ESC.arr && ESC.arr.t === p.t) ev.preventDefault(); });
+    el.addEventListener("drop", ev => { ev.preventDefault(); const a = ESC.arr; ESC.arr = null; if (a && a.t === p.t) escMover(a, p); });
+  });
+}
+/* ---- Veículos ---- */
+function escVeiHtml() {
+  const dias = escDias(), vs = escVeics(); let nSem = 0; const falta = dias.map(iso => { const n = escDoCar(ESC_SEM, iso).length; nSem += n; return n; });
+  if (!vs.length) return `<div class="cap-empty"><h3>Nenhum veículo no cadastro</h3><p>A escala usa os carros de Operacional › Frota › Veículos.</p></div>`;
+  const nMan = vs.filter(v => dias.some(iso => escMan(v.n, iso))).length;
+  const cel = (v, iso) => { const sel = escSelCls("vei", v.n, iso), t = escDoCar(v.n, iso);
+    if (v.n !== ESC_SEM && escMan(v.n, iso)) return `<button type="button" class="esc-cel x man${sel}" ${escCelAttr("vei", v.n, iso, false)}><b>Manutenção</b></button>`;
+    if (t.length) return `<button type="button" class="esc-cel t ${v.n === ESC_SEM ? "sm" : "am"}${sel}" ${escCelAttr("vei", v.n, iso, true)}>${escRegua(t)}<b>${esc(escFaixa(t))}</b><small>${t.length} ${t.length > 1 ? "saídas" : "saída"}</small></button>`;
+    if (v.n === ESC_SEM) return `<button type="button" class="esc-cel v${sel}" ${escCelAttr("vei", v.n, iso, false)} tabindex="-1"></button>`;
+    return `<button type="button" class="esc-cel l${sel}" ${escCelAttr("vei", v.n, iso, false)}><small>Disponível</small></button>`; };
+  const linhas = vs.concat([{ n: ESC_SEM }]).map(v => { const man = v.n !== ESC_SEM && dias.some(iso => escMan(v.n, iso)); return `<div class="esc-who${v.n === ESC_SEM ? " tr" : man ? " man" : ""}">${v.n === ESC_SEM ? "" : ESC_BUS}<b>${v.n === ESC_SEM ? "Sem Carro" : "Carro " + esc(v.n)}</b><span>${v.n === ESC_SEM ? "Realocar" : man ? "Manutenção" : "Operante"}</span></div>${dias.map(iso => cel(v, iso)).join("")}`; }).join("");
+  return `<div class="esc-chips"><span class="pill ${nSem ? "st-vencido" : "st-pago"}"><i></i>${nSem} saída(s) sem carro</span><span class="pill st-pago"><i></i>${vs.length - nMan} carro(s) operante(s)</span><span class="pill st-vencido"><i></i>${nMan} em manutenção na semana</span><span class="esc-dica">Arraste as viagens de um carro para outro. Clique numa casa "Disponível" para marcar manutenção naquele dia.</span></div>
+    <div class="esc-rol"><div class="esc-gd"><div class="esc-regl">Régua: 04h às 23h</div>${dias.map((iso, i) => `<div class="esc-dh ${falta[i] ? "wa" : "ok"}${iso === todayISO() ? " hj" : ""}"><b>${esc(escDiaRot(iso))}</b><span>${falta[i] ? `${falta[i]} sem carro` : "Tudo com carro"}</span></div>`).join("")}${linhas}</div></div>`;
+}
+async function escManAlternar(n, iso) {
+  if (!escEdita() || n === ESC_SEM) return; const d = escD(), tem = (d.man[n] || []).includes(iso);
+  if (!tem && escManBase(n) && iso >= todayISO()) { toast(`Carro ${n} está "Em manutenção" no módulo Frota. Para liberar, mude a situação lá.`, 8000); return; }
+  const ok = await erpConfirmar({ titulo: tem ? "Liberar o Carro" : "Marcar Manutenção", html: `<p>Carro ${esc(n)} em ${esc(escDiaRot(iso))}: ${tem ? "volta a ficar disponível para a escala." : "fica fora da escala neste dia. As viagens dele descem para \"Sem Carro\"."}</p>`, sim: tem ? "Liberar" : "Marcar Manutenção" }); if (!ok) return;
+  if (tem) d.man[n] = d.man[n].filter(x => x !== iso); else (d.man[n] = d.man[n] || []).push(iso);
+  await escGravar(`carro ${n} em ${fmtDate(iso)}: ${tem ? "liberado" : "manutenção"}`); paintGar();
+}
+/* ---- Dia a Dia ---- */
+function escDiaHtml() {
+  const iso = escDias()[ESC.dia], vs = escViagens(iso), grupos = new Map(); let nEr = 0;
+  vs.forEach(t => { const g = t.fret ? "Fretamento||" : `${t.lin}|${t.de}|${t.para}`; if (!grupos.has(g)) grupos.set(g, []); grupos.get(g).push(t); });
+  const cars = new Set(escVeics().map(v => v.n)), mots = escMots();
+  const tile = t => { const a = escAl(iso, t.k) || {}, m = mots.find(x => x.id === String(a.m)), v = a.v && cars.has(String(a.v)) && !escMan(String(a.v), iso) ? a.v : "", er = !m || !v; if (er) nEr++;
+    return `<button type="button" class="esc-tile${er ? " er" : t.h >= "12:00" ? " pm" : ""}" onclick="escSaida(${jsArg(t.k)})"><b>${esc(t.h)}</b><span>${ESC_BUS} ${esc(v || "Sem carro")}</span><span>${esc(m ? escNomeCurto(m.nome) : "Sem motorista")}</span></button>`; };
+  const secs = [...grupos.entries()].map(([g, ts]) => { const p = g.split("|"), html = ts.map(tile).join(""); return `<section class="cap-card esc-lane"><div class="esc-rt">${p[1] ? `<i></i><b>${esc(p[1])}</b><u></u><i></i><b>${esc(p[2])}</b>` : `<b>Fretamento</b>`}${p[1] ? `<span class="pill st-neutro">${esc(p[0])}</span>` : ""}<span class="pill st-neutro">${ts.length} ${ts.length > 1 ? "saídas" : "saída"}</span></div><div class="esc-tiles">${html}</div></section>`; }).join("");
+  const sem = new Date(iso + "T12:00:00").getDay(), util = sem >= 1 && sem <= 5;
+  return `<div class="esc-chips">${escDiasChips()}<span class="pill st-neutro">Painel de Horários · ${esc(escQuadro(iso).q)}</span><span class="pill ${nEr ? "st-vencido" : "st-pago"}"><i></i>${nEr} saída(s) incompleta(s)</span>${escEdita() && util ? `<button class="btn sm" onclick="escRepetirDia()">Repetir Este Dia de Segunda a Sexta</button>` : ""}</div>
+    ${vs.length ? secs : `<div class="cap-empty"><h3>Nenhuma saída neste dia</h3><p>O Painel de Horários não tem horários ativos para ${esc(escQuadro(iso).q)}.</p></div>`}`;
+}
+window.escSaida = async k => {
+  const iso = escDias()[ESC.dia], t = escViagens(iso).find(x => x.k === k); if (!t) return; const a = escAl(iso, k) || {}, ed = escEdita();
+  if (!ed) { toast("Seu acesso à Escala é só de leitura."); return; }
+  const mots = escMots().map(m => ({ m, st: escSt(m.id, iso), n: escDoMot(m.id, iso).length })), veics = escVeics();
+  const v = await erpConfirmar({ titulo: `Saída das ${t.h} · ${escDiaRot(iso)}`, html: `<p><b>${esc(t.fret ? "Fretamento" : `${t.de} → ${t.para}`)}</b> · ${esc(t.lin)}</p><div class="form-grid">
+    <div class="field"><label>Motorista</label><select class="lanc-in lanc-sel" data-cf="m"><option value="">Sem motorista</option>${mots.map(x => `<option value="${esc(x.m.id)}" ${String(a.m) === x.m.id ? "selected" : ""} ${x.st.charAt(0) === "X" ? "disabled" : ""}>${esc(escNomeCurto(x.m.nome))}${x.st.charAt(0) === "X" ? " · " + esc(x.st.slice(2)) : x.st === "F" ? " · Folga" : x.n ? ` · ${x.n} saída(s)` : " · Livre"}</option>`).join("")}</select></div>
+    <div class="field"><label>Carro</label><select class="lanc-in lanc-sel" data-cf="v"><option value="">Sem carro</option>${veics.map(x => `<option value="${esc(x.n)}" ${String(a.v) === x.n ? "selected" : ""} ${escMan(x.n, iso) ? "disabled" : ""}>${esc(x.n)}${escMan(x.n, iso) ? " · Manutenção" : ""}</option>`).join("")}</select></div></div>`, sim: "Gravar" });
+  if (!v || typeof v !== "object") return; const al = escAl(iso, k, true); al.m = v.m || ""; al.v = v.v || "";
+  if (al.m && escSt(al.m, iso) === "F") delete escD().s[iso][al.m];
+  await escGravar(`saída ${t.h} de ${fmtDate(iso)}: ${escMotNome(al.m) || "sem motorista"} · ${al.v ? "carro " + al.v : "sem carro"}`); paintGar();
+};
+window.escRepetirDia = async () => {
+  const dias = escDias(), iso = dias[ESC.dia], d = escD(), alvo = dias.slice(0, 5).filter(x => x !== iso && !(typeof feriadoNome === "function" && feriadoNome(x)));
+  const ok = await erpConfirmar({ titulo: "Repetir Este Dia de Segunda a Sexta", html: `<p>Os motoristas e carros de ${esc(escDiaRot(iso))} são copiados para ${esc(alvo.map(escDiaRot).join(", "))}, nas saídas que existem nesses dias. O que já estava lançado nelas é substituído.</p>`, sim: "Repetir" }); if (!ok) return;
+  alvo.forEach(x => { const val = new Set(escViagens(x).map(t => t.k)); Object.entries(d.a[iso] || {}).forEach(([k, a]) => { if (!val.has(k)) return; const al = escAl(x, k, true); al.m = a.m && escSt(a.m, x).charAt(0) !== "X" ? a.m : ""; al.v = a.v && !escMan(a.v, x) ? a.v : ""; }); });
+  await escGravar(`${fmtDate(iso)} repetido em ${alvo.map(x => fmtDate(x)).join(", ")}`); toast("Dia repetido de segunda a sexta."); paintGar();
+};
+/* ---- Mapa da Frota ---- */
+function escCor(n, iso) { if (escMan(n, iso)) return "m"; const t = escDoCar(n, iso); if (!t.length) return "r"; const mots = new Set(escMots().map(m => m.id)), semMot = t.some(x => { const a = escAl(iso, x.k) || {}; return !(a.m && mots.has(String(a.m))); }), meio = t.every(x => x.h < "12:00") || t.every(x => x.h >= "12:00"); return semMot || meio ? "y" : "g"; }
+function escMapaHtml() {
+  const iso = escDias()[ESC.dia], vs = escVeics(), LB = { g: "Completo", y: "Parcial", r: "Sem Escala", m: "Manutenção" }, c = { g: 0, y: 0, r: 0 };
+  const bus = vs.map(v => { const k = escCor(v.n, iso); c[k === "m" ? "r" : k]++; return `<button type="button" class="esc-onib ${k}${ESC.mapaSel === v.n ? " sel" : ""}" onclick="escMapaSel(${jsArg(v.n)})" aria-label="Carro ${esc(v.n)}: ${LB[k]}">${ESC_BUS}<b>Carro ${esc(v.n)}</b><small>${LB[k]}</small></button>`; }).join("");
+  let det = `<h3>Nenhum Ônibus Selecionado</h3><p>O mapa mostra a frota inteira de uma vez no dia escolhido. Clique num ônibus para ver por que ele está nessa cor.</p>`;
+  if (ESC.mapaSel) { const n = ESC.mapaSel, k = escCor(n, iso), t = escDoCar(n, iso), mots = escMots(); const TX = { g: "Todas as saídas deste carro no dia têm motorista escalado.", y: "O carro roda só meio período, ou tem saída ainda sem motorista.", r: "Carro operante e parado: nenhuma saída do Painel de Horários foi dada a ele neste dia.", m: "Em manutenção: não recebe viagem até ser liberado." };
+    det = `<h3>Carro ${esc(n)} · ${esc(escDiaRot(iso))}</h3><p><b>${LB[k]}.</b> ${TX[k]}</p>${t.map(x => { const a = escAl(iso, x.k) || {}, m = mots.find(y => y.id === String(a.m)); return `<div class="esc-leg"><b>${esc(x.h)}</b><span>${esc(x.fret ? "Fretamento" : `${x.de} → ${x.para}`)}</span><span class="${m ? "" : "esc-falta"}">${esc(m ? escNomeCurto(m.nome) : "Sem motorista")}</span></div>`; }).join("")}`; }
+  return `<div class="esc-chips">${escDiasChips()}</div>
+    <div class="esc-kps"><div class="esc-kp g"><b>${c.g}</b><span>Verde · Escala Completa</span></div><div class="esc-kp y"><b>${c.y}</b><span>Amarelo · Escala Parcial</span></div><div class="esc-kp r"><b>${c.r}</b><span>Vermelho · Parado ou em Manutenção</span></div></div>
+    ${vs.length ? `<div class="cap-card esc-patio">${bus}</div>` : `<div class="cap-empty"><h3>Nenhum veículo no cadastro</h3><p>O mapa usa os carros de Operacional › Frota › Veículos.</p></div>`}<div class="esc-det">${det}</div>`;
+}
+window.escMapaSel = n => { ESC.mapaSel = ESC.mapaSel === n ? "" : n; paintGar(); };
+/* ---- copiar a semana anterior (com ou sem rodízio) ---- */
+window.escCopiarSemana = async () => {
+  if (!escEdita()) return; const ant = escAdd(ESC.seg, -7), it = (ESC._itens || []).find(x => x.Title === ant);
+  if (!it) { toast(`Não há escala gravada na semana anterior (${fmtDate(ant)}).`, 7000); return; }
+  let src; try { src = JSON.parse(it.Dados || "{}"); } catch (e) { src = {}; }
+  const v = await erpConfirmar({ titulo: "Copiar Semana Anterior", html: `<p>Copia os motoristas, os carros, as folgas e os escoteiros da semana de ${esc(fmtDate(ant))} para esta semana. O que já estiver lançado nesta semana é substituído. Férias, atestados e manutenções não são copiados.</p>
+    <label class="check"><input type="checkbox" data-cf="gira"> Girar o rodízio: cada motorista que não é fixo passa para o bloco do seguinte</label>`, sim: "Copiar" });
+  if (!v) return; const fixo = Array.isArray(src.fixo) ? src.fixo.map(String) : [], rot = escMots().map(m => m.id).filter(id => !fixo.includes(id));
+  const usados = rot.filter(id => Object.values(src.a || {}).some(dia => Object.values(dia).some(a => String(a.m) === id)) || Object.values(src.s || {}).some(dia => dia[id] === "F"));
+  const troca = id => { if (!v.gira || !id) return id || ""; const i = usados.indexOf(String(id)); return i < 0 ? String(id) : usados[(i + 1) % usados.length]; };
+  const n = escVazio(); n.fixo = fixo; n.man = Object.assign({}, escD().man);
+  for (let i = 0; i < 7; i++) { const de = escAdd(ant, i), para = escAdd(ESC.seg, i), val = new Set(escViagens(para).map(t => t.k));
+    Object.entries((src.a || {})[de] || {}).forEach(([k, a]) => { if (!val.has(k)) return; (n.a[para] = n.a[para] || {})[k] = { m: troca(a.m), v: a.v && !escMan(a.v, para) ? a.v : "" }; });
+    Object.entries((src.s || {})[de] || {}).forEach(([id, st]) => { if (st === "F") (n.s[para] = n.s[para] || {})[troca(id)] = "F"; });
+    Object.entries((src.e || {})[de] || {}).forEach(([id, l]) => { (n.e[para] = n.e[para] || {})[troca(id)] = l; }); }
+  ESC.dados = n; if (await escGravar(`semana copiada de ${fmtDate(ant)}${v.gira ? " com o rodízio girado" : ""}`)) toast("Semana copiada."); paintGar();
+};
+(() => { const st = document.createElement("style"); st.textContent = `
+.esc-topo{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;margin-bottom:14px}.esc-sem{display:flex;gap:8px;align-items:center}.esc-sem b{font-size:13.5px;color:var(--navy);white-space:nowrap}
+.esc-chips{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin-bottom:12px}.esc-dica{font-size:13px;color:var(--ink-2)}
+.esc-rol{overflow-x:auto;padding-bottom:6px}.esc-gd{display:grid;grid-template-columns:190px repeat(7,minmax(150px,1fr));gap:6px;min-width:1240px}
+.esc-dh,.esc-who{background:#fff;border:1px solid var(--line);border-radius:var(--geo-r);padding:8px;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center}
+.esc-dh b,.esc-who b{font-size:13.5px;color:var(--navy);white-space:nowrap}.esc-dh span,.esc-who span{font-size:11.5px;font-weight:700;white-space:nowrap;color:var(--ink-2)}.esc-dh.ok span{color:#197a46}.esc-dh.wa span{color:#b3271e}.esc-dh.hj{border-color:var(--orange);box-shadow:inset 0 2px 0 var(--orange)}
+.esc-who{color:var(--navy)}.esc-who.tr{background:#fde8e6;border-color:#b3271e}.esc-who.tr b,.esc-who.tr span,.esc-who.man,.esc-who.man b,.esc-who.man span{color:#b3271e}.esc-bus{width:38px;height:19px;flex:none}.esc-regl{display:flex;align-items:center;justify-content:center;font-size:11.5px;font-weight:700;color:var(--ink-2)}
+.esc-cel{min-height:84px;border-radius:6px;border:1px solid var(--line);background:#fff;padding:8px;font:inherit;display:flex;flex-direction:column;gap:3px;align-items:center;justify-content:center;text-align:center;cursor:pointer;color:var(--ink);white-space:nowrap;overflow:hidden}
+.esc-cel b{font-size:14px;font-weight:800}.esc-cel small{font-size:11px;font-weight:700}.esc-cel .ft{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:800}.esc-cel .ft .esc-bus{width:26px;height:13px}.esc-reg{width:100%;height:12px}
+.esc-cel.am{background:#eaf0fb;border-color:#b9c8e6;color:#0f1e3a}.esc-cel.pm{background:#fff1ea;border-color:#f6c3ae;color:#7a2a10}.esc-cel.f{background:#f6f7f9;color:#5b6068}.esc-cel.l{border:2px dashed #197a46;color:#197a46}
+.esc-cel.x{background:repeating-linear-gradient(135deg,#f3f4f6 0 8px,#e2e5e9 8px 16px);color:#5b6068}.esc-cel.x.man{background:repeating-linear-gradient(135deg,#fde8e6 0 8px,#f7c9c4 8px 16px);border-color:#b3271e;color:#b3271e}
+.esc-cel.v{background:transparent;border:1px dashed #d3d8de;cursor:default}.esc-cel.sm{background:#fde8e6;border-color:#b3271e;color:#b3271e}.esc-cel.sel{outline:3px solid var(--orange);outline-offset:1px}
+.esc-det{background:#fff;border:1px solid var(--line);border-radius:var(--geo-r);padding:14px 18px;margin-top:14px;text-align:center}.esc-det h3{margin:0 0 4px;font-size:16px;color:var(--navy)}.esc-det p{margin:0 0 8px;font-size:13.5px;color:var(--ink-2)}
+.esc-leg{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:center;padding:8px 0;border-top:1px solid var(--line-2);font-size:13.5px;white-space:nowrap}.esc-leg b{font-size:15px;color:var(--navy)}.esc-leg.e b,.esc-leg.e span{color:#7a5400}.esc-leg select{width:auto;min-width:150px;text-align:center;text-align-last:center}.esc-falta{color:#b3271e;font-weight:700}
+.esc-bts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;padding-top:10px;border-top:1px solid var(--line-2)}
+.esc-dias{display:inline-flex;flex-wrap:wrap}.esc-dias button{padding:8px 14px;font:inherit;font-size:13px;font-weight:700;border:1px solid var(--control-line,#d3d8de);background:#fff;color:var(--navy);margin-left:-1px;cursor:pointer;white-space:nowrap}.esc-dias button.on{background:var(--navy);color:#fff}
+.esc-lane{padding:14px 18px;margin-bottom:12px}.esc-rt{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;font-size:15px;color:var(--navy);margin-bottom:10px;white-space:nowrap}.esc-rt i{width:11px;height:11px;border-radius:999px;border:3px solid var(--orange);background:#fff}.esc-rt u{width:46px;height:3px;background:var(--orange)}
+.esc-tiles{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}.esc-tile{width:150px;border:1px solid #b9c8e6;background:#eaf0fb;border-radius:6px;padding:8px 10px;display:flex;flex-direction:column;gap:4px;align-items:center;color:#0f1e3a;font:inherit;cursor:pointer;white-space:nowrap;overflow:hidden}
+.esc-tile b{font-size:17px;font-weight:800}.esc-tile span{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:700}.esc-tile .esc-bus{width:26px;height:13px}.esc-tile.pm{background:#fff1ea;border-color:#f6c3ae;color:#7a2a10}.esc-tile.er{background:#fde8e6;border:2px dashed #b3271e;color:#b3271e}
+.esc-kps{display:flex;flex-wrap:wrap;gap:12px;margin-bottom:12px}.esc-kp{flex:1 1 200px;display:flex;align-items:center;justify-content:center;gap:14px;padding:14px 18px;border-radius:6px;border:1px solid}.esc-kp b{font-size:34px;font-weight:800;line-height:1}.esc-kp span{font-size:13.5px;font-weight:700;white-space:nowrap}
+.esc-kp.g,.esc-onib.g{background:#e6f4ea;border-color:#7cc296;color:#14613a}.esc-kp.y,.esc-onib.y{background:#fff3c9;border-color:#d9a400;color:#6b4a00}.esc-kp.r,.esc-onib.r,.esc-onib.m{background:#fde8e6;border-color:#d9574d;color:#b3271e}
+.esc-patio{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:18px;border:2px dashed #b9c8e6;background:#f7f9fc}.esc-onib{width:136px;border:2px solid;border-radius:8px;padding:10px 8px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font:inherit;white-space:nowrap}
+.esc-onib .esc-bus{width:92px;height:46px}.esc-onib b{font-size:15px;font-weight:800}.esc-onib small{font-size:11.5px;font-weight:700}.esc-onib.m{background:repeating-linear-gradient(135deg,#fde8e6 0 8px,#f7c9c4 8px 16px)}.esc-onib.sel{outline:3px solid var(--navy);outline-offset:2px}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -66831,6 +67120,7 @@ CONFIG.version = "v0.14.218";   /* Painel de Infrações: modos de envio Só coo
 CONFIG.version = "v0.14.219";   /* Infrações: Disparar envio por categoria; extrato público do motorista (extrato.html, link assinado na mensagem); coordenadas dos locais da Área Restrita no Painel › Regras › Locais */
 CONFIG.version = "v0.14.220";   /* Painel de Infrações: ano da linha do tempo centralizado na célula */
 CONFIG.version = "v0.14.221";   /* Movimento Diário: selo da impressão com folga; Sentido do Relatório de Viagem como texto; recebimento do saldo devedor com saldo em aberto e parcial; vendas da Conferência alinhadas e com fundo no Movimento de Caixa */
+CONFIG.version = "v0.14.222";   /* Escala da Equipe, etapa 1: abas Motoristas, Veículos, Dia a Dia, Garagens e Mapa da Frota, com as saídas do Painel de Horários, motoristas do RH e carros da Frota; arrastar e soltar; lista nova Operacional — Escala (semanas) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

@@ -141,6 +141,7 @@ h2 small{font-family:var(--f-body);font-weight:400;font-size:12px;color:var(--te
     })
     .catch(function () { aviso("Sem Conexão", "Não foi possível falar com o servidor. Confira a sua internet e tente de novo."); });
 
+  var SEV = ["Gravíssima", "Grave", "Média", "Baixa"];
   var DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
   function diaSemana(iso) { var p = iso.split("-"); var d = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); return DIAS[d.getUTCDay()] + ", " + p[2] + "/" + p[1]; }
   function desenhar(j) {
@@ -165,7 +166,8 @@ h2 small{font-family:var(--f-body);font-weight:400;font-size:12px;color:var(--te
       else if (MOSTRAR.indexOf(i.cls) < 0 || i.data < j.desde30) return false;   /* link antigo: categorias do envio, últimos 30 dias */
       var k = [i.tipo, i.data, i.hora, i.vel, i.carro].join("|");   /* a mesma infração importada duas vezes aparece uma vez só */
       if (vistos[k]) return false; vistos[k] = 1; return true;
-    }).sort(function (a, b) { return (a.data + a.hora).localeCompare(b.data + b.hora); });
+    }).sort(function (a, b) { return SEV.indexOf(a.cls) - SEV.indexOf(b.cls) || (a.data + a.hora).localeCompare(b.data + b.hora); });   /* da mais grave para a menos grave; dentro da mesma gravidade, por data */
+    var datas = itens.map(function (i) { return i.data; }).sort();
 
     var cont = { "Gravíssima": 0, "Grave": 0, "Média": 0, "Baixa": 0 };
     itens.forEach(function (i) { cont[i.cls]++; });
@@ -173,10 +175,10 @@ h2 small{font-family:var(--f-body);font-weight:400;font-size:12px;color:var(--te
       .filter(function (t) { return cont[t[0]] > 0; })
       .map(function (t) { return '<div class="k" style="--c:var(' + t[2] + ')"><b>' + cont[t[0]] + '</b><span>' + (cont[t[0]] === 1 ? t[0] : t[1]) + '</span></div>'; }).join("");
 
-    var n = 0, diaAtual = "", lista = "";
+    var n = 0, grupoAtual = "", lista = "", PLURAL = { "Gravíssima": "Gravíssimas", "Grave": "Graves", "Média": "Médias", "Baixa": "Baixas" };
     itens.forEach(function (i) {
       n++;
-      if (i.data !== diaAtual) { diaAtual = i.data; lista += '<div class="dia">' + esc(diaSemana(i.data)) + '</div>'; }
+      if (i.cls !== grupoAtual) { grupoAtual = i.cls; lista += '<div class="dia">' + esc(cont[i.cls] === 1 ? i.cls : PLURAL[i.cls]) + ' (' + cont[i.cls] + ')</div>'; }
       var c = COR[i.cls] || ["#888", ""], loc = String(i.local).replace(/\s*-\s*$/, "").trim(), ex = coords[norm(i.local)];
       var vel = i.tipo === "Área Restrita"
         ? '<b>' + (i.vel == null ? "—" : i.vel) + ' km/h</b>' + (i.lim ? ' onde o limite é <i>' + i.lim + '</i>' : "")
@@ -191,7 +193,7 @@ h2 small{font-family:var(--f-body);font-weight:400;font-size:12px;color:var(--te
     });
 
     var nome = String(j.nome || "").trim().split(/\s+/)[0] || "Motorista";
-    var periodo = itens.length ? (itens[0].data === itens[itens.length - 1].data ? "em " + dma(itens[0].data).slice(0, 5) : "entre " + dma(itens[0].data).slice(0, 5) + " e " + dma(itens[itens.length - 1].data).slice(0, 5)) : "";
+    var periodo = itens.length ? (datas[0] === datas[datas.length - 1] ? "em " + dma(datas[0]).slice(0, 5) : "entre " + dma(datas[0]).slice(0, 5) + " e " + dma(datas[datas.length - 1]).slice(0, 5)) : "";
     el.innerHTML = '<section class="card ola"><div class="n">' + esc(nome) + ',</div>' +
       (itens.length ? '<div class="f">você passou do limite de velocidade <b>' + itens.length + (itens.length === 1 ? ' vez' : ' vezes') + '</b> ' + esc(periodo) + '.</div><div class="res">' + tiles + '</div>'
                     : '<div class="f">não há infrações para mostrar neste aviso.</div>') + '</section>' +

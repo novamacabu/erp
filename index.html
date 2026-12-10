@@ -66918,6 +66918,29 @@ function escAccBadge() { try { const mg = MODULES.find(m => m.id === "garagem") 
 .esc-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#b3271e;color:#fff;font-size:11px;font-weight:800;margin-left:6px}
 .esc-sit{white-space:nowrap}.esc-acc{padding:14px 18px;margin-bottom:12px;text-align:center}.esc-acc-h{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin-bottom:10px}.esc-acc-h h3{margin:0;font-size:16px;color:var(--navy)}
 .esc-tb{width:100%;border-collapse:collapse;min-width:900px}.esc-tb th{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2);background:#f7f8fa;padding:9px 8px;text-align:center;white-space:nowrap}.esc-tb td{padding:8px;border-top:1px solid var(--line-2);font-size:13.5px;text-align:center;white-space:nowrap}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.227 (10/12) · Escala: a publicação grava uma linha por motorista
+   O cenário "Minha Escala" do Make lê a escala de um motorista com um filtro simples, sem abrir a semana inteira:
+   ao publicar, além do registro da semana (Title = segunda-feira), a lista "Operacional — Escala (semanas)" ganha
+   uma linha por motorista com Title "AAAA-MM-DD|<id do funcionário>" e a coluna Publicado só com os dias dele.
+   O registro da semana guarda apenas quando e por quem foi publicada.
+   ===================================================================== */
+window.escPublicar = async () => {
+  if (!escEdita()) { toast("Seu acesso à Escala é só de leitura."); return; }
+  const dias = escDias(), semM = dias.reduce((s, iso) => s + escDoMot(ESC_SEM, iso).length, 0), semC = dias.reduce((s, iso) => s + escDoCar(ESC_SEM, iso).length, 0), mots = escMots();
+  const ok = await erpConfirmar({ titulo: "Publicar Escala", html: `<p>Semana de <b>${esc(escSemRot())}</b>. Depois de publicada, é esta versão que os motoristas veem no app Minha Escala.</p>${semM || semC ? `<div class="md217-av"><b>Ainda há pendências:</b> ${semM} saída(s) sem motorista e ${semC} sem carro. Dá para publicar assim e publicar de novo depois.</div>` : `<p class="sup">Todas as saídas têm motorista e carro.</p>`}`, sim: "Publicar Escala" });
+  if (!ok) return;
+  const d = new Date(), p = n => String(n).padStart(2, "0"), em = `${escIso(d)}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  ESC._pubAgora = true; let falhas = 0;
+  try {
+    if (!(await escGravar("escala publicada"))) return;
+    for (const m of mots) { const t = `${ESC.seg}|${m.id}`, f = { Publicado: JSON.stringify({ em, seg: ESC.seg, dias: escPubDe(m.id) }), Situacao: "Publicada" }, x = (ESC._itens || []).find(y => y.Title === t);
+      try { if (x) { await SP.update(ESC.site.id, ESC.list.id, x._id, f); Object.assign(x, f); } else { const r = await SP.create(ESC.site.id, ESC.list.id, Object.assign({ Title: t }, f)); ESC._itens.push(Object.assign({ _id: String(r.id), Title: t }, f)); } } catch (e) { falhas++; console.warn("escPublicar", m.id, e); } }
+    const f = { Publicado: JSON.stringify({ em, por: lancQuem(), seg: ESC.seg, n: mots.length - falhas }), Situacao: falhas ? "Publicada com alterações" : "Publicada" }; await SP.update(ESC.site.id, ESC.list.id, ESC.item._id, f); Object.assign(ESC.item, f);
+    toast(falhas ? `Publicada, mas ${falhas} motorista(s) não gravaram. Publique de novo.` : `Escala publicada para ${mots.length} motorista(s).`, 7000);
+  } catch (e) { toast("Não foi possível publicar: " + e.message, 9000); } finally { ESC._pubAgora = false; }
+  paintGar();
+};
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -67268,6 +67291,7 @@ CONFIG.version = "v0.14.223";   /* Escala da Equipe: Publicar Escala (fotografia
 CONFIG.version = "v0.14.224";   /* Painel de Infrações: ano centralizado de fato (lista suspensa nova) e títulos dos filtros centralizados */
 CONFIG.version = "v0.14.225";   /* Painel de Infrações: mais espaço entre os grupos de filtro */
 CONFIG.version = "v0.14.226";   /* Painel de Infrações: cada grupo de filtro em um cartão próprio */
+CONFIG.version = "v0.14.227";   /* Escala: ao publicar, uma linha por motorista (AAAA-MM-DD|id) para o cenário Minha Escala ler só a escala de cada um */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

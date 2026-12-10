@@ -66775,6 +66775,142 @@ window.escCopiarSemana = async () => {
 .esc-kp.g,.esc-onib.g{background:#e6f4ea;border-color:#7cc296;color:#14613a}.esc-kp.y,.esc-onib.y{background:#fff3c9;border-color:#d9a400;color:#6b4a00}.esc-kp.r,.esc-onib.r,.esc-onib.m{background:#fde8e6;border-color:#d9574d;color:#b3271e}
 .esc-patio{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;padding:18px;border:2px dashed #b9c8e6;background:#f7f9fc}.esc-onib{width:136px;border:2px solid;border-radius:8px;padding:10px 8px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;cursor:pointer;font:inherit;white-space:nowrap}
 .esc-onib .esc-bus{width:92px;height:46px}.esc-onib b{font-size:15px;font-weight:800}.esc-onib small{font-size:11.5px;font-weight:700}.esc-onib.m{background:repeating-linear-gradient(135deg,#fde8e6 0 8px,#f7c9c4 8px 16px)}.esc-onib.sel{outline:3px solid var(--navy);outline-offset:2px}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.223 (Rafael, 10/12 09:12) · Escala da Equipe: publicar a escala e painel "Acessos ao App"
+   Preparação do app "Minha Escala" do motorista (adendo de 10/12, escala-app-motorista-adendo-2026-12-10.md).
+   1. Publicar Escala: grava na semana uma fotografia por motorista (coluna nova "Publicado", JSON por id do
+      funcionário do RH: dia, tipo, início, fim e as viagens por extenso com o carro). O app só lê essa
+      fotografia: rascunho e alterações depois da publicação não aparecem até publicar de novo.
+   2. Lista nova no site RH, "RH — Minha Escala · Acessos" (sem CPF e sem senha em texto), criada pelo Executar tudo.
+   3. Aba "Acessos ao App", só para administradores: fila de pedidos de nova senha (Aprovar / Recusar), estado de
+      cada motorista, Liberar Primeiro Acesso (um: 48 h; todos: 7 dias), Desconectar Celulares, Bloquear, e o
+      contador de pedidos pendentes no menu.
+   O cenário do Make, a pasta /escala/ e o cartaz ficam para depois do ok do Rafael.
+   ===================================================================== */
+LISTS.esc_sem.columns.push({ name: "Publicado", displayName: "Escala publicada (JSON por motorista)", text: { allowMultipleLines: true, textType: "plain" } });
+{ const c = LISTS.esc_sem.columns.find(x => x.name === "Situacao"); if (c) c.choice = choice(["Rascunho", "Publicada", "Publicada com alterações"]); }
+const ESCA_EST = ["Sem acesso", "Liberado", "Ativo", "Troca pedida", "Bloqueado"];
+LISTS.esc_acc = {
+  key: "esc_acc", displayName: "RH — Minha Escala · Acessos", siteKey: "rh", titleAs: "Funcionário (id do RH)",
+  description: "Recursos Humanos NMB · acesso de cada motorista ao app Minha Escala. Sem CPF e sem senha em texto. Gerida em Operacional › Equipe › Escala da Equipe › Acessos ao App (só administradores) e pelo cenário Minha Escala do Make.",
+  columns: [
+    { name: "FuncionarioId", displayName: "Id do funcionário", text: { allowMultipleLines: false, maxLength: 20 } },
+    { name: "Estado", displayName: "Estado", choice: choice(ESCA_EST) },
+    { name: "LiberadoAte", displayName: "Liberado até", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "VersaoSenha", displayName: "Versão da senha", number: { decimalPlaces: "none", displayAs: "number" } },
+    { name: "HashSenha", displayName: "Senha (HMAC)", text: { allowMultipleLines: false, maxLength: 200 } },
+    { name: "SenhaCriadaEm", displayName: "Senha criada em", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "UltimoAcesso", displayName: "Último acesso", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "Erros", displayName: "Erros seguidos", number: { decimalPlaces: "none", displayAs: "number" } },
+    { name: "ErrosDia", displayName: "Erros no dia", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "BloqueadoAte", displayName: "Bloqueado até", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "PedidoEm", displayName: "Pedido de nova senha em", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "AprovadoPor", displayName: "Aprovado por", text: { allowMultipleLines: false, maxLength: 120 } },
+    { name: "AprovadoEm", displayName: "Aprovado em", text: { allowMultipleLines: false, maxLength: 30 } },
+    { name: "Historico", displayName: "Histórico", text: { allowMultipleLines: true, textType: "plain" } }
+  ]
+};
+SETUP_ORDER.push("esc_acc");
+SETUP_TEXT.esc_acc = `Cria no site RH a lista "RH — Minha Escala · Acessos" (vazia): o estado do acesso de cada motorista ao app Minha Escala, sem CPF e sem senha em texto. Depois de criada, restrinja as permissões da lista no SharePoint aos proprietários do RH e à conta do Make.`;
+const ESCA = { site: null, list: undefined, itens: [], ok: false, erro: "", carregando: null };
+/* ---- 1. publicar ---- */
+function escPubDe(id) {
+  const d = escD();
+  return escDias().map(iso => { const t = escDoMot(id, iso), st = escSt(id, iso), es = ((d.e[iso] || {})[id] || []);
+    const itens = t.map(x => ({ h: x.h, t: x.fret ? "Fretamento" : `${x.de} → ${x.para}`, l: x.fret ? "" : x.lin, c: (escAl(iso, x.k) || {}).v && !escMan(escAl(iso, x.k).v, iso) ? escAl(iso, x.k).v : "" })).concat(es.map(e => ({ h: e.h, t: `Escoteiro · ${e.t || ""}`, esc: 1 }))).sort((a, b) => a.h.localeCompare(b.h));
+    const hs = t.map(x => x.h);
+    return { d: iso, tipo: t.length ? "trabalho" : st === "F" ? "folga" : st.charAt(0) === "X" ? "afastado" : "livre", rot: st.charAt(0) === "X" ? st.slice(2) : "", ini: hs[0] || "", fim: hs[hs.length - 1] || "", itens }; });
+}
+function escSitRot() { const it = ESC.item; if (!it || !it.Publicado) return ["Rascunho · não publicada", "st-pendente"]; let p = {}; try { p = JSON.parse(it.Publicado); } catch (e) {} const q = p.em ? `em ${fmtDate(String(p.em).slice(0, 10))} ${String(p.em).slice(11, 16)}${p.por ? " por " + p.por : ""}` : ""; return it.Situacao === "Publicada" ? [`Publicada ${q}`, "st-pago"] : [`Publicada ${q} · alterações não publicadas`, "st-vencido"]; }
+{ const g0 = escGravar; escGravar = async function () { if (ESC.item && ESC.item.Situacao === "Publicada" && !ESC._pubAgora) ESC.item.Situacao = "Publicada com alterações"; return g0.apply(this, arguments); }; window.escGravar = escGravar; }
+window.escPublicar = async () => {
+  if (!escEdita()) { toast("Seu acesso à Escala é só de leitura."); return; }
+  const dias = escDias(), semM = dias.reduce((s, iso) => s + escDoMot(ESC_SEM, iso).length, 0), semC = dias.reduce((s, iso) => s + escDoCar(ESC_SEM, iso).length, 0);
+  const ok = await erpConfirmar({ titulo: "Publicar Escala", html: `<p>Semana de <b>${esc(escSemRot())}</b>. Depois de publicada, é esta versão que os motoristas veem no app Minha Escala.</p>${semM || semC ? `<div class="md217-av"><b>Ainda há pendências:</b> ${semM} saída(s) sem motorista e ${semC} sem carro. Dá para publicar assim e publicar de novo depois.</div>` : `<p class="sup">Todas as saídas têm motorista e carro.</p>`}`, sim: "Publicar Escala" });
+  if (!ok) return;
+  const d = new Date(), p = n => String(n).padStart(2, "0"), em = `${escIso(d)}T${p(d.getHours())}:${p(d.getMinutes())}`, mot = {}; escMots().forEach(m => { mot[m.id] = escPubDe(m.id); });
+  ESC._pubAgora = true;
+  try { if (!(await escGravar("escala publicada"))) return; const f = { Publicado: JSON.stringify({ em, por: lancQuem(), seg: ESC.seg, mot }), Situacao: "Publicada" }; await SP.update(ESC.site.id, ESC.list.id, ESC.item._id, f); Object.assign(ESC.item, f); toast("Escala publicada."); }
+  catch (e) { toast("Não foi possível publicar: " + e.message, 9000); } finally { ESC._pubAgora = false; }
+  paintGar();
+};
+/* ---- 3. acessos ao app ---- */
+async function escAccCarregar(force) {
+  if (ESCA.carregando) return ESCA.carregando;
+  ESCA.carregando = (async () => { ESCA.erro = "";
+    try { if (!ESCA.site) ESCA.site = await SP.site(CONFIG.sites.rh);
+      if (force || ESCA.list === undefined) ESCA.list = (await SP.lists(ESCA.site.id)).find(l => l.displayName === LISTS.esc_acc.displayName) || null;
+      ESCA.itens = ESCA.list ? (await SP.items(ESCA.site.id, ESCA.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})) : []; ESCA.ok = true;
+    } catch (e) { ESCA.erro = e.message; ESCA.ok = true; } })().finally(() => { ESCA.carregando = null; });
+  return ESCA.carregando;
+}
+function escAccDe(id) { return ESCA.itens.find(x => String(x.FuncionarioId) === String(id)) || null; }
+function escAccEstado(x) { if (!x) return "Sem acesso"; if (x.Estado === "Liberado" && x.LiberadoAte && new Date(x.LiberadoAte) < new Date()) return "Sem acesso"; return ESCA_EST.includes(x.Estado) ? x.Estado : "Sem acesso"; }
+function escAccPend() { const ids = new Set(escMots().map(m => m.id)); return ESCA.itens.filter(x => x.Estado === "Troca pedida" && (!ids.size || ids.has(String(x.FuncionarioId)))); }
+function escAccQuando(iso) { const d = new Date(iso || ""); if (!iso || isNaN(d)) return "—"; const p = n => String(n).padStart(2, "0"); return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`; }
+function escAccHtml() {
+  if (!session.n1) return `<div class="cap-empty"><h3>Só administradores</h3><p>Os acessos ao app Minha Escala são geridos pelos administradores.</p></div>`;
+  if (!ESCA.ok) { escAccCarregar(true).then(() => { if (ESC.tab === "acc") paintGar(); escAccBadge(); }); return `<div class="cap-empty"><h3>Carregando…</h3><p>Buscando os acessos no SharePoint.</p></div>`; }
+  if (ESCA.erro) return `<div class="cap-empty"><h3>Não foi possível carregar os acessos</h3><p>${esc(ESCA.erro)}</p></div>`;
+  if (!ESCA.list) return `<div class="cap-empty"><h3>A lista de acessos ainda não existe</h3><p>Rode Sistema › Configuração › "Executar tudo na ordem" para criar "RH — Minha Escala · Acessos". Depois restrinja as permissões dela no SharePoint aos proprietários do RH e à conta do Make.</p></div>`;
+  const mots = escMots(), pend = escAccPend(), PILL = { "Sem acesso": "st-neutro", "Liberado": "st-pendente", "Ativo": "st-pago", "Troca pedida": "st-vencido", "Bloqueado": "st-vencido" };
+  const fila = pend.map(x => `<tr><td><b>${esc(escMotNome(x.FuncionarioId) || "Funcionário " + x.FuncionarioId)}</b></td><td>${esc(escAccQuando(x.PedidoEm))}</td><td>${esc(escAccQuando(x.SenhaCriadaEm))}</td><td>${esc(escAccQuando(x.UltimoAcesso))}</td><td><button class="btn sm ok-solid" onclick="escAcc(${jsArg(String(x.FuncionarioId))}, 'aprovar')">Aprovar</button> <button class="btn sm danger-ghost" onclick="escAcc(${jsArg(String(x.FuncionarioId))}, 'recusar')">Recusar</button></td></tr>`).join("");
+  const linhas = mots.map(m => { const x = escAccDe(m.id), e = escAccEstado(x), venc = x && x.Estado === "Liberado" && e === "Sem acesso", bts = [];
+    if (e === "Sem acesso") bts.push(`<button class="btn sm" onclick="escAcc(${jsArg(m.id)}, 'liberar')">Liberar Primeiro Acesso</button>`);
+    if (e === "Ativo") bts.push(`<button class="btn sm" onclick="escAcc(${jsArg(m.id)}, 'desconectar')">Desconectar Celulares</button>`);
+    if (e === "Bloqueado") bts.push(`<button class="btn sm" onclick="escAcc(${jsArg(m.id)}, 'desbloquear')">Desbloquear</button>`); else if (e !== "Sem acesso") bts.push(`<button class="btn sm danger-ghost" onclick="escAcc(${jsArg(m.id)}, 'bloquear')">Bloquear</button>`);
+    return `<tr><td><b>${esc(m.nome)}</b></td><td><span class="pill ${PILL[e]}"><i></i>${esc(e)}</span>${venc ? `<div class="sup">prazo vencido</div>` : ""}</td><td>${e === "Liberado" ? esc(escAccQuando(x.LiberadoAte)) : "—"}</td><td>${esc(escAccQuando(x && x.SenhaCriadaEm))}</td><td>${esc(escAccQuando(x && x.UltimoAcesso))}</td><td class="esc-acts">${bts.join(" ")}</td></tr>`; }).join("");
+  const nSem = mots.filter(m => escAccEstado(escAccDe(m.id)) === "Sem acesso").length;
+  return `<div class="cap-card esc-acc"><div class="esc-acc-h"><h3>Pedidos de Nova Senha</h3><span class="pill ${pend.length ? "st-vencido" : "st-pago"}"><i></i>${pend.length} pendente(s)</span></div>
+      ${pend.length ? `<div class="esc-rol"><table class="esc-tb"><thead><tr><th>Motorista</th><th>Pedido Em</th><th>Senha Atual Criada Em</th><th>Último Acesso</th><th>Decisão</th></tr></thead><tbody>${fila}</tbody></table></div><p class="sup">Antes de aprovar, confirme com o motorista, pessoalmente ou por telefone. Aprovar desconecta os celulares dele e libera a criação de uma senha nova por 48 horas.</p>` : `<p class="sup">Nenhum pedido aguardando.</p>`}</div>
+    <div class="cap-card esc-acc"><div class="esc-acc-h"><h3>Motoristas</h3><span class="pill st-neutro">${mots.length} no cadastro</span>${nSem ? `<button class="btn sm primary" onclick="escAccTodos()">Liberar Primeiro Acesso de Todos (${nSem})</button>` : ""}</div>
+      <div class="esc-rol"><table class="esc-tb"><thead><tr><th>Motorista</th><th>Estado</th><th>Liberado Até</th><th>Senha Criada Em</th><th>Último Acesso</th><th>Ações</th></tr></thead><tbody>${linhas}</tbody></table></div>
+      <p class="sup">A liberação individual vale 48 horas; a de todos, 7 dias. Passado o prazo sem criar a senha, o motorista volta a "Sem acesso". A senha nunca aparece aqui: a lista guarda só o resultado embaralhado.</p></div>`;
+}
+async function escAccGravar(id, f, acao) {
+  if (!session.n1) throw new Error("Só administradores alteram os acessos ao app.");
+  const x = escAccDe(id); f.Historico = ((x && x.Historico) ? x.Historico + "\n" : "") + `${lancAgora()} · ${lancQuem()} · ${acao}`;
+  if (x) { await SP.update(ESCA.site.id, ESCA.list.id, x._id, f); Object.assign(x, f); }
+  else { const n = Object.assign({ Title: String(id), FuncionarioId: String(id), VersaoSenha: 1, Erros: 0 }, f), r = await SP.create(ESCA.site.id, ESCA.list.id, n); ESCA.itens.push(Object.assign({ _id: String(r.id) }, n)); }
+}
+function escAccPrazo(h) { return new Date(Date.now() + h * 3600000).toISOString(); }
+window.escAcc = async (id, acao) => {
+  if (!session.n1 || !ESCA.list) return; const x = escAccDe(id), nome = escMotNome(id) || "Funcionário " + id, v = Number((x && x.VersaoSenha) || 1);
+  const T = { aprovar: ["Aprovar Nova Senha", `Você confirmou com <b>${esc(nome)}</b> que foi ele quem pediu? Os celulares dele são desconectados e ele cria uma senha nova em até 48 horas.`, "Aprovar"], recusar: ["Recusar Pedido", `O pedido de <b>${esc(nome)}</b> é descartado e o acesso fica como estava.`, "Recusar"], liberar: ["Liberar Primeiro Acesso", `<b>${esc(nome)}</b> poderá criar a senha no app nas próximas 48 horas.`, "Liberar"],
+    desconectar: ["Desconectar Celulares", `Todos os celulares de <b>${esc(nome)}</b> saem do app. Ele entra de novo com CPF e senha.`, "Desconectar"], bloquear: ["Bloquear Acesso", `<b>${esc(nome)}</b> fica sem acesso ao app até um administrador desbloquear.`, "Bloquear"], desbloquear: ["Desbloquear", `<b>${esc(nome)}</b> volta a ter acesso ao app.`, "Desbloquear"] }[acao]; if (!T) return;
+  if (!(await erpConfirmar({ titulo: T[0], html: `<p>${T[1]}</p>`, sim: T[2], perigo: acao === "bloquear" || acao === "recusar" }))) return;
+  const agora = new Date().toISOString(), temSenha = !!(x && x.HashSenha); let f;
+  if (acao === "aprovar") f = { Estado: "Liberado", LiberadoAte: escAccPrazo(48), VersaoSenha: v + 1, HashSenha: "", Erros: 0, ErrosDia: "", BloqueadoAte: "", PedidoEm: "", AprovadoPor: lancQuem(), AprovadoEm: agora };
+  else if (acao === "recusar") f = { Estado: temSenha ? "Ativo" : "Sem acesso", PedidoEm: "", Erros: 0, ErrosDia: "" };
+  else if (acao === "liberar") f = { Estado: "Liberado", LiberadoAte: escAccPrazo(48), HashSenha: "", Erros: 0, ErrosDia: "", BloqueadoAte: "", AprovadoPor: lancQuem(), AprovadoEm: agora };
+  else if (acao === "desconectar") f = { VersaoSenha: v + 1 };
+  else if (acao === "bloquear") f = { Estado: "Bloqueado", BloqueadoAte: "", VersaoSenha: v + 1 };
+  else f = { Estado: temSenha ? "Ativo" : "Sem acesso", BloqueadoAte: "", Erros: 0, ErrosDia: "" };
+  try { await escAccGravar(id, f, { aprovar: "aprovou o pedido de nova senha (48 h)", recusar: "recusou o pedido de nova senha", liberar: "liberou o primeiro acesso (48 h)", desconectar: "desconectou os celulares", bloquear: "bloqueou o acesso", desbloquear: "desbloqueou o acesso" }[acao]); toast("Feito."); }
+  catch (e) { toast("Não foi possível gravar: " + e.message, 9000); }
+  paintGar(); escAccBadge();
+};
+window.escAccTodos = async () => {
+  if (!session.n1 || !ESCA.list) return; const alvo = escMots().filter(m => escAccEstado(escAccDe(m.id)) === "Sem acesso");
+  if (!alvo.length) { toast("Todos os motoristas já têm acesso liberado ou ativo."); return; }
+  if (!(await erpConfirmar({ titulo: "Liberar Primeiro Acesso de Todos", html: `<p>${alvo.length} motorista(s) sem acesso poderão criar a senha no app nos próximos <b>7 dias</b>. Faça isso no dia em que o cartaz com o QR Code for afixado. Quem já tem senha não muda.</p>`, sim: "Liberar Todos" }))) return;
+  let n = 0, falhas = 0; const ate = escAccPrazo(168), agora = new Date().toISOString();
+  for (const m of alvo) { try { await escAccGravar(m.id, { Estado: "Liberado", LiberadoAte: ate, HashSenha: "", Erros: 0, ErrosDia: "", BloqueadoAte: "", AprovadoPor: lancQuem(), AprovadoEm: agora }, "liberou o primeiro acesso em lote (7 dias)"); n++; } catch (e) { falhas++; } }
+  toast(`${n} motorista(s) liberado(s) por 7 dias.${falhas ? ` ${falhas} não gravaram.` : ""}`, 7000); paintGar();
+};
+function escAccBadge() { try { const mg = MODULES.find(m => m.id === "garagem") || {}, a = document.querySelector(`#nav a[data-id="${mg.menu === false && mg.hubDe ? mg.hubDe : "garagem"}"]`); if (!a) return; const old = a.querySelector(".esc-badge"); if (old) old.remove(); const n = session.n1 && ESCA.ok ? escAccPend().length : 0; if (n) a.insertAdjacentHTML("beforeend", `<span class="esc-badge" title="${n} pedido(s) de nova senha do app Minha Escala">${n}</span>`); } catch (e) {} }
+{ const r0 = renderNav; renderNav = function () { const r = r0.apply(this, arguments); try { if (session.n1 && !ESCA.ok && !ESCA.carregando && !ESCA._tentou) { ESCA._tentou = true; Promise.all([lancAuxCarregar().catch(() => {}), escAccCarregar(true)]).then(escAccBadge); } else escAccBadge(); } catch (e) {} return r; }; }
+/* ---- aba e botões ---- */
+{ const t0 = escTopoHtml; escTopoHtml = function () { let h = t0.apply(this, arguments); if (session.n1) { const n = ESCA.ok ? escAccPend().length : 0; h = h.replace(`onclick="escTab('mapa')">Mapa da Frota</button>`, `onclick="escTab('mapa')">Mapa da Frota</button><button role="tab" class="${ESC.tab === "acc" ? "on" : ""}" onclick="escTab('acc')">Acessos ao App${n ? ` <span class="esc-badge">${n}</span>` : ""}</button>`); }
+    if (ESC.tab !== "gar" && ESC.tab !== "acc" && ESC.ready) { const s = escSitRot(); h = h.replace(/<\/div>\s*$/, `<span class="pill ${s[1]} esc-sit"><i></i>${esc(s[0])}</span></div>`); }
+    if (ESC.tab === "acc") h = h.replace(/<div class="esc-sem">[\s\S]*?<\/div>/, "");
+    return h; }; }
+{ const c0 = escCorpoHtml; escCorpoHtml = function () { if (ESC.tab === "acc") return escAccHtml(); return c0.apply(this, arguments); }; }
+{ const p0 = paintGar; paintGar = function () { const r = p0.apply(this, arguments); try { const acts = $("garActions"); if (acts && ESC.tab !== "gar") { if (ESC.tab === "acc") acts.innerHTML = ""; else if (escEdita() && !acts.querySelector(".esc-pub")) acts.insertAdjacentHTML("beforeend", `<button class="btn primary esc-pub" onclick="escPublicar()">Publicar Escala</button>`); } } catch (e) {} return r; }; window.paintGar = paintGar; }
+(() => { const st = document.createElement("style"); st.textContent = `
+.esc-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#b3271e;color:#fff;font-size:11px;font-weight:800;margin-left:6px}
+.esc-sit{white-space:nowrap}.esc-acc{padding:14px 18px;margin-bottom:12px;text-align:center}.esc-acc-h{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:center;margin-bottom:10px}.esc-acc-h h3{margin:0;font-size:16px;color:var(--navy)}
+.esc-tb{width:100%;border-collapse:collapse;min-width:900px}.esc-tb th{font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-2);background:#f7f8fa;padding:9px 8px;text-align:center;white-space:nowrap}.esc-tb td{padding:8px;border-top:1px solid var(--line-2);font-size:13.5px;text-align:center;white-space:nowrap}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -67121,6 +67257,7 @@ CONFIG.version = "v0.14.219";   /* Infrações: Disparar envio por categoria; ex
 CONFIG.version = "v0.14.220";   /* Painel de Infrações: ano da linha do tempo centralizado na célula */
 CONFIG.version = "v0.14.221";   /* Movimento Diário: selo da impressão com folga; Sentido do Relatório de Viagem como texto; recebimento do saldo devedor com saldo em aberto e parcial; vendas da Conferência alinhadas e com fundo no Movimento de Caixa */
 CONFIG.version = "v0.14.222";   /* Escala da Equipe, etapa 1: abas Motoristas, Veículos, Dia a Dia, Garagens e Mapa da Frota, com as saídas do Painel de Horários, motoristas do RH e carros da Frota; arrastar e soltar; lista nova Operacional — Escala (semanas) */
+CONFIG.version = "v0.14.223";   /* Escala da Equipe: Publicar Escala (fotografia por motorista para o app Minha Escala) e aba Acessos ao App para administradores; lista nova RH — Minha Escala · Acessos */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

@@ -66941,6 +66941,297 @@ window.escPublicar = async () => {
   } catch (e) { toast("Não foi possível publicar: " + e.message, 9000); } finally { ESC._pubAgora = false; }
   paintGar();
 };
+/* =====================================================================
+   v0.14.228 (Rafael, 10/12 16:26) · Escala da Equipe: Motoristas e Veículos por horário, logística e jornada; Garagens redesenhadas
+   Motoristas e Veículos
+   - Cada saída é um cartão próprio (horário, destino por extenso, carro ou motorista). Arrasta-se UM horário por vez
+     (ou clica-se nele e depois no destino). A faixa "Saídas Disponíveis" fica no alto, com cada horário solto:
+     não existe mais o cartão único que jogava todas as saídas do dia num motorista só.
+   - Clicar na casa do motorista só abre o quadro do dia (Horário, Chegada, Linha, Sentido, Origem, Destino, Carro),
+     com Entrada, Intervalo, Saída e Trabalho Efetivo. Mover o dia inteiro: arrastar a casa ou "Mover o Dia Todo".
+   - Logística: o sistema avisa quando a saída seguinte parte antes de o motorista (ou o carro) chegar, quando ele
+     termina numa cidade e sai de outra sem Escoteiro, e quando o trabalho efetivo passa do limite.
+   - Tempo de viagem: informação do Rafael (10/12 16:31), Macaé ↔ Conceição de Macabu e Macaé ↔ Santa Maria Madalena
+     levam de 1h30 a 2h; as telas da GlobalBus do mesmo dia mostram 1h05 de viagem prevista em Conceição × Macaé e
+     15:30 → 18:20 em Madalena × Macaé. De fábrica: Conceição 1h05 a 1h30, Madalena 2h a 2h50. Fica em "Parâmetros da
+     Escala" (linha "parametros" da lista da Escala) e pode ser mudado.
+   - Dia a Dia ganha a "Grade de Operação" do dia, no formato da GlobalBus (partida, chegada, linha, sentido, carro, motorista).
+   Garagens
+   - Conceição de Macabu: mapa do mês (pessoa × dia) com Manhã, Tarde e Folga em cores; arrastar uma casa sobre a de
+     outra pessoa no mesmo dia troca os turnos. Contagem por pessoa, dias sem cobertura e descansos curtos.
+   - Macaé: cartões da equipe com a régua do horário; plantões em cartões por fim de semana e feriado, com as equipes
+     para arrastar. Listas e colunas são as mesmas (Garagem — Equipe e Garagem — Escala).
+   ===================================================================== */
+ESC.par = null; ESC._vc = {};
+const ESC_TRJ = ["Conceição de Macabu ↔ Macaé", "Santa Maria Madalena ↔ Macaé", "Conceição de Macabu ↔ Santa Maria Madalena", "Fretamento"];
+const ESC_PAR0 = () => ({ min: { [ESC_TRJ[0]]: 65, [ESC_TRJ[1]]: 120 }, max: { [ESC_TRJ[0]]: 90, [ESC_TRJ[1]]: 170 }, intMin: 60, jorMax: "" });   /* Conceição: 1h05 é a "Viagem Prevista" da GlobalBus (telas de 10/12) e 1h30 o piso que o Rafael informou; Madalena: 2h (Rafael) a 2h50 (15:30 → 18:20 na GlobalBus). Tudo editável. */
+function escParD() { if (!ESC.par) ESC.par = ESC_PAR0(); const p = ESC.par; if (!p.min || typeof p.min !== "object") p.min = {}; if (!p.max || typeof p.max !== "object") p.max = {}; if (!(Number(p.intMin) > 0)) p.intMin = 60; return p; }
+function escTrjK(de, para) { if (!de || !para || de === "Fretamento" || para === "Fretamento") return "Fretamento"; return ESC_TRJ.find(x => de !== para && x.includes(de) && x.includes(para)) || ""; }
+function escMin(h) { return parseInt(String(h).slice(0, 2), 10) * 60 + parseInt(String(h).slice(3), 10); }
+function escHM(m) { m = Math.round(m); m = ((m % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; }
+function escHh(m) { m = Math.max(0, Math.round(m)); return `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`; }
+function escDurDe(de, para) { const P = escParD(), k = escTrjK(de, para), a = Number(P.min[k]), b = Number(P.max[k]); if (!(a > 0) && !(b > 0)) return null; const mn = a > 0 ? a : b, mx = b > 0 ? Math.max(b, mn) : mn; return { mn, mx, md: (mn + mx) / 2 }; }
+{ const v0 = escViagens; escViagens = function (iso) { return ESC._vc[iso] || (ESC._vc[iso] = v0(iso)); }; window.escViagens = escViagens; }
+{ const c0 = escCarregar; escCarregar = async function () { ESC._vc = {}; const r = await c0.apply(this, arguments); ESC.par = null; const it = (ESC._itens || []).find(x => x.Title === "parametros"); if (it) { try { const v = JSON.parse(it.Dados || "{}"); if (v && typeof v === "object") ESC.par = v; } catch (e) {} } escParD(); return r; }; window.escCarregar = escCarregar; }
+{ const p0 = paintGar; paintGar = function () { ESC._vc = {}; const r = p0.apply(this, arguments); const body = $("garBody"); if (body && ESC.tab === "gar") gar2Ligar(body); return r; }; window.paintGar = paintGar; }
+/* ---- o dia de um motorista: saídas e escoteiros em ordem, jornada e alertas ---- */
+function escItens(id, iso) {
+  const d = escD(), t = escDoMot(id, iso).map(x => ({ h: x.h, de: x.fret ? "" : x.de, para: x.fret ? "" : x.para, fret: x.fret, k: x.k, lin: x.lin, dur: escDurDe(x.fret ? "Fretamento" : x.de, x.para), x }));
+  const es = id === ESC_SEM ? [] : ((d.e[iso] || {})[id] || []).map((e, i) => { const p = String(e.t || "").split(" → "); return { h: e.h, de: p[0] || "", para: p[1] || "", esc: 1, i, dur: escDurDe(p[0], p[1]) }; });
+  return t.concat(es).sort((a, b) => a.h.localeCompare(b.h) || (a.esc ? 1 : 0) - (b.esc ? 1 : 0));
+}
+function escPar2(a, b, quem) {   /* alertas entre duas saídas seguidas (do motorista ou do carro) */
+  const al = [], ini = escMin(b.h);
+  if (a.dur) { const melhor = escMin(a.h) + a.dur.mn, pior = escMin(a.h) + a.dur.mx;
+    if (ini < melhor) al.push({ g: 2, t: `Não dá tempo: a saída das ${a.h} chega por volta das ${escHM(melhor)}, no melhor caso, e a seguinte sai às ${b.h}.` });
+    else if (ini < pior) al.push({ g: 1, t: `Apertado: a saída das ${a.h} pode chegar até ${escHM(pior)} e a seguinte sai às ${b.h}.` }); }
+  if (a.para && b.de && a.para !== b.de) al.push({ g: 2, t: `${quem} termina em ${a.para} e a saída das ${b.h} é de ${b.de}: falta o Escoteiro.` });
+  return al;
+}
+function escJornada(id, iso) {
+  const it = escItens(id, iso); if (!it.length) return null; const P = escParD(), al = [], ints = [];
+  for (let i = 0; i + 1 < it.length; i++) { const a = it[i], b = it[i + 1]; escPar2(a, b, "O motorista").forEach(x => al.push(x)); if (a.dur) { const fim = escMin(a.h) + a.dur.md; if (escMin(b.h) - fim >= Number(P.intMin)) ints.push([fim, escMin(b.h)]); } }
+  const semDur = it.some(x => !x.dur), ent = escMin(it[0].h), u = it[it.length - 1], sai = u.dur ? escMin(u.h) + u.dur.md : null;
+  const ef = semDur ? null : sai - ent - ints.reduce((s, x) => s + x[1] - x[0], 0);
+  if (ef != null && Number(P.jorMax) > 0 && ef > Number(P.jorMax) * 60) al.push({ g: 2, t: `Trabalho efetivo de ${escHh(ef)}, acima do limite de ${P.jorMax} h.` });
+  return { it, ent, sai, ints, ef, al, semDur };
+}
+function escCarLog(n, iso) {
+  const t = escDoCar(n, iso).map(x => ({ h: x.h, de: x.fret ? "" : x.de, para: x.fret ? "" : x.para, dur: escDurDe(x.fret ? "Fretamento" : x.de, x.para) })), es = Object.values(escD().e[iso] || {}).reduce((a, l) => a.concat(l || []), []), al = [];
+  for (let i = 0; i + 1 < t.length; i++) { const a = t[i], b = t[i + 1]; escPar2(a, b, "O carro").forEach(x => { if (/falta o Escoteiro/.test(x.t) && es.some(e => e.t === `${a.para} → ${b.de}` && e.h >= a.h && e.h <= b.h)) return; al.push(x); }); }
+  return al;
+}
+function escAlCls(al) { return al.some(x => x.g === 2) ? " al2" : al.length ? " al1" : ""; }
+/* ---- cartão de uma saída ---- */
+function escChip(tipo, iso, x, ed) {
+  const a = escAl(iso, x.k) || {}, cars = ESC._cs || (ESC._cs = new Set(escVeics().map(v => v.n))), car = a.v && cars.has(String(a.v)) && !escMan(String(a.v), iso) ? String(a.v) : "", mn = a.m ? escMotNome(a.m) : "";
+  const s = ESC.sel, sel = s && s.k === x.k && s.d === iso && s.t === tipo ? " sel" : "", falta = tipo === "mot" ? !car : !mn, selo = tipo === "mot" ? car : (mn ? mn.split(/\s+/)[0] : "");
+  return `<span class="esc-ch ${x.fret ? "fr" : x.para === "Macaé" ? "ida" : "vol"}${falta ? " nc" : ""}${sel}" data-k="${esc(x.k)}" ${ed ? 'draggable="true"' : ""} role="button" tabindex="0" title="${esc(`${x.h} · ${x.fret ? "Fretamento" : `${x.de} → ${x.para}`}${x.fret ? "" : " · " + x.lin} · ${car ? "Carro " + car : "sem carro"} · ${mn || "sem motorista"}`)}"><b>${esc(x.h)}</b><i>${esc(x.fret ? "Fretamento" : "→ " + x.para)}</i>${selo ? `<u>${esc(selo)}</u>` : ""}</span>`;
+}
+function escLegenda(tipo) { return `<div class="esc-lgd"><span><i class="ida"></i>Sentido Macaé</span><span><i class="vol"></i>Saindo de Macaé</span><span><i class="fr"></i>Fretamento</span><span><i class="es"></i>Escoteiro</span><span><i class="nc"></i>${tipo === "mot" ? "Saída sem Carro" : "Saída sem Motorista"}</span><span><i class="a1"></i>Horário Apertado</span><span><i class="a2"></i>Logística Inviável</span></div>`; }
+function escParFalta() { const P = escParD(); return [0, 1].some(i => !(Number(P.min[ESC_TRJ[i]]) > 0 || Number(P.max[ESC_TRJ[i]]) > 0)); }
+/* ---- Motoristas ---- */
+escMotHtml = function () {
+  const dias = escDias(), mots = escMots(), d = escD(), ed = escEdita(); ESC._cs = null;
+  if (!mots.length) return `<div class="cap-empty"><h3>Nenhum motorista no cadastro</h3><p>A escala usa os funcionários com cargo "Motorista" de Recursos Humanos › Funcionários.</p></div>`;
+  let nSem = 0, nSemCar = 0, nA1 = 0, nA2 = 0, nAf = 0;
+  const tot = dias.map(iso => escViagens(iso).length), falta = dias.map(iso => { const n = escDoMot(ESC_SEM, iso).length; nSem += n; nSemCar += escDoCar(ESC_SEM, iso).length; return n; });
+  const pool = dias.map(iso => { const t = escDoMot(ESC_SEM, iso); return `<div class="esc-cel pool${t.length ? "" : " ok"}" ${escCelAttr("mot", ESC_SEM, iso, false)}>${t.length ? t.map(x => escChip("mot", iso, x, ed)).join("") : "<small>Tudo Coberto</small>"}</div>`; }).join("");
+  const linha = m => { let sem = 0, temEf = false;
+    const cels = dias.map(iso => { const t = escDoMot(m.id, iso), st = escSt(m.id, iso), sel = escSelCls("mot", m.id, iso), j = escJornada(m.id, iso);
+      if (j) { j.al.forEach(x => { if (x.g === 2) nA2++; else nA1++; }); if (j.ef != null) { sem += j.ef; temEf = true; }
+        const chips = j.it.map(x => x.esc ? `<span class="esc-ch es" title="${esc(`${x.h} · Escoteiro · ${x.de} → ${x.para}`)}"><b>${esc(x.h)} · Escoteiro</b><i>${esc("→ " + x.para)}</i></span>` : escChip("mot", iso, x.x, ed)).join("");
+        return `<div class="esc-cel tr${escAlCls(j.al)}${sel}" data-tem="${t.length ? 1 : 0}" ${escCelAttr("mot", m.id, iso, !!t.length)} title="${esc(j.al.map(x => x.t).join("\n"))}">${chips}<span class="esc-jr">${j.ef != null ? `${esc(escHM(j.ent))} às ${esc(escHM(j.sai))} · Efetivo ${esc(escHh(j.ef))}` : `${t.length} ${t.length === 1 ? "saída" : "saídas"}`}</span>${j.al.length ? `<span class="esc-ja">${j.al.length} ${j.al.length === 1 ? "alerta" : "alertas"}</span>` : ""}</div>`; }
+      if (st.charAt(0) === "X") { if (iso === dias[0]) nAf++; return `<div class="esc-cel x${sel}" ${escCelAttr("mot", m.id, iso, false)}><small>${esc(st.slice(2) || "Afastado")}</small></div>`; }
+      if (st === "F") return `<div class="esc-cel f${sel}" ${escCelAttr("mot", m.id, iso, false)}><b>Folga</b></div>`;
+      return `<div class="esc-cel l${sel}" ${escCelAttr("mot", m.id, iso, false)}><small>Livre</small></div>`; }).join("");
+    return `<div class="esc-who"><b>${esc(escNomeCurto(m.nome))}</b><span>${d.fixo.includes(m.id) ? "Fixo neste Bloco" : "Rodízio"}</span>${temEf ? `<span class="hs">${esc(escHh(sem))} na Semana</span>` : ""}</div>${cels}`; };
+  const linhas = mots.map(linha).join("");
+  return `<div class="esc-chips"><span class="pill ${nSem ? "st-vencido" : "st-pago"}"><i></i>${nSem} saída(s) sem motorista</span><span class="pill ${nSemCar ? "st-vencido" : "st-pago"}"><i></i>${nSemCar} saída(s) sem carro</span><span class="pill ${nA2 ? "st-vencido" : "st-pago"}"><i></i>${nA2} problema(s) de logística</span><span class="pill ${nA1 ? "st-pendente" : "st-pago"}"><i></i>${nA1} horário(s) apertado(s)</span><span class="pill st-pendente"><i></i>${nAf} afastado(s)</span>${ed ? `<button class="btn sm" onclick="escParAbrir()">Parâmetros da Escala</button>` : ""}</div>
+    ${escParFalta() ? `<div class="md217-av">Informe o tempo de viagem em "Parâmetros da Escala" para o sistema conferir a jornada e a logística.</div>` : ""}
+    <p class="esc-dica c">Arraste um horário de "Saídas Disponíveis" para o motorista, no mesmo dia. Também dá para clicar no horário e depois na casa do motorista. Clicar na faixa cinza da casa (horário e trabalho efetivo) abre o quadro do dia.</p>${escLegenda("mot")}
+    <div class="esc-rol"><div class="esc-gd h"><div></div>${dias.map((iso, i) => `<div class="esc-dh ${falta[i] ? "wa" : "ok"}${iso === todayISO() ? " hj" : ""}"><b>${esc(escDiaRot(iso))}</b><span>${tot[i]} ${tot[i] === 1 ? "saída" : "saídas"} · ${falta[i] ? `${falta[i]} sem motorista` : "tudo coberto"}</span></div>`).join("")}
+      <div class="esc-who tr"><b>Saídas Disponíveis</b><span>Um Horário por Vez</span></div>${pool}${linhas}</div></div>${escDetHtml()}`;
+};
+escDetHtml = function () {
+  const s = ESC.sel, ed = escEdita();
+  if (!s || s.t !== "mot") return `<div class="esc-det"><h3>Quadro do Dia</h3><p>Clique na casa de um motorista para ver o dia dele: horário, chegada estimada, linha, sentido, origem, destino e carro, com entrada, intervalo, saída e trabalho efetivo.</p></div>`;
+  const veics = escVeics().filter(v => !escMan(v.n, s.d)), mots = escMots(), d = escD();
+  const selCar = x => ed ? `<select class="lanc-in lanc-sel" onchange="escSet(${jsArg(s.d)}, ${jsArg(x.k)}, 'v', this.value)" aria-label="Carro"><option value="">Sem carro</option>${veics.map(v => `<option ${(escAl(s.d, x.k) || {}).v === v.n ? "selected" : ""}>${esc(v.n)}</option>`).join("")}</select>` : esc((escAl(s.d, x.k) || {}).v || "Sem carro");
+  const selMot = x => ed ? `<select class="lanc-in lanc-sel" onchange="escSet(${jsArg(s.d)}, ${jsArg(x.k)}, 'm', this.value)" aria-label="Motorista"><option value="">Sem motorista</option>${mots.map(m => `<option value="${esc(m.id)}" ${String((escAl(s.d, x.k) || {}).m) === m.id ? "selected" : ""}>${esc(escNomeCurto(m.nome))}</option>`).join("")}</select>` : esc(escMotNome((escAl(s.d, x.k) || {}).m) || "Sem motorista");
+  const cheg = x => x.dur ? `${escHM(escMin(x.h) + x.dur.mn)} a ${escHM(escMin(x.h) + x.dur.mx)}` : "—";
+  if (s.k) { const x = escViagens(s.d).find(y => y.k === s.k); if (!x) return ""; const dur = escDurDe(x.fret ? "Fretamento" : x.de, x.para);
+    return `<div class="esc-det"><h3>Saída das ${esc(x.h)} · ${esc(x.fret ? "Fretamento" : `${x.de} → ${x.para}`)} · ${esc(escDiaRot(s.d))}</h3><p>${ed ? `Clique agora na casa do motorista, na coluna de ${esc(escDiaRot(s.d))}, ou escolha aqui.` : ""} ${x.fret ? "" : esc(x.lin) + " · "}Chegada estimada: ${esc(cheg({ h: x.h, dur }))}.</p><div class="esc-leg"><span>Motorista</span>${selMot(x)}<span>Carro</span>${selCar(x)}</div></div>`; }
+  if (s.r === ESC_SEM) return "";
+  const j = escJornada(s.r, s.d), t = escDoMot(s.r, s.d), fixo = d.fixo.includes(s.r), st = escSt(s.r, s.d);
+  const rows = j ? j.it.map(x => x.esc ? `<tr class="e"><td><b>${esc(x.h)}</b></td><td>${esc(cheg(x))}</td><td>—</td><td>Escoteiro</td><td>${esc(x.de)}</td><td>${esc(x.para)}</td><td>—</td><td>${ed ? `<button class="btn sm ghost" onclick="escEscDel(${x.i})">Remover</button>` : ""}</td></tr>`
+    : `<tr><td><b>${esc(x.h)}</b></td><td>${esc(cheg(x))}</td><td>${esc(x.fret ? "Fretamento" : x.lin)}</td><td>${x.fret ? "—" : x.para === "Macaé" ? "Ida" : "Volta"}</td><td>${esc(x.de || "—")}</td><td>${esc(x.para || "—")}</td><td>${selCar(x)}</td><td>${selMot(x)}</td></tr>`).join("") : "";
+  const kp = j ? `<div class="esc-jk"><div><small>Entrada</small><b>${esc(escHM(j.ent))}</b></div><div><small>Intervalo</small><b>${j.ints.length ? j.ints.map(i => `${esc(escHM(i[0]))} às ${esc(escHM(i[1]))}`).join(" · ") : "—"}</b></div><div><small>Saída Estimada</small><b>${j.sai != null ? esc(escHM(j.sai)) : "—"}</b></div><div><small>Trabalho Efetivo</small><b>${j.ef != null ? esc(escHh(j.ef)) : "—"}</b></div></div>` : "";
+  return `<div class="esc-det"><h3>${esc(escMotNome(s.r))} · ${esc(escDiaRot(s.d))}</h3><p>${s.mover ? `<b>Clique agora na casa de destino para mover o dia todo.</b>` : j ? `${t.length} ${t.length === 1 ? "saída" : "saídas"} neste dia.` : st === "F" ? "Folga." : st.charAt(0) === "X" ? esc(st.slice(2)) + "." : "Sem viagens neste dia."}</p>${kp}
+    ${j && j.al.length ? `<div class="esc-als">${j.al.map(x => `<div class="${x.g === 2 ? "g2" : "g1"}">${esc(x.t)}</div>`).join("")}</div>` : ""}
+    ${rows ? `<div class="table-wrap"><table class="esc-tb"><thead><tr><th>Horário</th><th>Chegada Estimada</th><th>Linha</th><th>Sentido</th><th>Origem</th><th>Destino</th><th>Carro</th><th>Motorista</th></tr></thead><tbody>${rows}</tbody></table></div>` : ""}
+    ${ed ? `<div class="esc-bts">${t.length ? `<button class="btn sm" onclick="escMoverDia()">Mover o Dia Todo</button>` : ""}<button class="btn sm" onclick="escEscAdd()">Adicionar Escoteiro</button><button class="btn sm" onclick="escStatus('F')">Marcar Folga</button><button class="btn sm" onclick="escStatus('X:Férias')">Marcar Férias</button><button class="btn sm" onclick="escStatus('X:Atestado')">Marcar Atestado</button><button class="btn sm" onclick="escStatus('')">Deixar Livre</button><button class="btn sm ${fixo ? "primary" : ""}" onclick="escFixo()">${fixo ? "Fixo neste Bloco" : "Fixar neste Bloco"}</button></div>` : ""}</div>`;
+};
+window.escMoverDia = () => { const s = ESC.sel; if (!s || s.k || !escEdita()) return; s.mover = true; paintGar(); };
+/* mover UMA saída para outro motorista (ou carro), no mesmo dia */
+async function escMoverUma(a, b) {
+  if (!escEdita()) { toast("Seu acesso à Escala é só de leitura."); return; }
+  ESC.sel = null; const mot = a.t === "mot", t = escViagens(a.d).find(x => x.k === a.k);
+  if (!t || a.r === b.r && a.d === b.d) { paintGar(); return; }
+  if (a.d !== b.d) { toast(`A saída das ${t.h} é de ${escDiaRot(a.d)}: solte na mesma coluna.`, 6000); paintGar(); return; }
+  const nome = r => r === ESC_SEM ? (mot ? "Saídas Disponíveis" : "Sem Carro") : mot ? escMotNome(r) : "Carro " + r;
+  if (mot && b.r !== ESC_SEM && escSt(b.r, b.d).charAt(0) === "X") { toast(`${escMotNome(b.r)} está afastado (${escSt(b.r, b.d).slice(2)}) em ${escDiaRot(b.d)}: não recebe escala.`, 7000); paintGar(); return; }
+  if (!mot && b.r !== ESC_SEM && escMan(b.r, b.d)) { toast(`Carro ${b.r} está em manutenção em ${escDiaRot(b.d)}: não recebe viagem.`, 7000); paintGar(); return; }
+  if (b.r !== ESC_SEM && (mot ? escDoMot : escDoCar)(b.r, b.d).some(x => x.h === t.h && x.k !== t.k)) { toast(`${nome(b.r)} já tem uma saída às ${t.h} em ${escDiaRot(b.d)}.`, 7000); paintGar(); return; }
+  escAl(a.d, a.k, true)[mot ? "m" : "v"] = b.r === ESC_SEM ? "" : b.r;
+  if (mot && b.r !== ESC_SEM && escSt(b.r, b.d) === "F") delete escD().s[b.d][b.r];
+  await escGravar(`saída ${t.h} de ${fmtDate(a.d)}: ${nome(b.r)}`); toast(`Saída das ${t.h}: ${nome(b.r)}.`, 4000); paintGar();
+}
+window.escMoverUma = escMoverUma;
+escLigar = function (body) {
+  body.querySelectorAll(".esc-ch[data-k]").forEach(ch => { const c = ch.closest("[data-esc]"); if (!c) return; const p = { t: c.dataset.esc, r: c.dataset.r, d: c.dataset.d, k: ch.dataset.k };
+    ch.addEventListener("click", ev => { ev.stopPropagation(); const s = ESC.sel; ESC.sel = s && s.k === p.k && s.d === p.d && s.t === p.t ? null : Object.assign({ mover: escEdita() }, p); paintGar(); });
+    if (ch.draggable) ch.addEventListener("dragstart", ev => { ev.stopPropagation(); ESC.arr = p; try { ev.dataTransfer.setData("text/plain", p.k); ev.dataTransfer.effectAllowed = "move"; } catch (e) {} }); });
+  body.querySelectorAll("[data-esc]").forEach(el => { const p = { t: el.dataset.esc, r: el.dataset.r, d: el.dataset.d }, tem = el.dataset.tem === "1";
+    el.addEventListener("click", () => { const s = ESC.sel;
+      if (s && s.t === p.t && s.mover) { (s.k ? escMoverUma : escMover)(s, p); return; }
+      if (p.r === ESC_SEM) return;
+      if (p.t === "vei") { if (!tem) escManAlternar(p.r, p.d); return; }
+      ESC.sel = Object.assign({ mover: false }, p); paintGar(); });
+    if (el.draggable) el.addEventListener("dragstart", ev => { ESC.arr = p; try { ev.dataTransfer.setData("text/plain", p.r); ev.dataTransfer.effectAllowed = "move"; } catch (e) {} });
+    el.addEventListener("dragover", ev => { if (ESC.arr && ESC.arr.t === p.t) ev.preventDefault(); });
+    el.addEventListener("drop", ev => { ev.preventDefault(); const a = ESC.arr; ESC.arr = null; if (a && a.t === p.t) (a.k ? escMoverUma : escMover)(a, p); }); });
+};
+/* ---- Veículos ---- */
+escVeiHtml = function () {
+  const dias = escDias(), vs = escVeics(), ed = escEdita(); ESC._cs = null; let nSem = 0, nA1 = 0, nA2 = 0;
+  if (!vs.length) return `<div class="cap-empty"><h3>Nenhum veículo no cadastro</h3><p>A escala usa os carros de Operacional › Frota › Veículos.</p></div>`;
+  const falta = dias.map(iso => { const n = escDoCar(ESC_SEM, iso).length; nSem += n; return n; }), nMan = vs.filter(v => dias.some(iso => escMan(v.n, iso))).length; let nPar = 0;
+  const pool = dias.map(iso => { const t = escDoCar(ESC_SEM, iso); return `<div class="esc-cel pool${t.length ? "" : " ok"}" ${escCelAttr("vei", ESC_SEM, iso, false)}>${t.length ? t.map(x => escChip("vei", iso, x, ed)).join("") : "<small>Tudo com Carro</small>"}</div>`; }).join("");
+  const linhas = vs.map(v => { const man = dias.some(iso => escMan(v.n, iso)); let usa = 0;
+    const cels = dias.map(iso => { const t = escDoCar(v.n, iso);
+      if (escMan(v.n, iso)) return `<div class="esc-cel x man" ${escCelAttr("vei", v.n, iso, false)}><b>Manutenção</b></div>`;
+      if (t.length) { usa++; const al = escCarLog(v.n, iso); al.forEach(x => { if (x.g === 2) nA2++; else nA1++; });
+        return `<div class="esc-cel tr${escAlCls(al)}" data-tem="1" ${escCelAttr("vei", v.n, iso, true)} title="${esc(al.map(x => x.t).join("\n"))}">${t.map(x => escChip("vei", iso, x, ed)).join("")}<span class="esc-jr">${t.length} ${t.length === 1 ? "saída" : "saídas"} · ${esc(escFaixa(t))}</span>${al.length ? `<span class="esc-ja">${al.length} ${al.length === 1 ? "alerta" : "alertas"}</span>` : ""}</div>`; }
+      return `<div class="esc-cel l" ${escCelAttr("vei", v.n, iso, false)}><small>Disponível</small></div>`; }).join("");
+    if (!usa && !man) nPar++;
+    return `<div class="esc-who${man ? " man" : ""}">${ESC_BUS}<b>Carro ${esc(v.n)}</b><span>${man ? "Manutenção" : usa ? "Operante" : "Parado na Semana"}</span></div>${cels}`; }).join("");
+  return `<div class="esc-chips"><span class="pill ${nSem ? "st-vencido" : "st-pago"}"><i></i>${nSem} saída(s) sem carro</span><span class="pill st-pago"><i></i>${vs.length - nMan} carro(s) operante(s)</span><span class="pill ${nPar ? "st-pendente" : "st-pago"}"><i></i>${nPar} carro(s) parado(s) na semana</span><span class="pill st-vencido"><i></i>${nMan} em manutenção na semana</span><span class="pill ${nA2 ? "st-vencido" : "st-pago"}"><i></i>${nA2} problema(s) de logística</span><span class="pill ${nA1 ? "st-pendente" : "st-pago"}"><i></i>${nA1} horário(s) apertado(s)</span></div>
+    <p class="esc-dica c">Arraste um horário de "Saídas sem Carro" para o carro, no mesmo dia. Arrastar a casa inteira troca todas as viagens do carro. Clique numa casa "Disponível" para marcar manutenção naquele dia.</p>${escLegenda("vei")}
+    <div class="esc-rol"><div class="esc-gd h"><div></div>${dias.map((iso, i) => `<div class="esc-dh ${falta[i] ? "wa" : "ok"}${iso === todayISO() ? " hj" : ""}"><b>${esc(escDiaRot(iso))}</b><span>${falta[i] ? `${falta[i]} sem carro` : "Tudo com Carro"}</span></div>`).join("")}
+      <div class="esc-who tr"><b>Saídas sem Carro</b><span>Um Horário por Vez</span></div>${pool}${linhas}</div></div>${ESC.sel && ESC.sel.t === "vei" && ESC.sel.k ? (() => { const s = ESC.sel, x = escViagens(s.d).find(y => y.k === s.k); return x ? `<div class="esc-det"><h3>Saída das ${esc(x.h)} · ${esc(x.fret ? "Fretamento" : `${x.de} → ${x.para}`)} · ${esc(escDiaRot(s.d))}</h3><p>Clique agora na casa do carro, na coluna de ${esc(escDiaRot(s.d))}.</p></div>` : ""; })() : ""}`;
+};
+/* ---- Dia a Dia: Grade de Operação (formato da GlobalBus) ---- */
+{ const d0 = escDiaHtml; escDiaHtml = function () {
+    const html = d0.apply(this, arguments), iso = escDias()[ESC.dia], vs = escViagens(iso); if (!vs.length) return html;
+    const cars = new Set(escVeics().map(v => v.n)), mots = escMots();
+    const rows = vs.map(t => { const a = escAl(iso, t.k) || {}, m = mots.find(x => x.id === String(a.m)), v = a.v && cars.has(String(a.v)) && !escMan(String(a.v), iso) ? String(a.v) : "", dur = escDurDe(t.fret ? "Fretamento" : t.de, t.para);
+      return `<tr class="p${!m || !v ? " er" : ""}" onclick="escSaida(${jsArg(t.k)})"><td><b>${esc(t.h)}</b></td><td>${dur ? `${esc(escHM(escMin(t.h) + dur.mn))} a ${esc(escHM(escMin(t.h) + dur.mx))}` : "—"}</td><td>${esc(t.fret ? "Fretamento" : t.lin)}</td><td>${t.fret ? "—" : t.para === "Macaé" ? "Ida" : "Volta"}</td><td>${esc(t.fret ? "—" : t.de)}</td><td>${esc(t.fret ? "—" : t.para)}</td><td class="${v ? "" : "esc-falta"}">${esc(v || "Sem carro")}</td><td class="${m ? "" : "esc-falta"}">${esc(m ? escNomeCurto(m.nome) : "Sem motorista")}</td></tr>`; }).join("");
+    return html + `<section class="cap-card esc-lane"><div class="esc-rt"><b>Grade de Operação · ${esc(escDiaRot(iso))}</b><span class="pill st-neutro">${vs.length} ${vs.length === 1 ? "partida" : "partidas"}</span></div><div class="table-wrap"><table class="esc-tb" id="escGrade"><thead><tr><th>Partida Prevista</th><th>Chegada Estimada</th><th>Linha</th><th>Sentido</th><th>Origem</th><th>Destino</th><th>Veículo</th><th>Motorista</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  }; window.escDiaHtml = escDiaHtml; }
+/* ---- parâmetros ---- */
+window.escParAbrir = async () => {
+  if (!escEdita()) return; const P = escParD();
+  const v = await erpConfirmar({ titulo: "Parâmetros da Escala", html: `<p>O tempo de viagem serve para estimar a chegada, a jornada e avisar quando a saída seguinte fica inviável ou apertada. De fábrica: Conceição de Macabu ↔ Macaé de 1h05 (viagem prevista na GlobalBus) a 1h30, e Santa Maria Madalena ↔ Macaé de 2h a 2h50. Ajuste ao que a operação pratica.</p>
+    <div class="form-grid">${ESC_TRJ.map((t, i) => `<div class="field"><label>${esc(t)} · Mínimo (min)</label><input class="lanc-in" type="number" min="0" max="900" data-cf="a${i}" value="${esc(P.min[t] || "")}"></div><div class="field"><label>${esc(t)} · Máximo (min)</label><input class="lanc-in" type="number" min="0" max="900" data-cf="b${i}" value="${esc(P.max[t] || "")}"></div>`).join("")}
+    <div class="field"><label>Parada que Conta como Intervalo (min)</label><input class="lanc-in" type="number" min="1" max="600" data-cf="im" value="${esc(P.intMin)}"></div><div class="field"><label>Limite de Trabalho Efetivo por Dia (horas)</label><input class="lanc-in" type="number" min="0" max="24" step="0.5" data-cf="jm" value="${esc(P.jorMax || "")}" placeholder="Sem limite"></div></div>`, sim: "Gravar",
+    validar: c => ESC_TRJ.some((t, i) => Number(c["a" + i]) > 0 && Number(c["b" + i]) > 0 && Number(c["a" + i]) > Number(c["b" + i])) ? "O mínimo não pode ser maior que o máximo." : "" });
+  if (!v || typeof v !== "object") return; const n = { min: {}, max: {}, intMin: Number(v.im) > 0 ? Number(v.im) : 60, jorMax: Number(v.jm) > 0 ? Number(v.jm) : "" };
+  ESC_TRJ.forEach((t, i) => { if (Number(v["a" + i]) > 0) n.min[t] = Number(v["a" + i]); if (Number(v["b" + i]) > 0) n.max[t] = Number(v["b" + i]); });
+  const f = { Dados: JSON.stringify(n), Situacao: "Rascunho" }, it = (ESC._itens || []).find(x => x.Title === "parametros");
+  try { if (it) { await SP.update(ESC.site.id, ESC.list.id, it._id, f); Object.assign(it, f); } else { const r = await SP.create(ESC.site.id, ESC.list.id, Object.assign({ Title: "parametros" }, f)); (ESC._itens = ESC._itens || []).push(Object.assign({ _id: String(r.id), Title: "parametros" }, f)); }
+    ESC.par = n; toast("Parâmetros gravados."); } catch (e) { toast("Não foi possível gravar os parâmetros: " + e.message, 9000); }
+  paintGar();
+};
+/* =====================  GARAGENS  ===================== */
+const GAR2 = { sel: null, arr: null };
+function gar2Ini(n) { return esc(garIniciais(n)); }
+function gar2T(t) { const m = String(t).match(/\d\d:\d\d/g) || []; return t === "Folga" ? { c: "f", r: "Folga", n: "Folga" } : t === GAR_TURNOS_CM[0] ? { c: "m", r: m[0] || "", n: "Manhã" } : { c: "t", r: m[0] || "", n: "Tarde" }; }
+garEscalaCMHtml = function (edita) {
+  const g = "Conceição de Macabu", reg = garEscMes(g).filter(x => GAR_TURNOS_CM.includes(x.Turno) && x.Funcionario), dias = diasDoMes(GAR_STATE.mes), eq = garEquipe(g), nomes = eq.map(p => p.Title);
+  reg.forEach(x => { if (!nomes.some(n => normName(n) === normName(x.Funcionario))) nomes.push(x.Funcionario); });
+  const tit = `<div class="cap-card-h gar-h"><h3>Escala Conceição de Macabu – ${esc(garMesTit(GAR_STATE.mes))}</h3><span class="grow"></span><h3 class="gar-h-dir">Todos os Dias</h3></div>`;
+  if (!nomes.length) return `<div class="cap-card gar2">${tit}<p class="cap-muted">Cadastre a equipe da garagem (botão Equipe) ou importe a planilha.</p></div>`;
+  const de = (n, d) => reg.find(x => x.Data === d && normName(x.Funcionario) === normName(n)) || null, hoje = todayISO();
+  let semCob = 0, curto = 0; dias.forEach(d => { if ([0, 1].some(i => !reg.some(x => x.Data === d && x.Turno === GAR_TURNOS_CM[i]))) semCob++; });
+  const linhas = nomes.map(n => { const c = { m: 0, t: 0, f: 0 };
+    const cels = dias.map((d, i) => { const x = de(n, d), L = garLinhaDia(d, g), s = GAR2.sel, sel = s && s.n === n && s.d === d ? " sel" : "";
+      if (x && x.Turno === GAR_TURNOS_CM[1]) { const am = dias[i + 1] && de(n, dias[i + 1]); if (am && am.Turno === GAR_TURNOS_CM[0]) curto++; }
+      if (!x) return `<div class="gar2-c v${L.fds || L.fer ? " fds" : ""}${d === hoje ? " hj" : ""}${sel}" data-g2n="${esc(n)}" data-g2d="${d}"></div>`;
+      const T = gar2T(x.Turno); c[T.c]++;
+      return `<div class="gar2-c ${T.c}${d === hoje ? " hj" : ""}${sel}" data-g2n="${esc(n)}" data-g2d="${d}" data-g2t="${esc(x.Turno)}" ${edita ? 'draggable="true"' : ""} title="${esc(`${n} · ${fmtDate(d)} · ${x.Turno}${x.Observacoes ? " · " + x.Observacoes : ""}`)}">${esc(T.r)}</div>`; }).join("");
+    return `<div class="gar2-w"><span class="av">${gar2Ini(n)}</span><b>${esc(n)}</b><small>${c.m} Manhãs · ${c.t} Tardes · ${c.f} Folgas</small></div>${cels}`; }).join("");
+  const hj = dias.includes(hoje) ? GAR_TURNOS_CM.map(t => { const x = reg.find(y => y.Data === hoje && y.Turno === t), T = gar2T(t); return `<div class="gar2-hj ${T.c}"><small>${esc(T.n)}${t === "Folga" ? "" : " · " + esc(t)}</small><b>${esc(x ? x.Funcionario : "Ninguém")}</b></div>`; }).join("") : "";
+  return `<div class="cap-card gar2">${tit}
+    <div class="esc-chips"><span class="pill ${reg.length ? "st-pago" : "st-pendente"}"><i></i>${reg.length ? `${reg.length} turno(s) definidos` : "Mês em branco · use Gerar Mês"}</span><span class="pill ${semCob ? "st-vencido" : "st-pago"}"><i></i>${semCob} dia(s) sem cobertura completa</span><span class="pill ${curto ? "st-pendente" : "st-pago"}"><i></i>${curto} vez(es) Tarde seguida de Manhã</span></div>
+    ${hj ? `<div class="gar2-hjs"><span>Hoje · ${esc(fmtDate(hoje))}</span>${hj}</div>` : ""}
+    <div class="esc-lgd"><span><i class="ida"></i>Manhã · ${esc(GAR_TURNOS_CM[0])}</span><span><i class="vol"></i>Tarde · ${esc(GAR_TURNOS_CM[1])}</span><span><i class="fo"></i>Folga</span></div>
+    ${edita ? `<p class="esc-dica c">Arraste uma casa sobre a de outra pessoa no mesmo dia para trocar os turnos. Também dá para clicar numa casa e depois na outra. Duplo clique edita o lançamento.</p>` : ""}
+    <div class="esc-rol"><div class="gar2-gd" id="garCM" style="grid-template-columns:236px repeat(${dias.length},minmax(42px,1fr));min-width:${236 + dias.length * 45}px"><div></div>${dias.map(d => { const L = garLinhaDia(d, g); return `<div class="gar2-d${L.fds || L.fer ? " fds" : ""}${d === hoje ? " hj" : ""}" title="${esc(L.fer || "")}"><small>${DIAS_SEMANA[L.dt.getDay()]}</small><b>${d.slice(8)}</b></div>`; }).join("")}${linhas}</div></div></div>`;
+};
+garEscalaMacaeHtml = function (edita) {
+  const g = "Macaé", eq = garEquipe(g), reg = garEscMes(g).filter(x => x.Turno === "Plantão" && x.Funcionario), hoje = todayISO();
+  const X = h => { const m = String(h || "").match(/(\d\d):(\d\d)/); return m ? +m[1] * 60 + +m[2] : null; }, pc = v => Math.max(0, Math.min(100, (v - 300) / (1380 - 300) * 100));   /* régua das 05h às 23h */
+  const barra = p => { const a = X(p.Entrada), b = X(p.Saida), it = String(p.Intervalo || "").split("/"), i1 = X(it[0]), i2 = X(it[1]); if (a == null || b == null) return ""; const seg = i1 != null && i2 != null && i1 > a && i2 < b ? [[a, i1], [i2, b]] : [[a, b]]; return `<div class="gar2-bar" aria-hidden="true">${seg.map(s => `<i style="left:${pc(s[0]).toFixed(1)}%;width:${(pc(s[1]) - pc(s[0])).toFixed(1)}%"></i>`).join("")}</div>`; };
+  const tit = (dir) => `<div class="cap-card-h gar-h"><h3>Escala Macaé – ${esc(garMesTit(GAR_STATE.mes))}</h3><span class="grow"></span><h3 class="gar-h-dir">${dir}</h3></div>`;
+  const fixa = eq.length ? `<div class="cap-card gar2">${tit("Segunda a Sexta")}<div class="esc-chips"><span class="pill st-pago"><i></i>${eq.length} na equipe</span><span class="pill st-neutro">Régua: 05h às 23h</span>${edita ? `<span class="esc-dica">Duplo clique no cartão para editar.</span>` : ""}</div>
+      <div class="gar2-eqs" id="garFixa">${eq.slice().sort((a, b) => String(a.Entrada || "99").localeCompare(String(b.Entrada || "99")) || Number(a.Ordem || 0) - Number(b.Ordem || 0)).map(p => `<div class="gar2-p" ${edita ? `ondblclick="garEqForm(${jsArg(p._id)})"` : ""}><span class="av">${gar2Ini(p.Title)}</span><b>${esc(p.Title)}</b><small>${esc(p.Funcao || "—")}</small><strong>${esc(p.Entrada || "—")} às ${esc(p.Saida || "—")}</strong>${barra(p)}<small>Intervalo ${esc(p.Intervalo || "—")}</small>${p.Equipe ? `<span class="gar-eq">Equipe ${esc(p.Equipe)}</span>` : `<span class="gar2-se">Sem Plantão</span>`}</div>`).join("")}</div></div>`
+    : `<div class="cap-card gar2">${tit("Segunda a Sexta")}<p class="cap-muted">Cadastre a equipe da garagem Macaé (botão Equipe) ou importe a planilha.</p></div>`;
+  const dias = garPlantaoDias(), grupos = []; dias.forEach(d => { const dt = dLocal(d), k = dt.getDay() === 0 ? ymd(new Date(dt.getTime() - 86400000)) : dt.getDay() === 6 ? d : "f:" + d, u = grupos[grupos.length - 1]; if (u && u.k === k) u.ds.push(d); else grupos.push({ k, ds: [d] }); });
+  const equipes = [...new Set(eq.map(p => (p.Equipe || "").toUpperCase()).filter(Boolean))].sort(); let semP = 0;
+  const cards = grupos.map(G => { const ps = G.ds.map(d => reg.filter(x => x.Data === d)), eqs = [...new Set(ps.reduce((a, l) => a.concat(l.map(x => x.Equipe)), []).filter(Boolean))], vazio = ps.every(l => !l.length); if (vazio) semP++;
+    return `<div class="gar2-pl${vazio ? " v" : ""}${G.ds.includes(hoje) ? " hj" : ""}" data-g2p="${esc(G.ds.join(","))}">
+      <div class="h">${G.ds.map(d => { const L = garLinhaDia(d, g); return `<span><small>${DIAS_SEMANA[L.dt.getDay()]}${L.fer ? " · " + esc(L.fer) : ""}</small><b>${esc(fmtDate(d).slice(0, 5))}</b></span>`; }).join("")}</div>
+      ${vazio ? `<strong class="sp">Sem Plantão</strong>` : `<span class="gar2-eqb">${eqs.length ? eqs.map(e => "Equipe " + esc(e)).join(" · ") : "Sem Equipe"}</span>${G.ds.map((d, i) => ps[i].length ? `<div class="dia">${G.ds.length > 1 ? `<small>${DIAS_SEMANA[dLocal(d).getDay()]}</small>` : ""}${ps[i].map(x => `<div class="pp" ${edita ? `ondblclick="event.stopPropagation(); garCelForm('Macaé', ${jsArg(d)}, 'Plantão', ${jsArg(x._id)})"` : ""}><b>${esc(x.Funcionario)}</b><small>${esc([x.Entrada && x.Saida ? `${x.Entrada} às ${x.Saida}` : "", x.Intervalo ? `Intervalo ${x.Intervalo}` : ""].filter(Boolean).join(" · "))}</small></div>`).join("")}</div>` : `<div class="dia"><small>${DIAS_SEMANA[dLocal(d).getDay()]}</small><div class="pp sp">Sem Plantão</div></div>`).join("")}`}</div>`; }).join("");
+  const plant = `<div class="cap-card gar2">${tit("Sábado, Domingo e Feriados")}
+    <div class="esc-chips"><span class="pill st-neutro">${dias.length} dia(s) de plantão no mês</span><span class="pill ${semP ? "st-vencido" : "st-pago"}"><i></i>${semP} sem plantão definido</span></div>
+    ${edita && equipes.length ? `<p class="esc-dica c">Arraste uma equipe para o fim de semana, ou clique no cartão para escolher. Duplo clique num plantonista edita o lançamento.</p><div class="gar2-pal">${equipes.map(e => `<span class="gar2-eqc" draggable="true" data-g2e="${esc(e)}"><b>Equipe ${esc(e)}</b><small>${esc(eq.filter(p => (p.Equipe || "").toUpperCase() === e).map(p => p.Title).join(" + "))}</small></span>`).join("")}</div>` : ""}
+    <div class="gar2-pls" id="garPlant">${cards || `<p class="cap-muted">Nenhum sábado, domingo ou feriado neste mês.</p>`}</div></div>`;
+  return fixa + plant;
+};
+async function gar2Trocar(d, n1, n2) {
+  if (!podeEditar("garagem") || n1 === n2) return; const g = "Conceição de Macabu", S = GAR_STATE.site.id, L = GAR_STATE.lists.gar_esc.id;
+  const r = n => GAR_STATE.esc.find(x => x.Garagem === g && x.Data === d && GAR_TURNOS_CM.includes(x.Turno) && normName(x.Funcionario || "") === normName(n)) || null, a = r(n1), b = r(n2); GAR2.sel = null;
+  if (!a && !b) { paintGar(); return; }
+  const up = (x, nome) => SP.update(S, L, x._id, { Funcionario: nome, Title: garChave({ Garagem: g, Data: d, Turno: x.Turno, Funcionario: nome }) });
+  try { if (a) await up(a, n2); if (b) await up(b, n1); await loadGar(); toast(`Turnos de ${fmtDate(d)} trocados entre ${n1} e ${n2}.`, 5000); } catch (e) { toast("Não foi possível trocar: " + e.message, 8000); }
+  paintGar();
+}
+async function gar2Plantao(ds, e) {
+  if (!podeEditar("garagem")) return; const g = "Macaé", S = GAR_STATE.site.id, L = GAR_STATE.lists.gar_esc.id, membros = garEquipe(g).filter(p => (p.Equipe || "").toUpperCase() === e);
+  if (!membros.length) { toast(`A Equipe ${e} não tem integrantes.`); return; }
+  const tem = ds.some(d => GAR_STATE.esc.some(x => x.Garagem === g && x.Data === d && x.Turno === "Plantão" && x.Funcionario));
+  if (tem && !(await erpConfirmar({ titulo: "Trocar o Plantão", html: `<p>${esc(ds.map(d => fmtDate(d)).join(" e "))} já tem plantão definido. A <b>Equipe ${esc(e)}</b> (${esc(membros.map(p => p.Title).join(" + "))}) assume no lugar.</p>`, sim: "Trocar" }))) return;
+  const mod = GAR_STATE.esc.filter(x => x.Garagem === g && x.Turno === "Plantão" && x.Entrada).sort((a, b) => b.Data.localeCompare(a.Data)), ints = ["12:00/14:00", "10:00/12:00"];
+  try { for (const d of ds) { const ja = GAR_STATE.esc.filter(x => x.Garagem === g && x.Data === d && x.Turno === "Plantão");
+      for (let i = 0; i < Math.max(ja.length, membros.length); i++) { const p = membros[i], x = ja[i];
+        if (p) { const f = { Garagem: g, Data: d, Turno: "Plantão", Funcionario: p.Title, Entrada: (x && x.Entrada) || (mod[0] && mod[0].Entrada) || "06:00", Intervalo: (x && x.Intervalo) || ints[Math.min(i, 1)], Saida: (x && x.Saida) || (mod[0] && mod[0].Saida) || "19:30", Equipe: e }; f.Title = garChave(f); if (x) await SP.update(S, L, x._id, f); else await SP.create(S, L, f); }
+        else if (podeExcluir("garagem")) await graph(`/sites/${S}/lists/${L}/items/${x._id}`, { method: "DELETE" }); else await SP.update(S, L, x._id, { Funcionario: null, Equipe: null }); } }
+    await loadGar(); toast(`Equipe ${e} no plantão de ${ds.map(d => fmtDate(d).slice(0, 5)).join(" e ")}.`, 5000); } catch (er) { toast("Não foi possível gravar o plantão: " + er.message, 8000); }
+  paintGar();
+}
+window.gar2Plantao = gar2Plantao; window.gar2Trocar = gar2Trocar;
+function gar2Ligar(body) {
+  const ed = GAR_STATE.ready && podeEditar("garagem"); if (!ed) return;
+  body.querySelectorAll(".gar2-c").forEach(el => { const p = { n: el.dataset.g2n, d: el.dataset.g2d, t: el.dataset.g2t || "" };
+    el.addEventListener("click", () => { const s = GAR2.sel; if (s && s.d === p.d && s.n !== p.n) { gar2Trocar(p.d, s.n, p.n); return; } GAR2.sel = s && s.n === p.n && s.d === p.d ? null : (p.t ? p : null); paintGar(); });
+    el.addEventListener("dblclick", () => { if (p.t) garCelForm("Conceição de Macabu", p.d, p.t); });
+    if (el.draggable) el.addEventListener("dragstart", ev => { GAR2.arr = p; try { ev.dataTransfer.setData("text/plain", p.n); ev.dataTransfer.effectAllowed = "move"; } catch (e) {} });
+    el.addEventListener("dragover", ev => { if (GAR2.arr && GAR2.arr.d === p.d && GAR2.arr.n !== p.n) ev.preventDefault(); });
+    el.addEventListener("drop", ev => { ev.preventDefault(); const a = GAR2.arr; GAR2.arr = null; if (a && a.d === p.d) gar2Trocar(p.d, a.n, p.n); }); });
+  body.querySelectorAll(".gar2-eqc").forEach(el => el.addEventListener("dragstart", ev => { GAR2.arr = { e: el.dataset.g2e }; try { ev.dataTransfer.setData("text/plain", el.dataset.g2e); ev.dataTransfer.effectAllowed = "copy"; } catch (e) {} }));
+  body.querySelectorAll(".gar2-pl").forEach(el => { const ds = el.dataset.g2p.split(",");
+    el.addEventListener("dragover", ev => { if (GAR2.arr && GAR2.arr.e) ev.preventDefault(); });
+    el.addEventListener("drop", ev => { ev.preventDefault(); const a = GAR2.arr; GAR2.arr = null; if (a && a.e) gar2Plantao(ds, a.e); });
+    el.addEventListener("click", async () => { const eqs = [...new Set(garEquipe("Macaé").map(p => (p.Equipe || "").toUpperCase()).filter(Boolean))].sort(); if (!eqs.length) { toast("Defina a letra da equipe de plantão de cada integrante no botão Equipe."); return; }
+      const v = await erpConfirmar({ titulo: `Plantão de ${ds.map(d => fmtDate(d).slice(0, 5)).join(" e ")}`, html: `<div class="form-grid"><div class="field full"><label>Equipe de Plantão</label><select class="lanc-in lanc-sel" data-cf="e">${eqs.map(e => `<option value="${esc(e)}">Equipe ${esc(e)} · ${esc(garEquipe("Macaé").filter(p => (p.Equipe || "").toUpperCase() === e).map(p => p.Title).join(" + "))}</option>`).join("")}</select></div></div>`, sim: "Definir Plantão" });
+      if (v && typeof v === "object" && v.e) gar2Plantao(ds, v.e); }); });
+}
+(() => { const st = document.createElement("style"); st.textContent = `
+.esc-gd.h{grid-template-columns:152px repeat(7,minmax(212px,1fr));min-width:1678px;align-items:stretch}.esc-gd.h .esc-who{position:sticky;left:0;z-index:2}.esc-who .hs{color:var(--navy)}
+.esc-gd.h .esc-cel{min-height:64px;gap:3px;padding:5px 3px;cursor:pointer;justify-content:center}.esc-cel.tr{background:#fff;border-color:#c9d3e6}.esc-gd.h .esc-cel.pool{background:#fde8e6;border-color:#b3271e;max-height:238px;overflow-y:auto;justify-content:flex-start;cursor:default}.esc-gd.h .esc-cel.pool.ok{background:#e6f4ea;border-color:#7cc296;color:#14613a;justify-content:center}
+.esc-cel.al1{border:2px solid #d9a400;background:#fffaf0}.esc-cel.al2{border:2px solid #b3271e;background:#fff6f5}.esc-jr{font-size:11px;font-weight:700;color:var(--ink-2);padding:3px 4px;white-space:nowrap;width:100%;border-radius:4px;background:#f1f4f9;margin-top:auto}.esc-ja{font-size:11px;font-weight:800;white-space:nowrap}.esc-cel.al2 .esc-ja{color:#b3271e}.esc-cel.al1 .esc-ja{color:#7a5400}
+.esc-ch{display:flex;align-items:center;justify-content:center;gap:4px;width:100%;flex:none;padding:3px 2px;border-radius:5px;border:1px solid;font-size:10.5px;font-weight:700;white-space:nowrap;cursor:pointer;text-align:center}.esc-ch[draggable=true]{cursor:grab}
+.esc-ch b{font-size:12.5px;font-weight:800}.esc-ch i{font-style:normal;font-size:10px}.esc-ch u{text-decoration:none;font-weight:800;font-size:10px;padding:1px 4px;border-radius:999px;background:#0f1e3a;color:#fff}
+.esc-ch.ida,.esc-lgd i.ida{background:#eaf0fb;border-color:#b9c8e6;color:#0f1e3a}.esc-ch.vol,.esc-lgd i.vol{background:#fff1ea;border-color:#f6c3ae;color:#7a2a10}.esc-ch.fr,.esc-lgd i.fr{background:#e6f4ea;border-color:#7cc296;color:#14613a}.esc-ch.es,.esc-lgd i.es{background:#fff3c9;border-color:#d9a400;color:#6b4a00}.esc-ch.es{cursor:default;flex-direction:column;gap:0}
+.esc-ch.nc,.esc-lgd i.nc{border:1.5px dashed #b3271e}.esc-ch.sel{outline:3px solid var(--orange);outline-offset:1px}
+.esc-lgd{display:flex;flex-wrap:wrap;gap:14px;justify-content:center;align-items:center;margin:0 0 10px;font-size:12px;font-weight:600;color:var(--ink-2)}.esc-lgd span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.esc-lgd i{width:16px;height:12px;border-radius:3px;border:1px solid;background:#fff}.esc-lgd i.a1{border:2px solid #d9a400;background:#fffaf0}.esc-lgd i.a2{border:2px solid #b3271e;background:#fff6f5}.esc-lgd i.fo{background:#eef0f3;border-color:#c9ced6}
+.esc-dica.c{text-align:center;margin:0 0 8px}.md217-av{text-align:center}
+.esc-jk{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin:8px 0}.esc-jk div{min-width:150px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--soft,#f6f7f9);display:flex;flex-direction:column;align-items:center;gap:2px}.esc-jk small{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ink-2)}.esc-jk b{font-size:16px;color:var(--navy);white-space:nowrap}
+.esc-als{display:flex;flex-direction:column;gap:4px;align-items:center;margin:6px 0 10px}.esc-als div{font-size:13px;font-weight:700;padding:5px 12px;border-radius:6px}.esc-als .g2{background:#fde8e6;color:#b3271e}.esc-als .g1{background:#fff3c9;color:#6b4a00}
+.esc-tb{width:100%;border-collapse:collapse;font-size:13.5px}.esc-tb th{background:var(--soft,#f6f7f9);color:var(--navy);font-size:11px;text-transform:uppercase;letter-spacing:.04em;padding:8px 10px;text-align:center;border-bottom:1px solid var(--line);white-space:nowrap}.esc-tb td{padding:6px 10px;border-bottom:1px solid var(--line-2);text-align:center;white-space:nowrap}.esc-tb tr.e td{background:#fffaf0;color:#6b4a00}.esc-tb tr.p{cursor:pointer}.esc-tb tr.er td{background:#fff6f5}.esc-tb select{width:auto;min-width:140px;text-align:center;text-align-last:center}
+.gar2{text-align:center}.gar2 .cap-card-h.gar-h{justify-content:center}.gar2 .av{width:30px;height:30px;border-radius:999px;background:var(--navy);color:#fff;font-size:11.5px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex:none}
+.gar2-gd{display:grid;gap:3px}.gar2-d{display:flex;flex-direction:column;align-items:center;padding:4px 0;border-radius:5px;background:#fff;border:1px solid var(--line)}.gar2-d small{font-size:9.5px;font-weight:700;color:var(--ink-2)}.gar2-d b{font-size:13px;color:var(--navy)}.gar2-d.fds{background:#eef2f8}.gar2-d.hj{border-color:var(--orange);box-shadow:inset 0 2px 0 var(--orange)}
+.gar2-w{display:grid;grid-template-columns:30px 1fr;column-gap:8px;align-items:center;justify-items:center;padding:6px 8px;background:#fff;border:1px solid var(--line);border-radius:6px;position:sticky;left:0;z-index:2}.gar2-w .av{grid-row:span 2}.gar2-w b{font-size:13.5px;color:var(--navy);white-space:nowrap}.gar2-w small{font-size:10.5px;font-weight:700;color:var(--ink-2);white-space:nowrap}
+.gar2-c{min-height:44px;border-radius:5px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;white-space:nowrap;cursor:pointer}.gar2-c.m{background:#eaf0fb;border-color:#b9c8e6;color:#0f1e3a}.gar2-c.t{background:#fff1ea;border-color:#f6c3ae;color:#7a2a10}.gar2-c.f{background:#eef0f3;border-color:#c9ced6;color:#5b6068;font-weight:700}.gar2-c.v{background:transparent;border:1px dashed #d9574d;cursor:default}.gar2-c.hj{box-shadow:inset 0 0 0 2px var(--orange)}.gar2-c.sel{outline:3px solid var(--orange);outline-offset:1px}
+.gar2-hjs{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;margin:0 0 12px}.gar2-hjs>span{font-size:13px;font-weight:800;color:var(--navy);white-space:nowrap}.gar2-hj{min-width:190px;padding:8px 14px;border-radius:6px;border:1px solid;display:flex;flex-direction:column;align-items:center;gap:2px}.gar2-hj small{font-size:11px;font-weight:700;white-space:nowrap}.gar2-hj b{font-size:15px;white-space:nowrap}.gar2-hj.m{background:#eaf0fb;border-color:#b9c8e6;color:#0f1e3a}.gar2-hj.t{background:#fff1ea;border-color:#f6c3ae;color:#7a2a10}.gar2-hj.f{background:#eef0f3;border-color:#c9ced6;color:#5b6068}
+.gar2-eqs,.gar2-pls,.gar2-pal{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}.gar2-pal{margin-bottom:12px}
+.gar2-p{width:206px;padding:12px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;display:flex;flex-direction:column;align-items:center;gap:4px;white-space:nowrap}.gar2-p b{font-size:14.5px;color:var(--navy)}.gar2-p small{font-size:11.5px;font-weight:600;color:var(--ink-2)}.gar2-p strong{font-size:16px;font-weight:800;color:var(--navy)}.gar2-se{font-size:11px;font-weight:700;color:var(--ink-2)}
+.gar2-bar{position:relative;width:100%;height:8px;border-radius:999px;background:#e2e5e9}.gar2-bar i{position:absolute;top:0;height:8px;border-radius:999px;background:var(--navy)}
+.gar2-eqc{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 14px;border-radius:8px;border:1.5px solid var(--navy);background:#eaf0fb;cursor:grab;white-space:nowrap}.gar2-eqc b{font-size:13.5px;color:var(--navy)}.gar2-eqc small{font-size:11.5px;font-weight:600;color:var(--ink-2)}
+.gar2-pl{width:250px;padding:12px;border:1px solid #b9c8e6;border-radius:8px;background:#fff;display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;white-space:nowrap}.gar2-pl .h{display:flex;gap:16px;justify-content:center}.gar2-pl .h span{display:flex;flex-direction:column;align-items:center}.gar2-pl .h small{font-size:10.5px;font-weight:700;color:var(--ink-2)}.gar2-pl .h b{font-size:17px;color:var(--navy)}
+.gar2-pl.v{border:2px dashed #b3271e;background:#fff6f5}.gar2-pl .sp{color:#b3271e;font-weight:800;font-size:13.5px}.gar2-pl.hj{box-shadow:inset 0 3px 0 var(--orange)}.gar2-eqb{font-size:13px;font-weight:800;padding:3px 12px;border-radius:999px;background:var(--navy);color:#fff}
+.gar2-pl .dia{width:100%;display:flex;flex-direction:column;align-items:center;gap:4px;padding-top:6px;border-top:1px solid var(--line-2)}.gar2-pl .dia>small{font-size:10.5px;font-weight:800;color:var(--ink-2)}.gar2-pl .pp{display:flex;flex-direction:column;align-items:center}.gar2-pl .pp b{font-size:13.5px;color:var(--navy)}.gar2-pl .pp small{font-size:11px;color:var(--ink-2)}`; document.head.appendChild(st); })();
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -67292,6 +67583,7 @@ CONFIG.version = "v0.14.224";   /* Painel de Infrações: ano centralizado de fa
 CONFIG.version = "v0.14.225";   /* Painel de Infrações: mais espaço entre os grupos de filtro */
 CONFIG.version = "v0.14.226";   /* Painel de Infrações: cada grupo de filtro em um cartão próprio */
 CONFIG.version = "v0.14.227";   /* Escala: ao publicar, uma linha por motorista (AAAA-MM-DD|id) para o cenário Minha Escala ler só a escala de cada um */
+CONFIG.version = "v0.14.228";   /* Escala da Equipe: um cartão por horário (arrasta um por vez), quadro do dia com jornada e alertas de logística, Parâmetros da Escala; Garagens redesenhadas (mapa do mês em Conceição, cartões e plantões por equipe em Macaé) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

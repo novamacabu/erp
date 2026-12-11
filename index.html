@@ -68428,6 +68428,155 @@ function gar3Ligar(body) { if (!gar3Pode()) return;
 .g3-tg{padding:6px 14px;border-radius:8px;font-size:14.5px;font-weight:800;display:flex;gap:10px;align-items:center;white-space:nowrap;background:#e6e8ec;color:#3a4150}.g3-tg u{text-decoration:none;font-size:15px;color:#b3271e;cursor:pointer}.g3-tg.a{background:#dbe7fb;color:#1a3a7a}.g3-tg.b{background:#ffe3cc;color:#8a3d00}.g3-tg.c{background:#d5efdf;color:#17643b}.g3-tg.z{background:#fff;border:1.5px dashed #d9574d;color:#b3271e}
 @media (max-width:1180px){.g3-main,.g3-main.mc{grid-template-columns:1fr}}
 `; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.243 (Rafael, 11/12 12:23) · Aderência da Escala: Montar, Linha do Tempo e Cobertura numa aba só
+   1. "Montar" e "Linha do Tempo" viram uma aba, "Aderência da Escala", com as páginas Motoristas, Veículos e Linhas
+      (a antiga Cobertura). Cada motorista (ou carro) tem duas linhas com o cartão do nome mesclado: em cima as casas
+      da semana, embaixo a linha do tempo do dia escolhido. Clicar no cabeçalho do dia escolhe o dia.
+   2 e 3. Clicar num horário não redesenha mais a tela (era o que fazia a página andar e a lista de saídas voltar ao
+      topo): abre a edição da saída (motorista, carro, Quem Pode Cobrir). O × no horário alocado devolve a saída.
+      Clicar na casa abre o Quadro do Dia numa janela, em vez de no fim da página.
+   4. Barra da linha do tempo: cor pelo sentido (→ Macaé azul, ← Macaé laranja) e etiqueta com o número da linha.
+   5. Escala Vigente: clicar abre o Quadro do Dia na janela; arrastar um horário para outro motorista passa a saída
+      em todos os dias daquele período.
+   6. A linha do tempo mostrava o dia escolhido (hoje), não o dia em que se alocou. Agora fica na mesma tela e
+      acompanha o dia da última alteração.
+   7. "1 alerta" abre o texto dos alertas; na linha do tempo eles aparecem escritos embaixo da faixa.
+   ===================================================================== */
+escGrp = function () { if (ESC.tab !== "mot" && ESC.tab !== "vei") return ESC.tab; return escVm(ESC.tab) === "per" ? "vig" : "mon"; }; window.escGrp = escGrp;
+window.escIr = g => { ESC.sel = null; if (g === "vig") { ESC.vmot = "per"; return escTab("mot"); } const q = ESC.quem === "vei" ? "vei" : "mot"; ESC.vvei = "grade"; if (q === "mot") ESC.vmot = "grade"; return escTab(q); };
+window.escQuem = q => { ESC.quem = q === "vei" ? "vei" : "mot"; ESC.vvei = "grade"; if (ESC.quem === "mot") ESC.vmot = "grade"; ESC.sel = null; return escTab(ESC.quem); };
+escVerHtml = function (tab) { if (escGrp() !== "mon" && ESC.tab !== "cob") return ""; return `<div class="esc-vw">${[["mot", "Motoristas"], ["vei", "Veículos"], ["cob", "Linhas"]].map(x => `<button type="button" class="${x[0] === ESC.tab ? "on" : ""}" onclick="${x[0] === "cob" ? "escTab('cob')" : `escQuem('${x[0]}')`}">${x[1]}</button>`).join("")}</div>`; }; window.escVerHtml = escVerHtml;
+{ const t0 = escTopoHtml; escTopoHtml = function () { const t = document.createElement("template"); t.innerHTML = t0.apply(this, arguments); const bs = [...t.content.querySelectorAll(".seg-tabs button")], de = s => bs.find(b => (b.getAttribute("onclick") || "").includes(s));
+    const tl = de("escIr('tl')"), cob = de("escTab('cob')"), mon = de("escIr('mon')"); if (tl) tl.remove(); if (cob) cob.remove(); if (mon) { mon.textContent = "Aderência da Escala"; mon.className = escGrp() === "mon" || ESC.tab === "cob" ? "on" : ""; } return t.innerHTML; }; window.escTopoHtml = escTopoHtml; }
+/* ---- etiqueta da linha e sentido ---- */
+function escLtN(t) { if (!ESC._lt) { const s = new Set(); escDias().forEach(iso => escViagens(iso).forEach(x => { if (!x.fret && x.lin) s.add(x.lin); })); ESC._lt = [...s].sort((a, b) => String(a).localeCompare(String(b), "pt-BR", { numeric: true })); } return Math.max(0, ESC._lt.indexOf(t.lin)) % 5; }
+function escLtTag(t) { return t.fret ? "" : `<em class="esc-lt n${escLtN(t)}">${esc(String(t.lin || "").replace(/^linha\s*/i, "") || "Linha")}</em>`; }
+function escLtLgd() { escLtN({}); return `<div class="esc-lgd">${(ESC._lt || []).map((l, i) => { let ts = []; escDias().some(iso => (ts = escViagens(iso).filter(x => x.lin === l)).length); return `<span><em class="esc-lt n${i % 5}">${esc(String(l).replace(/^linha\s*/i, ""))}</em>${esc(escLinTit(l, ts))}</span>`; }).join("")}<span><b>→ Macaé</b>&nbsp;Indo para Macaé</span><span><b>← Macaé</b>&nbsp;Saindo de Macaé</span></div>`; }
+/* ---- alertas escritos ---- */
+function escAlDe(tipo, r, iso) { if (tipo === "vei") return escCarLog(r, iso) || []; const j = escJornada(r, iso); return j ? j.al : []; }
+window.escAlAbrir = (tipo, r, iso) => { const al = escAlDe(tipo, r, iso); if (!al.length) return; erpConfirmar({ titulo: `${al.length === 1 ? "Alerta" : "Alertas"} · ${tipo === "vei" ? "Carro " + r : escMotNome(r)} · ${escDiaRot(iso)}`, sim: "Fechar", html: `<div class="esc-als esc-alm">${al.map(x => `<div class="${x.g === 2 ? "g2" : "g1"}"><b>${x.g === 2 ? "Logística Inviável" : "Horário Apertado"}</b>${esc(x.t)}</div>`).join("")}</div><p class="sup">Vermelho: não dá para cumprir como está. Amarelo: cabe, mas sem folga. Para resolver, passe uma das saídas para outro ${tipo === "vei" ? "carro" : "motorista"} ou use Quem Pode Cobrir.</p>` }); };
+/* ---- linha do tempo do dia, uma faixa por motorista ou carro ---- */
+function escLn(tab) {
+  const mot = tab !== "vei", iso = escDias()[ESC.dia], vs = escViagens(iso), ed = escEdita();
+  const durO = t => escDurDe(t.fret ? "Fretamento" : t.de, t.para), dur = t => { const x = durO(t); return x ? x.md : 60; };
+  let ini = 240, fim = 1380; vs.forEach(t => { ini = Math.min(ini, escMin(t.h)); fim = Math.max(fim, escMin(t.h) + dur(t)); }); ini = Math.floor(ini / 60) * 60; fim = Math.min(1560, Math.ceil(fim / 60) * 60);
+  const pc = m => ((m - ini) / (fim - ini) * 100).toFixed(2), W = x => (x / (fim - ini) * 100).toFixed(2), hs = []; for (let h = ini / 60; h <= fim / 60; h++) hs.push(h);
+  const grade = hs.slice(1, -1).map(h => `<i class="hr" style="left:${pc(h * 60)}%"></i>`).join(""), LH = 50, alt = n => 8 + LH * Math.max(1, n);
+  const hh = t => { const x = durO(t); return x ? `${t.h}–${escHM(escMin(t.h) + x.mn)}` : t.h; };
+  const bar = (t, l2, k) => `<button type="button" class="esc-bar ${t.fret ? "fr" : t.para === "Macaé" ? "ida" : "vol"}" data-k="${esc(t.k)}"${ed ? ' draggable="true"' : ""} style="top:${4 + LH * k}px;left:${pc(escMin(t.h))}%;width:${W(dur(t))}%" title="${esc(`${t.h}${durO(t) ? ` · chegada prevista entre ${escHM(escMin(t.h) + durO(t).mn)} e ${escHM(escMin(t.h) + durO(t).mx)}` : ""} · ${t.fret ? "Fretamento de " + t.de : `${t.de} → ${t.para}`}${t.fret ? "" : " · " + t.lin}${l2 ? " · " + l2 : ""}`)}"><b>${esc(hh(t))}</b><small>${t.fret ? "Fretamento" : `${escLtTag(t)}${t.para === "Macaé" ? "→ Macaé" : "← Macaé"}`}</small><small>${esc(l2)}</small>${ed ? `<s class="esc-x" title="Tirar desta faixa">×</s>` : ""}</button>`;
+  const empilha = its => { const lanes = []; return { pos: its.map(x => { let k = lanes.findIndex(f => f <= x.i); if (k < 0) { lanes.push(0); k = lanes.length - 1; } lanes[k] = x.i + x.d; return k; }), n: lanes.length }; };
+  const als = al => al.length ? `<div class="esc-lal">${al.map(x => `<span class="${x.g === 2 ? "g2" : "g1"}" title="${esc(x.t)}">${esc(x.t)}</span>`).join("")}</div>` : "";
+  const faixa = (r, cls, n, dentro, al) => `<div class="esc-ln"><div class="esc-tl${cls}" data-tlr="${esc(r)}" style="min-height:${alt(n)}px">${grade}${dentro}</div>${als(al || [])}</div>`;
+  return { iso, eixo: `<div class="esc-who tlh"><b>Linha do Tempo</b><span>${esc(escDiaRot(iso))}</span></div><div class="esc-ln ax"><div class="esc-ax">${hs.map(h => `<span style="left:${pc(h * 60)}%">${String(h % 24).padStart(2, "0")}h</span>`).join("")}</div></div>`,
+    lane: r => { if (!mot) { if (escMan(r, iso)) return faixa(r, " man", 1, "", []); const ts = escDoCar(r, iso).slice().sort((a, b) => a.h.localeCompare(b.h)), e = empilha(ts.map(t => ({ i: escMin(t.h), d: dur(t) })));
+        return faixa(r, "", e.n, ts.map((t, i) => { const id = escOk(iso, t).m; return bar(t, id ? escNomeCurto(escMotNome(id)) : "Sem Motorista", e.pos[i]); }).join(""), escCarLog(r, iso)); }
+      const st = escSt(r, iso), j = escJornada(r, iso); if (!j) return faixa(r, st ? " off" : "", 1, st ? `<span class="esc-lst">${esc(st === "F" ? "Folga" : st.slice(2) || "Afastado")}</span>` : "", []);
+      const its = j.it.map(x => ({ x, i: escMin(x.h), d: x.esc ? (x.dur ? x.dur.md : 60) : dur(x.x) })).sort((a, b) => a.i - b.i), e = empilha(its);
+      const ivs = e.n === 1 ? j.ints.map(x => `<i class="iv" style="left:${pc(x[0])}%;width:${W(x[1] - x[0])}%"></i>`).join("") : "";
+      return faixa(r, "", e.n, ivs + its.map((o, i) => o.x.esc ? `<span class="esc-bar es" style="top:${4 + LH * e.pos[i]}px;left:${pc(o.i)}%;width:${W(o.d)}%" title="${esc(`${o.x.h} · Escoteiro · ${o.x.de} → ${o.x.para}`)}"><b>${esc(o.x.h)}</b><small>Escoteiro</small><small>Sem Passageiros</small></span>` : bar(o.x.x, escOk(iso, o.x.x).v ? "Carro " + escOk(iso, o.x.x).v : "Sem Carro", e.pos[i])).join(""), j.al); } };
+}
+/* ---- a grade da semana com a linha do tempo embaixo de cada um ---- */
+function escAde(h) {
+  const t = document.createElement("template"); t.innerHTML = h; const gd = t.content.querySelector(".esc-gd.h"); if (!gd) return h; const tipo = ESC.tab === "vei" ? "vei" : "mot", L = escLn(tipo), dias = escDias(), ed = escEdita(), vm = dias.map(iso => new Map(escViagens(iso).map(x => [x.k, x])));
+  [...gd.querySelectorAll(":scope > .esc-dh")].forEach((el, i) => { el.setAttribute("onclick", `escDia(${i})`); el.setAttribute("role", "button"); el.title = "Mostrar a linha do tempo deste dia"; if (i === ESC.dia) el.classList.add("sel"); });
+  gd.querySelectorAll(".esc-ch[data-k]").forEach(ch => { const c = ch.closest("[data-esc]"), x = c && vm[dias.indexOf(c.dataset.d)] && vm[dias.indexOf(c.dataset.d)].get(ch.dataset.k); if (!x) return; const b = ch.querySelector("b"); if (b && !x.fret) b.insertAdjacentHTML("afterend", escLtTag(x)); if (ed && c.dataset.r !== ESC_SEM) ch.insertAdjacentHTML("beforeend", `<s class="esc-x" title="Tirar ${tipo === "vei" ? "do carro" : "do motorista"}">×</s>`); });
+  gd.querySelectorAll(".esc-ja").forEach(el => { el.setAttribute("role", "button"); el.title = "Ver o que é o alerta"; });
+  [...gd.querySelectorAll(":scope > .esc-who")].forEach(w => { let c = w.nextElementSibling, ult = null, r = ""; for (let i = 0; i < 7 && c && c.hasAttribute("data-esc"); i++) { r = c.dataset.r; ult = c; c = c.nextElementSibling; } if (!ult) return;
+    if (w.classList.contains("tr")) { ult.insertAdjacentHTML("afterend", L.eixo); return; } w.style.gridRow = "span 2"; ult.insertAdjacentHTML("afterend", L.lane(r)); });
+  t.content.querySelectorAll(".esc-det").forEach(el => el.remove());
+  const dica = t.content.querySelector("p.esc-dica.c"); if (dica) dica.textContent = tipo === "vei" ? "Em cima, a semana; embaixo, a linha do tempo do dia escolhido (clique no dia). Arraste um horário para o carro, na casa ou na faixa. Clique no horário para editar; o × tira do carro. Casa \"Disponível\": clique para marcar manutenção." : "Em cima, a semana; embaixo, a linha do tempo do dia escolhido (clique no dia). Arraste um horário para o motorista, na casa ou na faixa. Clique no horário para editar; o × tira do motorista. Clique na casa para abrir o Quadro do Dia.";
+  const lg = t.content.querySelector(".esc-lgd"); if (lg) lg.insertAdjacentHTML("afterend", escLtLgd());
+  return t.innerHTML;
+}
+{ const c0 = escCorpoHtml; escCorpoHtml = function () { if (ESC.vmot === "tl") ESC.vmot = "grade"; if (ESC.vvei === "tl") ESC.vvei = "grade"; ESC._lt = null; let h = c0.apply(this, arguments); if (ESC.erro || !ESC.ready) return h;
+    try { if (ESC.tab === "cob") return escVerHtml("cob") + h; if ((ESC.tab === "mot" || ESC.tab === "vei") && escGrp() === "mon") return escAde(h); } catch (e) { console.error(e); } return h; }; window.escCorpoHtml = escCorpoHtml; }
+/* ---- Quadro do Dia numa janela ---- */
+function escDetAberto() { return document.querySelector("#modalBack.on #modal .esc-det"); }
+window.escDetAbrir = async (r, d) => { const i = escDias().indexOf(d); if (i >= 0) ESC.dia = i; ESC.sel = { t: "mot", r, d, mover: false }; const p = erpConfirmar({ titulo: "Quadro do Dia", sim: "Fechar", html: escDetHtml() }); paintGar(); await p; if (!(ESC.sel && ESC.sel.mover)) ESC.sel = null; paintGar(); };
+window.escPerSel = (id, iso) => escDetAbrir(id, iso);
+{ const m0 = window.escMoverDia; window.escMoverDia = () => { m0(); const s = ESC.sel; if (s && s.mover) { const x = $("cfX"); if (x && escDetAberto()) x.click(); toast("Clique agora na casa de destino, na grade.", 6000); } }; }
+/* ---- cliques: editar, tirar, ver alerta, abrir o quadro ---- */
+function esc243Click(ev) {
+  if (!ESC.ready || !["mot", "vei"].includes(ESC.tab)) return; const el = ev.target, para = () => { ev.stopPropagation(); ev.preventDefault(); }, dias = escDias(), tipo = ESC.tab === "vei" ? "vei" : "mot";
+  const x = el.closest(".esc-x"); if (x) { para(); const ch = x.closest("[data-k]"), cel = x.closest("[data-esc]"), ln = x.closest(".esc-tl[data-tlr]"); if (!ch) return; const r = cel ? cel.dataset.r : ln ? ln.dataset.tlr : "", d = cel ? cel.dataset.d : dias[ESC.dia]; if (r) escMoverUma({ t: tipo, r, d, k: ch.dataset.k }, { t: tipo, r: ESC_SEM, d }); return; }
+  const ja = el.closest(".esc-ja"); if (ja) { const cel = ja.closest("[data-esc]"); if (cel) { para(); escAlAbrir(cel.dataset.esc, cel.dataset.r, cel.dataset.d); } return; }
+  const la = el.closest(".esc-lal"); if (la) { const ln = la.parentElement.querySelector(".esc-tl[data-tlr]"); if (ln) { para(); escAlAbrir(tipo, ln.dataset.tlr, dias[ESC.dia]); } return; }
+  const pa = el.closest("[data-pal]"); if (pa) { para(); const p = pa.dataset.pal.split("|"); escAlAbrir("mot", p[0], p[1]); return; }
+  const bar = el.closest(".esc-ln .esc-bar[data-k]"); if (bar) { para(); escSaida(bar.dataset.k); return; }
+  const ch = el.closest(".esc-gd.h .esc-ch[data-k]"); if (ch) { const cel = ch.closest("[data-esc]"); if (!cel) return; para(); const i = dias.indexOf(cel.dataset.d); if (ESC.sel) ESC.sel = null; if (i >= 0 && i !== ESC.dia) { ESC.dia = i; paintGar(); } escSaida(ch.dataset.k); return; }
+  if (ESC.sel && ESC.sel.mover) return;
+  const cel = el.closest(".esc-gd.h [data-esc]"); if (cel && cel.dataset.esc === "mot" && cel.dataset.r !== ESC_SEM) { para(); escDetAbrir(cel.dataset.r, cel.dataset.d); }
+}
+{ const l0 = escLigar; escLigar = function (body) { l0.apply(this, arguments); try { if (!body._e243) { body._e243 = 1; body.addEventListener("click", esc243Click, true); document.addEventListener("dragend", () => { ESC._arrTl = null; ESC._arrCh = null; ESC._arrPer = null; }); }
+      if (!escEdita() || !["mot", "vei"].includes(ESC.tab)) return; const tipo = ESC.tab === "vei" ? "vei" : "mot", iso = escDias()[ESC.dia];
+      if (escGrp() === "mon") {
+        body.querySelectorAll(".esc-ln .esc-bar[draggable]").forEach(b => b.addEventListener("dragstart", () => { const ln = b.closest(".esc-tl[data-tlr]"); ESC._arrTl = { r: ln.dataset.tlr, k: b.dataset.k }; }));
+        body.querySelectorAll(".esc-gd.h .esc-ch[draggable]").forEach(ch => ch.addEventListener("dragstart", () => { const c = ch.closest("[data-esc]"); ESC._arrCh = { t: c.dataset.esc, r: c.dataset.r, d: c.dataset.d, k: ch.dataset.k }; }));
+        body.querySelectorAll(".esc-ln .esc-tl[data-tlr]").forEach(row => { const r = row.dataset.tlr;   /* horário da grade solto na faixa */
+          row.addEventListener("dragover", ev => { const a = ESC._arrCh; if (a && !ESC._arrTl && a.d === iso && a.r !== r) { ev.preventDefault(); row.classList.add("dz"); } });
+          row.addEventListener("drop", ev => { const a = ESC._arrCh; if (!a || ESC._arrTl) return; ev.preventDefault(); row.classList.remove("dz"); ESC._arrCh = null; ESC.arr = null; if (a.d === iso) escMoverUma(a, { t: tipo, r, d: iso }); }); });
+        body.querySelectorAll(".esc-gd.h [data-esc]").forEach(c => {   /* barra da faixa solta na casa do mesmo dia (ou de volta nas saídas disponíveis) */
+          c.addEventListener("dragover", ev => { if (ESC._arrTl && c.dataset.d === iso) ev.preventDefault(); });
+          c.addEventListener("drop", ev => { const a = ESC._arrTl; if (!a) return; ev.preventDefault(); ESC._arrTl = null; ESC.arr = null; if (c.dataset.d === iso && c.dataset.r !== a.r) escMoverUma({ t: tipo, r: a.r, d: iso, k: a.k }, { t: tipo, r: c.dataset.r, d: iso }); }); });
+      }
+      if (escGrp() === "vig") body.querySelectorAll(".esc-eg [data-per]").forEach(c => { const p = c.dataset.per.split("|"), col = c.dataset.col;
+        c.querySelectorAll(".esc-sp[draggable]").forEach(s => s.addEventListener("dragstart", ev => { ESC._arrPer = { k: s.dataset.k, de: p[0], col }; try { ev.dataTransfer.setData("text/plain", s.dataset.k); ev.dataTransfer.effectAllowed = "move"; } catch (e) {} }));
+        c.addEventListener("dragover", ev => { const a = ESC._arrPer; if (a && a.col === col && a.de !== p[0]) { ev.preventDefault(); c.classList.add("dz"); } }); c.addEventListener("dragleave", () => c.classList.remove("dz"));
+        c.addEventListener("drop", ev => { ev.preventDefault(); c.classList.remove("dz"); const a = ESC._arrPer; ESC._arrPer = null; if (a && a.col === col && a.de !== p[0]) escPerMover(a.k, a.de, p[0], Number(col)); }); });
+    } catch (e) { console.error(e); } }; window.escLigar = escLigar; }
+/* a linha do tempo acompanha o dia em que se mexeu */
+{ const u0 = escMoverUma; escMoverUma = async function (a, b) { const i = escDias().indexOf(b && b.d); if (i >= 0) ESC.dia = i; return u0.apply(this, arguments); }; window.escMoverUma = escMoverUma; }
+{ const m0 = escMover; escMover = async function (a, b) { const i = escDias().indexOf(b && b.d); if (i >= 0) ESC.dia = i; return m0.apply(this, arguments); }; }
+/* ---- a tela fica onde estava; a janela do Quadro do Dia acompanha as alterações ---- */
+{ const p0 = paintGar; paintGar = function () { const det = escDetAberto(); if (ESC.sel && !ESC.sel.mover && !det && !ESC._detAbrindo) ESC.sel = null;
+    const y = window.scrollY, ch = ESC.tab + "|" + escGrp() + "|" + ESC.seg, pools = ESC._pk3 === ch ? [...document.querySelectorAll("#garBody .esc-cel.pool")].map(e => e.scrollTop) : null;
+    const r = p0.apply(this, arguments);
+    try { if (pools) { [...document.querySelectorAll("#garBody .esc-cel.pool")].forEach((e, i) => { if (pools[i]) e.scrollTop = pools[i]; }); if (window.scrollY !== y) window.scrollTo(0, y); } ESC._pk3 = ch;
+      const d2 = escDetAberto(); if (d2 && ESC.sel && ESC.sel.t === "mot" && !ESC.sel.k) d2.outerHTML = escDetHtml(); } catch (e) {} return r; }; window.paintGar = paintGar; }
+{ const a0 = window.escDetAbrir; window.escDetAbrir = async (r, d) => { ESC._detAbrindo = true; setTimeout(() => { ESC._detAbrindo = false; }, 0); return a0(r, d); }; }
+/* ---- Escala Vigente: abrir na janela e arrastar entre motoristas ---- */
+async function escPerMover(k, de, para, col) {
+  if (!escEdita()) return; const P = escPeriodos()[col]; if (!P) return; const d = escD(); let n = 0, pul = 0, hora = "";
+  P.dias.forEach(iso => { const t = escViagens(iso).find(x => x.k === k), a = t && escAl(iso, k); if (!t || !a || String(a.m) !== String(de)) return; hora = t.h;
+    if (escSt(para, iso).charAt(0) === "X" || escDoMot(para, iso).some(x => x.h === t.h && x.k !== k)) { pul++; return; } escAl(iso, k, true).m = para; if (escSt(para, iso) === "F") delete d.s[iso][para]; n++; });
+  if (!n) { toast(pul ? `${escMotNome(para)} não pode receber esta saída em ${P.n} (afastado ou já tem saída no mesmo horário).` : "Nada a mover.", 7000); return; }
+  if (await escGravar(`saída ${hora} de ${escMotNome(de)} para ${escMotNome(para)} em ${P.n} (${n} dia(s))`)) toast(`Saída das ${hora}: ${escMotNome(para)}, em ${n} dia(s) de ${P.n}.${pul ? ` ${pul} dia(s) ficaram como estavam.` : ""}`, 7000); paintGar();
+}
+escPerHtml = function () {
+  const mots = escMots(), P = escPeriodos(), ed = escEdita();
+  if (!mots.length) return `<div class="cap-empty"><h3>Nenhum motorista no cadastro</h3><p>A escala usa os funcionários com cargo "Motorista" de Recursos Humanos › Funcionários.</p></div>`;
+  const pills = its => `<span class="esc-sq">${its.map(x => x.esc ? `<span class="esc-sp es">Escoteiro ${esc(x.h)}</span>` : `<span class="esc-sp ${x.x.fret ? "fr" : x.x.para === "Macaé" ? "ida" : "vol"}" data-k="${esc(x.x.k)}"${ed ? ' draggable="true"' : ""} title="${esc(`${x.h} · ${x.x.fret ? "Fretamento de " + x.x.de : `${x.x.de} → ${x.x.para}`}${x.x.fret ? "" : " · " + x.x.lin}`)}">${escLtTag(x.x)}${esc(x.h)}${x.x.fret ? "" : x.x.para === "Macaé" ? " →" : " ←"}</span>`).join("<s>›</s>")}</span>`;
+  const cab = `<div></div>${P.map((p, i) => `<div class="esc-eh">${esc(p.n.toUpperCase())}</div>${i === 0 ? `<div class="esc-eh">JORNADA</div>` : ""}`).join("")}`;
+  const linhas = mots.map(m => { const folgas = escDias().filter(iso => escSt(m.id, iso) === "F").map(iso => escDiaRot(iso));
+    const cels = P.map((p, i) => { const r = escPerDe(m.id, p.dias), st = escSt(m.id, r.ref), j = escJornada(m.id, r.ref), dif = r.dif.length ? `<small class="df">${r.dif.map(escDiaRot).join(", ")}: diferente</small>` : "", at = `data-per="${esc(m.id)}|${r.ref}" data-col="${i}" role="button" tabindex="0" onclick="escPerSel(${jsArg(m.id).replace(/"/g, "&quot;")}, '${r.ref}')"`;
+      const jr = i === 0 ? `<div class="esc-ec jr">${j && j.sai != null ? `<b>${esc(escHM(j.ent))} às ${esc(escHM(j.sai))}</b>${j.ef != null ? "Efetivo " + esc(escHh(j.ef)) : ""}` : j ? `<b>${esc(escHM(j.ent))}</b>Saída a Calcular` : "—"}</div>` : "";
+      let cel; if (j) cel = `<div class="esc-ec bt${escAlCls(j.al)}" ${at}>${pills(j.it)}${j.al.length ? `<small class="esc-pal" data-pal="${esc(m.id)}|${r.ref}" role="button">${j.al.length} ${j.al.length === 1 ? "alerta" : "alertas"} · ver</small>` : ""}${dif}</div>`;
+      else if (st.charAt(0) === "X") cel = `<div class="esc-ec fo" data-per="${esc(m.id)}|${r.ref}" data-col="${i}">${esc(st.slice(2) || "Afastado")}${dif}</div>`;
+      else cel = `<div class="esc-ec ${st === "F" ? "fo" : "di"}" ${at}>${st === "F" ? "Folga" : "Livre"}${dif}</div>`;
+      return cel + jr; }).join("");
+    return `<div class="esc-ec nm"><b title="${esc(m.nome)}">${esc(m.nome)}</b><small>${folgas.length ? "Folga: " + esc(folgas.join(", ")) : "Sem Folga Marcada"}</small></div>${cels}`; }).join("");
+  return `<div class="esc-chips"><span class="esc-dica">Uma linha por motorista, com a sequência de horários de cada período. Clique na sequência para abrir e editar o Quadro do Dia.${ed ? " Arraste um horário para outro motorista para passar a saída em todos os dias do período." : ""}</span><button class="btn sm" onclick="escImprimirQuadro()">Imprimir Quadro</button></div>${escLtLgd()}
+    <div class="esc-rol"><div class="esc-eg" style="grid-template-columns:210px ${P.map((p, i) => "minmax(0," + (i === 0 ? "1.25" : "1") + "fr)" + (i === 0 ? " 150px" : "")).join(" ")}">${cab}${linhas}</div></div>`;
+}; window.escPerHtml = escPerHtml;
+{ const st = document.createElement("style"); st.textContent = `
+#garBody{overflow-anchor:none}
+.esc-gd.h{grid-template-columns:196px repeat(7,minmax(206px,1fr))}.esc-ln.ax .esc-ax span:first-child{transform:none}.esc-ln.ax .esc-ax span:last-child{transform:translateX(-100%)}
+.esc-gd.h>.esc-dh{cursor:pointer}.esc-gd.h>.esc-dh.sel{background:var(--navy);border-color:var(--navy)}.esc-gd.h>.esc-dh.sel b,.esc-gd.h>.esc-dh.sel span{color:#fff}
+.esc-gd.h>.esc-ln{grid-column:2/-1;min-width:0;display:flex;flex-direction:column;gap:3px;margin-bottom:8px}.esc-gd.h>.esc-ln.ax{margin-bottom:0;justify-content:flex-end}.esc-gd.h>.esc-who.tlh{background:var(--navy);border-color:var(--navy)}.esc-gd.h>.esc-who.tlh b,.esc-gd.h>.esc-who.tlh span{color:#fff}
+.esc-gd.h>.esc-who[style*="span 2"]{margin-bottom:8px}
+.esc-ln .esc-tl{height:auto}.esc-ln .esc-tl.dz{outline:3px solid var(--orange);outline-offset:-2px}.esc-ln .esc-bar{height:44px;font-size:10.5px;line-height:1.2;gap:0}.esc-ln .esc-bar b{font-size:10.5px;font-weight:800;white-space:nowrap}.esc-ln .esc-bar small{font-size:9.5px;font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.esc-lst{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12.5px;font-weight:800;color:var(--ink-2);white-space:nowrap}
+.esc-lal{display:flex;flex-direction:column;gap:2px;align-items:center;cursor:pointer}.esc-lal span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;font-weight:700;padding:2px 10px;border-radius:4px;text-align:center}.esc-lal .g1{background:#fff9e8;color:#6b4a00}.esc-lal .g2{background:#fff1ef;color:#8f1f17}
+.esc-lt{font-style:normal;font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:3px;color:#fff;margin:0 4px 0 0;white-space:nowrap;flex:none;display:inline-block;line-height:1.3}.esc-lt.n0{background:#0f1e3a}.esc-lt.n1{background:#6a3fb5}.esc-lt.n2{background:#0f766e}.esc-lt.n3{background:#8a4b14}.esc-lt.n4{background:#9d174d}
+.esc-lgd span .esc-lt{font-size:11px;margin-right:6px}.esc-lgd span b{font-weight:800;color:var(--navy)}
+.esc-ch .esc-lt{margin:0}.esc-ch i{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.esc-x{text-decoration:none;font-weight:800;color:#b3271e;cursor:pointer;flex:none;font-size:14px;line-height:1;padding:0 3px;border-radius:3px}.esc-x:hover{background:#b3271e;color:#fff}.esc-bar .esc-x{position:absolute;top:1px;right:1px;font-size:12px;display:none}.esc-bar:hover .esc-x{display:block}
+.esc-ja[role=button]{cursor:pointer;text-decoration:underline}.esc-pal{font-size:11px;font-weight:800;color:#8f1f17;text-decoration:underline;cursor:pointer}
+.esc-alm{display:flex;flex-direction:column;gap:8px;text-align:center}.esc-alm div{display:flex;flex-direction:column;gap:2px;padding:8px 12px;border-radius:6px}.esc-alm .g1{background:#fff9e8;border:1px solid #e6c65a;color:#6b4a00}.esc-alm .g2{background:#fff1ef;border:1px solid #eba39c;color:#8f1f17}
+.modal.conf:has(.esc-det){max-width:min(1180px,96vw);width:96vw}.modal .esc-det{border:0;margin:0;padding:0}.modal:has(.esc-det) #cfNao{display:none}
+.esc-ec.dz{outline:3px solid var(--orange);outline-offset:-1px}.esc-sp[draggable]{cursor:grab}.esc-sp .esc-lt{margin-right:5px}.esc-ec.nm b{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -68794,6 +68943,7 @@ CONFIG.version = "v0.14.239";   /* Arquivo para a GlobalBus no modelo de importa
 CONFIG.version = "v0.14.240";   /* Acessos ao App: Acesso de Teste do app Minha Escala (código no lugar do CPF, vê a escala de um motorista escolhido) */
 CONFIG.version = "v0.14.241";   /* Escala da Equipe: abas reorganizadas (Escala Vigente, Montar, Linha do Tempo), linha do tempo nova, incoerências do planejamento e Limpar ou Mover em Lote */
 CONFIG.version = "v0.14.242";   /* Garagens refeita: regras definidas uma vez, equipe escolhida do RH, pincel de turnos, plantões por equipe com remoção e rodízio de 14 dias */
+CONFIG.version = "v0.14.243";   /* Aderência da Escala: Montar, Linha do Tempo e Cobertura numa aba; editar e tirar com um clique; alertas escritos; Escala Vigente com arrasto */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

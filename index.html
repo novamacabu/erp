@@ -67027,7 +67027,7 @@ escMotHtml = function () {
       return `<div class="esc-cel l${sel}" ${escCelAttr("mot", m.id, iso, false)}><small>Livre</small></div>`; }).join("");
     return `<div class="esc-who"><b>${esc(escNomeCurto(m.nome))}</b><span>${d.fixo.includes(m.id) ? "Fixo neste Bloco" : "Rodízio"}</span>${temEf ? `<span class="hs">${esc(escHh(sem))} na Semana</span>` : ""}</div>${cels}`; };
   const linhas = mots.map(linha).join("");
-  return `<div class="esc-chips"><span class="pill ${nSem ? "st-vencido" : "st-pago"}"><i></i>${nSem} saída(s) sem motorista</span><span class="pill ${nSemCar ? "st-vencido" : "st-pago"}"><i></i>${nSemCar} saída(s) sem carro</span><span class="pill ${nA2 ? "st-vencido" : "st-pago"}"><i></i>${nA2} problema(s) de logística</span><span class="pill ${nA1 ? "st-pendente" : "st-pago"}"><i></i>${nA1} horário(s) apertado(s)</span><span class="pill st-pendente"><i></i>${nAf} afastado(s)</span>${ed ? `<button class="btn sm" onclick="escParAbrir()">Parâmetros da Escala</button>` : ""}</div>
+  return `<div class="esc-chips"><span class="pill ${nSem ? "st-vencido" : "st-pago"}"><i></i>${nSem} saída(s) sem motorista</span><span class="pill ${nSemCar ? "st-vencido" : "st-pago"}"><i></i>${nSemCar} saída(s) sem carro</span><span class="pill ${nA2 ? "st-vencido" : "st-pago"}"><i></i>${nA2} problema(s) de logística</span><span class="pill ${nA1 ? "st-pendente" : "st-pago"}"><i></i>${nA1} horário(s) apertado(s)</span><span class="pill st-pendente"><i></i>${mots.filter(m => dias.some(iso => escSt(m.id, iso).charAt(0) === "X")).length} afastado(s)</span>${ed ? `<button class="btn sm" onclick="escParAbrir()">Parâmetros da Escala</button>` : ""}</div>
     ${escParFalta() ? `<div class="md217-av">Informe o tempo de viagem em "Parâmetros da Escala" para o sistema conferir a jornada e a logística.</div>` : ""}
     <p class="esc-dica c">Arraste um horário de "Saídas Disponíveis" para o motorista, no mesmo dia. Também dá para clicar no horário e depois na casa do motorista. Clicar na faixa cinza da casa (horário e trabalho efetivo) abre o quadro do dia.</p>${escLegenda("mot")}
     <div class="esc-rol"><div class="esc-gd h"><div></div>${dias.map((iso, i) => `<div class="esc-dh ${falta[i] ? "wa" : "ok"}${iso === todayISO() ? " hj" : ""}"><b>${esc(escDiaRot(iso))}</b><span>${tot[i]} ${tot[i] === 1 ? "saída" : "saídas"} · ${falta[i] ? `${falta[i]} sem motorista` : "tudo coberto"}</span></div>`).join("")}
@@ -67480,6 +67480,174 @@ window.escParAbrir = async () => {
 .esc-tl.dz{outline:3px solid var(--orange);outline-offset:-2px;background:#fff8f5}.esc-bar[draggable=true]{cursor:grab}
 .esc-lk{font:inherit;font-size:11px;font-weight:700;color:var(--navy);background:none;border:0;padding:2px 4px;text-decoration:underline;cursor:pointer;white-space:nowrap}.esc-who.man .esc-lk{color:#b3271e}
 .esc-rgm{margin:0 0 12px}.esc-orf{padding:14px 16px;margin-bottom:12px;text-align:center;border:2px solid #d9a400;background:#fffaf0}.esc-orf h3{margin:0 0 8px;font-size:16px;color:#6b4a00}.esc-orl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:center;padding:5px 0;font-size:13.5px;white-space:nowrap}`; document.head.appendChild(st); })();
+/* =====================================================================
+   v0.14.231 (Rafael, 10/12 21:09) · Escala da Equipe: leitura de ponta a ponta (integração e consistência dos dados)
+   Conferido na produção, só leitura: Painel de Horários (84 horários, sem chave repetida, datas de criação e de
+   alteração presentes), Frota (13 carros), Funcionários (13 motoristas ativos), lista da Escala (colunas e opções)
+   e o cenário do app Minha Escala (ativo, sem erro).
+   Correções
+   1. Gravação: antes de gravar a semana o ERP confere se outra pessoa gravou depois que a tela abriu. Se gravou, nada
+      é sobrescrito: a escala é recarregada e a última alteração precisa ser refeita. As alocações vazias deixam de
+      ser guardadas (a semana de teste tinha 160 delas).
+   2. Frota: "Pôr em Manutenção" e a volta à operação feitos pela Escala passam a gravar o "Histórico de situação"
+      da Frota (os relatórios de meses anteriores dependem dele), seguem a permissão da página Veículos e a volta
+      pergunta se o carro vai para Em operação ou Reserva.
+   3. Acessos ao App: quem saiu do cadastro de motoristas (desligado ou mudou de cargo) e ainda entra no app aparece
+      num quadro próprio, com o botão Bloquear. Antes esse acesso ficava invisível.
+   4. Copiar Semana Anterior: férias e atestados já marcados na semana de destino são mantidos, quem está afastado
+      (ou de férias aprovadas no RH) não recebe saídas, e motorista ou carro que saiu do cadastro não é copiado.
+   5. Regime 6x1 entre semanas: descanso entre o domingo da semana anterior e a segunda, e dias seguidos de trabalho
+      contando a semana anterior. Férias do RH (planejadas ou aprovadas) com saída na escala viram aviso.
+   6. Publicação: dia só com escoteiro sai como dia de trabalho no app; o diálogo de publicar mostra os pontos fora
+      do regime e as alocações sem horário.
+   7. "Limpar Escala" (semana ou um dia; motoristas, carros ou os dois) e a contagem de afastados da semana inteira.
+   ===================================================================== */
+const escNorm = t => String(t || "").replace(/\s+/g, " ").trim();
+function escEnxugar() {
+  const d = escD();
+  Object.keys(d.a).forEach(iso => { const o = d.a[iso]; if (!o || typeof o !== "object") { delete d.a[iso]; return; } Object.keys(o).forEach(k => { const a = o[k]; if (!a || (!a.m && !a.v)) delete o[k]; }); if (!Object.keys(o).length) delete d.a[iso]; });
+  Object.keys(d.s).forEach(iso => { const o = d.s[iso]; if (!o || typeof o !== "object") { delete d.s[iso]; return; } Object.keys(o).forEach(id => { if (!o[id]) delete o[id]; }); if (!Object.keys(o).length) delete d.s[iso]; });
+  Object.keys(d.e).forEach(iso => { const o = d.e[iso]; if (!o || typeof o !== "object") { delete d.e[iso]; return; } Object.keys(o).forEach(id => { if (!Array.isArray(o[id]) || !o[id].length) delete o[id]; }); if (!Object.keys(o).length) delete d.e[iso]; });
+  Object.keys(d.man).forEach(n => { if (!Array.isArray(d.man[n]) || !d.man[n].length) delete d.man[n]; });
+}
+async function escConflito() {
+  const seg = ESC.seg, tab = ESC.tab, dia = ESC.dia;
+  try { await escCarregar(true); } catch (e) {}
+  ESC.seg = seg; ESC.tab = tab; ESC.dia = dia; escAbrirSemana();
+  toast("Outra pessoa alterou esta semana depois que você abriu. Nada foi sobrescrito: a escala foi atualizada, confira e refaça a sua última alteração.", 14000);
+}
+{ const g0 = escGravar; escGravar = async function () {
+    if (!escEdita()) return g0.apply(this, arguments);
+    if (ESC.item && ESC.item._id && ESC.site && ESC.list) {
+      let srv = null;
+      try { const it = await graph(`/sites/${ESC.site.id}/lists/${ESC.list.id}/items/${ESC.item._id}?$expand=fields($select=Historico)`); srv = it && it.fields ? escNorm(it.fields.Historico) : null; } catch (e) { srv = null; }   /* sem leitura: grava como antes */
+      if (srv != null && srv !== escNorm(ESC.item.Historico)) { await escConflito(); return false; }
+    }
+    escEnxugar(); return g0.apply(this, arguments); }; window.escGravar = escGravar; }
+/* ---- férias do RH ---- */
+ESC.ferias = [];
+async function escFeriasCarregar() {
+  try { const site = await SP.site(CONFIG.sites[LISTS.rh_ferias.siteKey]), ls = await SP.lists(site.id), l = ls.find(x => x.displayName === LISTS.rh_ferias.displayName); if (!l) { ESC.ferias = []; return; }
+    ESC.ferias = (await SP.items(site.id, l.id)).map(it => it.fields || {}).filter(f => f.FuncId && f.Inicio && f.Fim && ["Planejada", "Aprovada"].includes(f.Status)).map(f => ({ id: String(f.FuncId), ini: ymd(f.Inicio), fim: ymd(f.Fim), st: f.Status }));
+  } catch (e) { ESC.ferias = []; }   /* sem acesso às Férias do RH: a Escala segue sem o aviso */
+}
+function escFerDe(id, iso, soAprovada) { return (ESC.ferias || []).find(f => f.id === String(id) && f.ini <= iso && iso <= f.fim && (!soAprovada || f.st === "Aprovada")) || null; }
+{ const c0 = escCarregar; escCarregar = async function () { const r = await Promise.all([c0.apply(this, arguments), escFeriasCarregar()]); return r[0]; }; window.escCarregar = escCarregar; }
+/* ---- regime entre semanas e férias ---- */
+function escAntInfo(id) {
+  const ant = escAdd(ESC.seg, -7), it = (ESC._itens || []).find(x => x.Title === ant); if (!it) return null;
+  const key = ant + ":" + String(it.Dados || "").length;
+  if (!ESC._ant || ESC._ant.k !== key) { let v = {}, sn = {}; try { v = JSON.parse(it.Dados || "{}") || {}; } catch (e) {} const ps = (ESC._itens || []).find(x => x.Title === ant + "|painel"); if (ps) { try { sn = JSON.parse(ps.Dados || "{}") || {}; } catch (e) {} } ESC._ant = { k: key, v, sn }; }
+  const A = ESC._ant.v.a || {}, E = ESC._ant.v.e || {}, trab = iso => Object.values(A[iso] || {}).some(a => a && String(a.m) === String(id)) || (((E[iso] || {})[id]) || []).length > 0;
+  let seq = 0; for (let i = 1; i <= 7; i++) { if (trab(escAdd(ESC.seg, -i))) seq++; else break; }
+  const dom = escAdd(ESC.seg, -1); let sai = null;
+  if (trab(dom)) {
+    const lst = Array.isArray(ESC._ant.sn[dom]) ? ESC._ant.sn[dom].map(r => ({ k: r[0], de: r[2], para: r[3], fret: !!r[5] })) : escViagensBase(dom, true);
+    Object.entries(A[dom] || {}).forEach(([k, a]) => { if (!a || String(a.m) !== String(id)) return; const h = k.split("|")[2] || ""; if (!/^\d\d:\d\d$/.test(h)) return; const t = lst.find(x => x.k === k), du = t ? escDurDe(t.fret ? "Fretamento" : t.de, t.para) : null, f = escMin(h) + (du ? du.md : 0); if (sai == null || f > sai) sai = f; });
+    (((E[dom] || {})[id]) || []).forEach(e => { if (!/^\d\d:\d\d$/.test(String(e.h || ""))) return; const p = String(e.t || "").split(" → "), du = escDurDe(p[0], p[1]), f = escMin(e.h) + (du ? du.md : 0); if (sai == null || f > sai) sai = f; });
+  }
+  return { seq, sai };
+}
+{ const r0 = escRegras; escRegras = function (id) {
+    const out = r0.apply(this, arguments), R = escReg(), dias = escDias(), J = dias.map(iso => escJornada(id, iso)), an = escAntInfo(id);
+    if (an) {
+      if (Number(R.inter) > 0 && J[0] && an.sai != null) { const desc = 1440 - an.sai + J[0].ent; if (desc < Number(R.inter) * 60) out.push({ g: 2, t: `Descanso de ${escHh(Math.max(0, desc))} entre o domingo da semana anterior e ${escDiaRot(dias[0])} (mínimo de ${R.inter} h).` }); }
+      if (Number(R.dias) > 0 && an.seq > 0) { let s = an.seq; for (let i = 0; i < 6; i++) { if (!J[i]) break; s++; if (s > Number(R.dias)) { out.push({ g: 2, t: `${s} dias seguidos de trabalho até ${escDiaRot(dias[i])}, contando a semana anterior (o regime permite ${R.dias}).` }); break; } } }
+    }
+    const vistas = new Set();
+    (ESC.ferias || []).filter(f => f.id === String(id)).forEach(f => { const n = dias.filter((iso, i) => J[i] && f.ini <= iso && iso <= f.fim).length, kf = f.ini + f.fim; if (!n || vistas.has(kf)) return; vistas.add(kf); out.push({ g: 2, t: `Férias ${f.st === "Aprovada" ? "aprovadas" : "planejadas"} no RH de ${fmtDate(f.ini)} a ${fmtDate(f.fim)} e ${n} dia(s) com saída na escala.` }); });
+    return out; }; window.escRegras = escRegras; }
+/* ---- publicação ---- */
+escPubDe = function (id) {
+  const d = escD();
+  return escDias().map(iso => { const t = escDoMot(id, iso), st = escSt(id, iso), es = ((d.e[iso] || {})[id] || []);
+    const itens = t.map(x => ({ h: x.h, t: x.fret ? "Fretamento" : `${x.de} → ${x.para}`, l: x.fret ? "" : x.lin, c: (escAl(iso, x.k) || {}).v && !escMan(escAl(iso, x.k).v, iso) ? escAl(iso, x.k).v : "" })).concat(es.map(e => ({ h: e.h, t: `Escoteiro · ${e.t || ""}`, esc: 1 }))).sort((a, b) => String(a.h).localeCompare(String(b.h)));
+    return { d: iso, tipo: itens.length ? "trabalho" : st === "F" ? "folga" : st.charAt(0) === "X" ? "afastado" : "livre", rot: st.charAt(0) === "X" ? st.slice(2) : "", ini: itens.length ? itens[0].h : "", fim: itens.length ? itens[itens.length - 1].h : "", itens }; });
+}; window.escPubDe = escPubDe;
+window.escPublicar = async () => {
+  if (!escEdita()) { toast("Seu acesso à Escala é só de leitura."); return; }
+  const dias = escDias(), semM = dias.reduce((s, iso) => s + escDoMot(ESC_SEM, iso).length, 0), semC = dias.reduce((s, iso) => s + escDoCar(ESC_SEM, iso).length, 0), mots = escMots();
+  if (!mots.length) { toast("Os motoristas do cadastro de Funcionários não carregaram. Recarregue a página antes de publicar.", 9000); return; }
+  const reg = mots.reduce((s, m) => s + escRegras(m.id).length, 0), orf = escOrfas().length;
+  const ok = await erpConfirmar({ titulo: "Publicar Escala", html: `<p>Semana de <b>${esc(escSemRot())}</b>. Depois de publicada, é esta versão que os motoristas veem no app Minha Escala.</p>${semM || semC ? `<div class="md217-av"><b>Ainda há pendências:</b> ${semM} saída(s) sem motorista e ${semC} sem carro. Dá para publicar assim e publicar de novo depois.</div>` : `<p class="sup">Todas as saídas têm motorista e carro.</p>`}${reg ? `<div class="md217-av"><b>${reg} ponto(s) fora do regime</b> (folga, horas, descanso ou férias). O detalhe está no aviso do alto da Cobertura.</div>` : ""}${orf ? `<div class="md217-av"><b>${orf} alocação(ões) sem horário</b>, porque o Painel de Horários mudou. Elas não vão para o app.</div>` : ""}`, sim: "Publicar Escala" });
+  if (!ok) return;
+  const d = new Date(), p = n => String(n).padStart(2, "0"), em = `${escIso(d)}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  ESC._pubAgora = true; let falhas = 0;
+  try {
+    if (!(await escGravar("escala publicada"))) return;
+    for (const m of mots) { const t = `${ESC.seg}|${m.id}`, f = { Publicado: JSON.stringify({ em, seg: ESC.seg, dias: escPubDe(m.id) }), Situacao: "Publicada" }, x = (ESC._itens || []).find(y => y.Title === t);
+      try { if (x) { await SP.update(ESC.site.id, ESC.list.id, x._id, f); Object.assign(x, f); } else { const r = await SP.create(ESC.site.id, ESC.list.id, Object.assign({ Title: t }, f)); ESC._itens.push(Object.assign({ _id: String(r.id), Title: t }, f)); } } catch (e) { falhas++; console.warn("escPublicar", m.id, e); } }
+    const f = { Publicado: JSON.stringify({ em, por: lancQuem(), seg: ESC.seg, n: mots.length - falhas }), Situacao: falhas ? "Publicada com alterações" : "Publicada" }; await SP.update(ESC.site.id, ESC.list.id, ESC.item._id, f); Object.assign(ESC.item, f);
+    toast(falhas ? `Publicada, mas ${falhas} motorista(s) não gravaram. Publique de novo.` : `Escala publicada para ${mots.length} motorista(s).`, 7000);
+  } catch (e) { toast("Não foi possível publicar: " + e.message, 9000); } finally { ESC._pubAgora = false; }
+  paintGar();
+};
+/* ---- Copiar Semana Anterior ---- */
+window.escCopiarSemana = async () => {
+  if (!escEdita()) return; const ant = escAdd(ESC.seg, -7), it = (ESC._itens || []).find(x => x.Title === ant);
+  if (!it) { toast(`Não há escala gravada na semana anterior (${fmtDate(ant)}).`, 7000); return; }
+  const mots = new Set(escMots().map(m => m.id)), cars = new Set(escVeics().map(v => v.n));
+  if (!mots.size) { toast("Os motoristas do cadastro de Funcionários não carregaram. Recarregue a página antes de copiar.", 9000); return; }
+  let src; try { src = JSON.parse(it.Dados || "{}"); } catch (e) { src = {}; }
+  const R = escRod(), G = escRodGira();
+  const v = await erpConfirmar({ titulo: "Copiar Semana Anterior", html: `<p>Copia os motoristas, os carros, as folgas e os escoteiros da semana de ${esc(fmtDate(ant))} para esta semana. As saídas já lançadas nesta semana são substituídas. Férias e atestados já marcados nesta semana ficam como estão, e quem está afastado ou de férias aprovadas no RH não recebe saídas.</p>
+    <p class="sup">${G ? `Rodízio a cada ${R.dias} dias, contado de ${esc(fmtDate(G.ini))}: esta é a semana ${G.sem} de ${G.c}, então o rodízio <b>${G.gira ? "gira" : "se mantém"}</b>.` : `Para o sistema propor quando girar, informe a data de início do rodízio em Parâmetros da Escala.`}</p>
+    <div class="form-grid"><div class="field full"><label>Rodízio Nesta Semana</label><select class="lanc-in lanc-sel" data-cf="gira"><option value="0" ${G && G.gira ? "" : "selected"}>Manter: cada motorista repete a escala da semana anterior</option><option value="1" ${G && G.gira ? "selected" : ""}>Girar: cada motorista que não é fixo passa para a escala do seguinte</option></select></div></div>`, sim: "Copiar" });
+  if (!v) return; const gira = v.gira === "1", fixo = Array.isArray(src.fixo) ? src.fixo.map(String) : [], dAnt = [0, 1, 2, 3, 4, 5, 6].map(i => escAdd(ant, i)), atual = escD();
+  const prim = id => { for (let i = 0; i < 7; i++) { const hs = Object.entries((src.a || {})[dAnt[i]] || {}).filter(([k, a]) => String(a.m) === id).map(([k]) => k.split("|")[2] || "99:99").sort(); if (hs.length) return String(i) + hs[0]; } return "9"; };
+  const usados = escMots().map(m => m.id).filter(id => !fixo.includes(id)).filter(id => Object.values(src.a || {}).some(dia => Object.values(dia).some(a => String(a.m) === id)) || Object.values(src.s || {}).some(dia => dia[id] === "F")).sort((a, b) => prim(a).localeCompare(prim(b)) || escMotNome(a).localeCompare(escMotNome(b), "pt-BR"));
+  /* quem faz a primeira saída mais cedo (A) passa para a escala do seguinte (B): a escala de cada um vai para quem vem antes dele na ordem */
+  const troca = id => { if (!gira || !id) return id ? String(id) : ""; const i = usados.indexOf(String(id)); return i < 0 ? String(id) : usados[(i - 1 + usados.length) % usados.length]; };
+  const afast = (id, iso) => { const st = String((atual.s[iso] || {})[id] || ""); return st.charAt(0) === "X" ? st : escFerDe(id, iso, true) ? "X:Férias" : ""; };
+  const n = escVazio(); n.fixo = fixo.filter(id => mots.has(id)); n.man = Object.assign({}, atual.man); let pul = 0;
+  for (let i = 0; i < 7; i++) { const de = dAnt[i], para = escAdd(ESC.seg, i), val = new Set(escViagens(para).map(t => t.k));
+    mots.forEach(id => { const st = afast(id, para); if (st) (n.s[para] = n.s[para] || {})[id] = st; });
+    Object.entries((src.a || {})[de] || {}).forEach(([k, a]) => { if (!val.has(k) || !a) return; const t = troca(a.m), dentro = !!t && mots.has(t), m = dentro && !afast(t, para) ? t : "", c = a.v && cars.has(String(a.v)) && !escMan(String(a.v), para) ? String(a.v) : ""; if (dentro && !m) pul++; if (m || c) (n.a[para] = n.a[para] || {})[k] = { m, v: c }; });
+    Object.entries((src.s || {})[de] || {}).forEach(([id, st]) => { const t = troca(id); if (st === "F" && mots.has(t) && !afast(t, para)) (n.s[para] = n.s[para] || {})[t] = "F"; });
+    Object.entries((src.e || {})[de] || {}).forEach(([id, l]) => { const t = troca(id); if (Array.isArray(l) && l.length && mots.has(t) && !afast(t, para)) (n.e[para] = n.e[para] || {})[t] = l; }); }
+  ESC.dados = n; if (await escGravar(`semana copiada de ${fmtDate(ant)}${gira ? " com o rodízio girado" : ""}`)) toast(`${gira ? "Semana copiada, com o rodízio girado." : "Semana copiada."}${pul ? ` ${pul} saída(s) ficaram sem motorista por férias ou atestado.` : ""}`, pul ? 9000 : 3200); paintGar();
+};
+/* ---- Limpar Escala ---- */
+window.escLimpar = async () => {
+  if (!escEdita()) return; const dias = escDias();
+  const v = await erpConfirmar({ titulo: "Limpar Escala", perigo: true, sim: "Limpar", html: `<p>Tira os motoristas e os carros das saídas da semana de <b>${esc(escSemRot())}</b>, para montar de novo. Folgas, afastamentos, escoteiros, fixos e manutenções ficam como estão.</p>
+    <div class="form-grid"><div class="field"><label>O Que Limpar</label><select class="lanc-in lanc-sel" data-cf="q"><option value="mv">Motoristas e Carros</option><option value="m">Só os Motoristas</option><option value="v">Só os Carros</option></select></div><div class="field"><label>Quando</label><select class="lanc-in lanc-sel" data-cf="d"><option value="">A Semana Inteira</option>${dias.map(iso => `<option value="${iso}">${esc(escDiaRot(iso))}</option>`).join("")}</select></div></div>` });
+  if (!v || typeof v !== "object") return; const d = escD(), alvo = v.d && dias.includes(v.d) ? [v.d] : dias; let n = 0;
+  alvo.forEach(iso => Object.values(d.a[iso] || {}).forEach(a => { if (!a) return; if (v.q !== "v" && a.m) { a.m = ""; n++; } if (v.q !== "m" && a.v) { a.v = ""; n++; } }));
+  if (!n) { toast("Não havia nada para limpar."); return; }
+  if (await escGravar(`limpeza: ${v.q === "m" ? "motoristas" : v.q === "v" ? "carros" : "motoristas e carros"} ${alvo.length === 1 ? "de " + fmtDate(alvo[0]) : "da semana"} (${n} alocações)`)) toast(`${n} alocação(ões) removida(s).`, 5000);
+  paintGar();
+};
+{ const p0 = paintGar; paintGar = function () { const r = p0.apply(this, arguments); try { const acts = $("garActions"); if (acts && ESC.tab !== "gar" && escEdita() && !acts.querySelector("[data-escl]")) acts.insertAdjacentHTML("beforeend", ` <button class="btn" data-escl onclick="escLimpar()">Limpar Escala</button>`); } catch (e) {} return r; }; window.paintGar = paintGar; }
+/* ---- Frota: situação com histórico, permissão da página Veículos e volta para Em operação ou Reserva ---- */
+function escFrotaPode() { return !!ESC._lv && (typeof frotaEd === "function" ? frotaEd("veic") : podeEditar("frota")); }
+const escComoFrota = fn => { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "frota"; session.pagAtual = "frota.veic"; try { return fn(); } finally { session.modAtual = m0; session.pagAtual = p0; } };
+escFrotaBt = function (n) { if (!escFrotaPode()) return ""; const v = (ESC.veics || []).find(x => String(x.Title) === String(n)), man = !!v && v.Situacao === "Em manutenção"; return v ? `<button type="button" class="esc-lk" onclick="event.stopPropagation(); escFrotaSit(${jsArg(String(n))})">${man ? "Voltar à Operação" : "Pôr em Manutenção"}</button>` : ""; }; window.escFrotaBt = escFrotaBt;
+window.escFrotaSit = async n => {
+  if (!escFrotaPode()) { toast("Seu acesso aos Veículos da Frota é só de leitura."); return; } const v = (ESC.veics || []).find(x => String(x.Title) === String(n)); if (!v) return;
+  const ant = v.Situacao || "Em operação", man = ant === "Em manutenção", hoje = todayISO(), afet = man ? 0 : escDias().filter(iso => iso >= hoje).reduce((s, iso) => s + escDoCar(String(n), iso).length, 0);
+  const r = await erpConfirmar({ titulo: man ? `Carro ${n}: Voltar à Operação` : `Carro ${n}: Pôr em Manutenção`, sim: man ? "Confirmar" : "Pôr em Manutenção",
+    html: man ? `<p>A situação do carro em Frota › Veículos deixa de ser <b>Em manutenção</b> a partir de hoje, e a mudança entra no histórico de situação da Frota.</p><div class="form-grid"><div class="field full"><label>Nova Situação</label><select class="lanc-in lanc-sel" data-cf="sit"><option value="Em operação">Em operação: volta a receber viagens</option><option value="Reserva">Reserva</option></select></div></div>`
+      : `<p>A situação do carro em Frota › Veículos passa para <b>Em manutenção</b> a partir de hoje, e a mudança entra no histórico de situação da Frota.</p>${afet ? `<div class="md217-av"><b>${afet} saída(s)</b> deste carro, de hoje até domingo, ficam sem carro e aparecem na Cobertura.</div>` : ""}<div class="form-grid"><div class="field full"><label>Motivo (vai para as Observações do Veículo)</label><input class="lanc-in" data-cf="mot" maxlength="120"></div></div>` });
+  if (!r) return; const o = r && typeof r === "object" ? r : {}, mot = String(o.mot || "").trim(), nova = man ? (o.sit === "Reserva" ? "Reserva" : "Em operação") : "Em manutenção", f = { Situacao: nova };
+  if (!man && mot) f.Observacoes = [v.Observacoes, `${fmtDate(hoje)}: em manutenção · ${mot}`].filter(Boolean).join("\n");
+  try {
+    await escComoFrota(() => SP.update(ESC.site.id, ESC._lv.id, v._id, f)); Object.assign(v, f);
+    try { if (ESC._lsit === undefined) { const ls = await SP.lists(ESC.site.id); ESC._lsit = ls.find(l => l.displayName === LISTS.frota_sit.displayName) || null; }
+      if (ESC._lsit) { const h = { Title: String(v.Title || "").trim(), VeicId: String(v._id), Situacao: nova, Anterior: ant, Desde: hoje }; if (mot) h.Observacoes = mot; h.Observacoes = [h.Observacoes, "pela Escala da Equipe"].filter(Boolean).join(" · "); const c = await escComoFrota(() => SP.create(ESC.site.id, ESC._lsit.id, h)); if (typeof FROTA !== "undefined" && Array.isArray(FROTA.sits)) FROTA.sits.push(Object.assign({ _id: String((c && c.id) || "") }, h)); }
+    } catch (e) { console.warn("escFrotaSit: histórico", e); }
+    if (typeof FROTA !== "undefined") { const fv = (FROTA.veics || []).find(x => String(x._id) === String(v._id)); if (fv) Object.assign(fv, f); }
+    toast(man ? `Carro ${n}: ${nova}.` : `Carro ${n} em manutenção na Frota${afet ? `: ${afet} saída(s) ficaram sem carro` : ""}.`, 6000);
+  } catch (e) { toast("Não foi possível mudar a situação na Frota: " + e.message, 9000); }
+  paintGar();
+};
+/* ---- Acessos ao App: quem saiu do cadastro de motoristas ---- */
+function escAccFora() { const ids = new Set(escMots().map(m => m.id)); if (!ids.size || !ESCA.ok || !ESCA.list) return []; return (ESCA.itens || []).filter(x => x.FuncionarioId && !ids.has(String(x.FuncionarioId)) && ["Liberado", "Ativo", "Troca pedida"].includes(escAccEstado(x))); }
+{ const h0 = escAccHtml; escAccHtml = function () { const h = h0.apply(this, arguments); if (!session.n1 || !ESCA.ok || ESCA.erro || !ESCA.list) return h; const fora = escAccFora(); if (!fora.length) return h;
+    const nome = id => { const f = (LANC_AUX.funcs || []).find(y => String(y._id) === String(id)); return f ? `${f.Title} (${f.Cargo || "outro cargo"})` : `Funcionário ${id} (desligado ou fora do cadastro)`; };
+    return `<div class="cap-card esc-acc esc-fora"><div class="esc-acc-h"><h3>Acessos de Quem Saiu do Cadastro de Motoristas</h3><span class="pill st-vencido"><i></i>${fora.length} com acesso</span></div>
+      <div class="esc-rol"><table class="esc-tb"><thead><tr><th>Funcionário</th><th>Estado</th><th>Último Acesso</th><th>Ação</th></tr></thead><tbody>${fora.map(x => `<tr><td><b>${esc(nome(x.FuncionarioId))}</b></td><td><span class="pill st-vencido"><i></i>${esc(escAccEstado(x))}</span></td><td>${esc(escAccQuando(x.UltimoAcesso))}</td><td><button class="btn sm danger-ghost" onclick="escAcc(${jsArg(String(x.FuncionarioId))}, 'bloquear')">Bloquear</button></td></tr>`).join("")}</tbody></table></div>
+      <p class="sup">Estas pessoas não estão mais como motoristas no cadastro de Funcionários, mas ainda conseguem entrar no app Minha Escala. Bloqueie o acesso de quem não deve mais ver a escala.</p></div>` + h; }; window.escAccHtml = escAccHtml; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -67834,6 +68002,7 @@ CONFIG.version = "v0.14.227";   /* Escala: ao publicar, uma linha por motorista 
 CONFIG.version = "v0.14.228";   /* Escala da Equipe: um cartão por horário (arrasta um por vez), quadro do dia com jornada e alertas de logística, Parâmetros da Escala; Garagens redesenhadas (mapa do mês em Conceição, cartões e plantões por equipe em Macaé) */
 CONFIG.version = "v0.14.229";   /* Escala da Equipe: aba Cobertura (todo horário do Painel por linha, verde/âmbar/vermelho), Motoristas com Resumo por Período, Montar e Linha do Tempo, Veículos com Linha do Tempo, Imprimir Quadro; abas na ordem da rota */
 CONFIG.version = "v0.14.230";   /* Escala da Equipe: regras do 6x1 (folga, 44 h, 11 h), rodízio de 14 dias no Copiar Semana, Painel de Horários por data (dias passados congelados, alocações sem horário), arrastar na Linha do Tempo e Pôr em Manutenção na Frota */
+CONFIG.version = "v0.14.231";   /* Escala da Equipe, leitura de ponta a ponta: conferência antes de gravar, histórico de situação da Frota, acessos de quem saiu do cadastro, Copiar Semana com férias e atestados, regime entre semanas, férias do RH e Limpar Escala */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

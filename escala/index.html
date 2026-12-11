@@ -29,6 +29,7 @@ button:disabled{opacity:.55}button.sec{background:#fff;color:#0f1e3a;border:1.5p
 .abas{display:flex;gap:8px;width:100%}.abas button{font-size:14px;padding:11px 6px;background:#fff;color:#0f1e3a;border:1.5px solid #c9ced6}.abas button.on{background:#0f1e3a;color:#fff;border-color:#0f1e3a}
 .dia{background:#fff;border:1px solid #e2e5e9;border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;align-items:center;gap:2px}
 .dia .q{font-size:13px;font-weight:800;letter-spacing:.04em;color:#0f1e3a;text-transform:uppercase}.dia .r{font-size:14px;font-weight:600;color:#5b6068}
+.av.tst{background:#eef2f8;color:#0f1e3a;border-color:#c9d3e6;text-align:center;font-weight:700}
 .dia .tag.alt{font-size:11px;font-weight:800;letter-spacing:.06em;color:#7a5400;background:#fff3c9;border-radius:99px;padding:2px 10px}.av.mud{background:#fff6db;color:#6b4a00;border-color:#e6c65a;text-align:center}
 .dia.hoje{background:#eaf0fb;border:2px solid #0f1e3a}.dia.hoje .tag{font-size:11px;font-weight:800;letter-spacing:.06em;color:#b8381a}
 .dia.folga{background:#ebf6ef;border-color:#bfe0cb}.dia.folga .r{color:#1f5d39;font-weight:800;font-size:16px}
@@ -54,6 +55,7 @@ const $ = id => document.getElementById(id), app = $("app"), sub = $("sub");
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const G = { get(k) { try { return localStorage.getItem("me." + k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem("me." + k, v); } catch (e) {} }, del(k) { try { localStorage.removeItem("me." + k); } catch (e) {} } };
 const so = s => String(s || "").replace(/\D/g, "");
+const mascaraT = s => so(s).slice(0, 11).replace(/^(\d{4})(\d)/, "$1 $2").replace(/^(\d{4}) (\d{4})(\d)/, "$1 $2 $3");
 const mascara = s => { const d = so(s).slice(0, 11); return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d)/, ".$1-$2"); };
 function cpfOk(c) { c = so(c); if (c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false; const dv = n => { let s = 0; for (let i = 0; i < n; i++) s += +c[i] * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; }; return dv(9) === +c[9] && dv(10) === +c[10]; }
 function senhaFraca(s, cpf) {
@@ -87,14 +89,19 @@ const semRede = () => aviso("Sem conexão com a internet. Tente de novo em insta
 
 /* ---------- entrada: CPF ---------- */
 function telaCpf(msg, tipo) {
-  tela(`<div class="cx"><h2>Entrar</h2><p>Digite o seu CPF para ver a sua escala de trabalho.</p>
+  const T = !!S.teste, mk = T ? mascaraT : mascara;
+  tela(T ? `<div class="cx"><h2>Acesso de Teste</h2><p>Digite o código de teste gerado no ERP, em Escala da Equipe › Acessos ao App.</p>
+    <label>Código de Teste<input id="cpf" inputmode="numeric" autocomplete="username" placeholder="0000 0000 000" maxlength="13" value="${esc(mk(S.cpf))}"></label>
+    <div id="av" class="av" hidden></div><button id="ir">Continuar</button><button id="tst" class="lnk">Entrar com CPF</button></div>${instalar()}`
+    : `<div class="cx"><h2>Entrar</h2><p>Digite o seu CPF para ver a sua escala de trabalho.</p>
     <label>CPF<input id="cpf" inputmode="numeric" autocomplete="username" placeholder="000.000.000-00" maxlength="14" value="${esc(mascara(S.cpf))}"></label>
-    <div id="av" class="av" hidden></div><button id="ir">Continuar</button></div>${instalar()}`);
-  const c = $("cpf"); c.oninput = () => { c.value = mascara(c.value); }; c.onkeydown = e => { if (e.key === "Enter") $("ir").click(); };
+    <div id="av" class="av" hidden></div><button id="ir">Continuar</button><button id="tst" class="lnk">Tenho um Código de Teste</button></div>${instalar()}`);
+  $("tst").onclick = () => { S.teste = !T; S.cpf = ""; telaCpf(); };
+  const c = $("cpf"); c.oninput = () => { c.value = mk(c.value); }; c.onkeydown = e => { if (e.key === "Enter") $("ir").click(); };
   $("ir").onclick = verCpf; if (msg) aviso(msg, tipo);
 }
 async function verCpf() {
-  const cpf = so($("cpf").value); if (!cpfOk(cpf)) { aviso("CPF inválido. Confira os números."); return; }
+  const cpf = so($("cpf").value); if (S.teste) { if (cpf.length !== 11) { aviso("O código de teste tem 11 números."); return; } } else if (!cpfOk(cpf)) { aviso("CPF inválido. Confira os números."); return; }
   S.cpf = cpf; ocupar(true, "Aguarde…");
   try { const r = await chamar({ acao: "estado", cpf }); porEstado(r.estado, r); } catch (e) { ocupar(false, "Continuar"); semRede(); }
 }
@@ -129,9 +136,9 @@ function telaCriar() {
 }
 /* ---------- senha ---------- */
 function telaSenha() {
-  tela(`<div class="cx"><h2>Senha</h2><p>CPF ${esc(mascara(S.cpf))}</p>
+  tela(`<div class="cx"><h2>Senha</h2><p>${S.teste ? "Código de Teste " + esc(mascaraT(S.cpf)) : "CPF " + esc(mascara(S.cpf))}</p>
     <label>Senha<input id="s1" type="password" autocomplete="current-password"></label>
-    <div id="av" class="av" hidden></div><button id="ir">Entrar</button><button id="esq" class="lnk">Esqueci a Senha</button><button id="vol" class="lnk">Trocar o CPF</button></div>`);
+    <div id="av" class="av" hidden></div><button id="ir">Entrar</button><button id="esq" class="lnk">Esqueci a Senha</button><button id="vol" class="lnk">${S.teste ? "Trocar o Código" : "Trocar o CPF"}</button></div>`);
   $("vol").onclick = () => { S.cpf = ""; telaCpf(); }; $("esq").onclick = esqueci;
   $("s1").onkeydown = e => { if (e.key === "Enter") $("ir").click(); };
   $("ir").onclick = async () => {
@@ -145,7 +152,7 @@ function telaSenha() {
 }
 async function esqueci() {
   if (!S.cpf) return telaCpf(); const b = $("esq") || $("ped"); if (b) b.disabled = true;
-  try { await chamar({ acao: "esqueci", cpf: S.cpf }); telaMsg("Pedido Enviado", "Pedido enviado à coordenação. Quando for aprovado, entre de novo com o seu CPF para criar a senha.", false); }
+  try { await chamar({ acao: "esqueci", cpf: S.cpf }); telaMsg("Pedido Enviado", `Pedido enviado à coordenação. Quando for aprovado, entre de novo com o seu ${S.teste ? "código" : "CPF"} para criar a senha.`, false); }
   catch (e) { if (b) b.disabled = false; semRede(); }
 }
 function entrou(r) { G.set("token", r.token); G.set("nome", r.nome || ""); S.nome = r.nome || ""; S.cpf = ""; telaEscala(); atualizar(); }
@@ -166,6 +173,7 @@ function telaEscala(estado) {
   const lido = g && g.lido ? `Atualizada em ${dma(g.lido.slice(0, 10))}, ${g.lido.slice(11, 16)}` : "";
   tela(`<div class="abas"><button data-a="0" class="${S.aba ? "" : "on"}">Esta Semana</button><button data-a="1" class="${S.aba ? "on" : ""}">Próxima Semana</button></div>
     <div id="av" class="av${estado === "off" ? " inf" : ""}" ${estado === "off" ? "" : "hidden"}>${estado === "off" ? "Sem internet. Mostrando a última escala lida." : ""}</div>
+    ${G.get("teste") ? `<div class="av tst">Acesso de Teste · escala de ${esc(G.get("teste"))}</div>` : ""}
     ${sem && sem.dias.some(d => d.alt) ? `<div class="av mud">Sua escala desta semana mudou${sem.em ? ` em ${dma(String(sem.em).slice(0, 10))}, às ${String(sem.em).slice(11, 16)}` : ""}. Os dias alterados estão marcados.</div>` : ""}
     ${sem ? sem.dias.map(d => diaHtml(d, hoje)).join("") : `<div class="cx"><h2>${g ? "Escala Não Publicada" : "Carregando…"}</h2><p>${g ? `A escala de ${dma(seg)} a ${dma(iso(fim))} ainda não foi publicada.` : "Buscando a sua escala."}</p></div>`}
     <div class="rod"><div>${esc(lido)}</div><div>Dúvidas: procure a coordenação.</div><button id="atu" class="sec">Atualizar</button><button id="sair" class="lnk">Sair Deste Celular</button></div>`,
@@ -174,12 +182,12 @@ function telaEscala(estado) {
   $("atu").onclick = atualizar;
   $("sair").onclick = () => { if (confirm("Sair deste celular? Para voltar, será preciso digitar o CPF e a senha.")) { sair(); telaCpf(); } };
 }
-function sair() { G.del("token"); G.del("nome"); G.del("escala"); S = { cpf: "", nome: "", aba: 0, ocupado: false }; }
+function sair() { G.del("token"); G.del("nome"); G.del("escala"); G.del("teste"); S = { cpf: "", nome: "", aba: 0, ocupado: false }; }
 async function atualizar() {
   const t = G.get("token"); if (!t) return telaCpf(); const [s1, s2] = segundas(), b = $("atu"); if (b) { b.disabled = true; b.textContent = "Atualizando…"; }
   try {
     const r = await chamar({ acao: "escala", token: t, s1, s2 });
-    if (r.ok) { const n = new Date(); G.set("token", r.token || t); G.set("nome", r.nome || ""); G.set("escala", JSON.stringify({ semanas: r.semanas || [], lido: `${iso(n)}T${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}` })); return telaEscala(); }
+    if (r.ok) { const n = new Date(); G.set("token", r.token || t); G.set("nome", r.nome || ""); if (r.teste) G.set("teste", r.teste); else G.del("teste"); G.set("escala", JSON.stringify({ semanas: r.semanas || [], lido: `${iso(n)}T${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}` })); return telaEscala(); }
     sair(); telaCpf(r.erro === "acesso" ? "Seu acesso foi encerrado. Procure a coordenação." : "Sua sessão terminou. Entre de novo com o CPF e a senha.", "inf");
   } catch (e) { telaEscala("off"); }
 }
@@ -192,7 +200,9 @@ function instalar() {
 }
 /* ---------- início ---------- */
 if ("serviceWorker" in navigator && location.protocol === "https:" || location.hostname === "127.0.0.1") navigator.serviceWorker && navigator.serviceWorker.register("sw.js").catch(() => {});
+if (location.hash === "#teste") S.teste = true;
 if (G.get("token")) { telaEscala(); atualizar(); } else telaCpf();
+window.addEventListener("hashchange", () => { if (location.hash === "#teste" && !G.get("token")) { S.teste = true; S.cpf = ""; telaCpf(); } });
 window.addEventListener("online", () => { if (G.get("token")) atualizar(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden && G.get("token")) { const g = guardada(); if (!g || !g.lido || Date.now() - new Date(g.lido).getTime() > 5 * 60000) atualizar(); } });
 </script>

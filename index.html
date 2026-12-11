@@ -66585,7 +66585,8 @@ async function escGravar(acao) {
   } catch (e) { toast("Não foi possível gravar a escala: " + e.message, 9000); return false; }
 }
 /* ---- página ---- */
-{ const g0 = pageGar; pageGar = function () { return g0.apply(this, arguments).replace(/<p class="lead">[\s\S]*?<\/p>/, '<p class="lead">Quem dirige, qual carro sai e quem está na garagem. As saídas vêm do Painel de Horários, os motoristas do cadastro de Funcionários e os carros da Frota.</p>'); }; window.pageGar = pageGar; }
+{ const g0 = pageGar; pageGar = function () { return g0.apply(this, arguments).replace(/<p class="lead">[\s\S]*?<\/p>/, '<p class="lead esc-lead" title="As saídas vêm do Painel de Horários, os motoristas do cadastro de Funcionários e os carros da Frota.">Quem dirige, qual carro sai e quem está na garagem, com os dados do Painel de Horários, do RH e da Frota.</p>'); }; window.pageGar = pageGar; }
+{ const st = document.createElement("style"); st.textContent = ".page .lead.esc-lead{max-width:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"; document.head.appendChild(st); }
 { const r0 = renderGar; renderGar = async function () { const body = $("garBody"); if (!body) return; await Promise.all([loadGar(true).catch(e => { GAR_STATE._erro = e.message; }), escCarregar(true)]); paintGar(); }; window.renderGar = renderGar; }
 { const p0 = paintGar; paintGar = function () {
     const body = $("garBody"); if (!body) return;
@@ -68053,6 +68054,50 @@ window.escCartaz = () => printDoc({ titulo: "Minha Escala · Cartaz do App", fon
       if (["dia", "vei"].includes(ESC.tab) && !acts.querySelector("[data-escgb]")) acts.insertAdjacentHTML("beforeend", ` <button class="btn" data-escgb onclick="escGlobalBus()">Exportar para a GlobalBus</button>`);
       if (ESC.tab === "acc" && session.n1 && !acts.querySelector("[data-escct]")) acts.insertAdjacentHTML("beforeend", `<button class="btn" data-escct onclick="escCartaz()">Imprimir Cartaz do App</button>`); } catch (e) {} return r; }; window.paintGar = paintGar; }
 
+/* =====================================================================
+   v0.14.239 (Rafael, 11/12 09:34) · Arquivo para a GlobalBus no modelo de importação; subtítulo da Escala numa linha
+   O modelo da tela "Cadastrar Grade de Operação › Por Importação de arquivo" da GlobalBus: separado por ";", com
+   NumeroLinha;NomeLinha;SentidoRota;Turno;DescricaoVeiculo;HorarioPartida;HorarioChegada;Ordem;ToleranciaAnterior;
+   ToleranciaPosterior (exemplo: 490;Bairro1 x Bairro 2;Ida;Manhã;Descricao Veiculo;08:00;08:15;1;999;999).
+   A data da operação é escolhida na própria tela da GlobalBus, então sai um arquivo por dia.
+   Padrões adotados: NomeLinha = "<cidade> x Macaé" por extenso; Ida = sentido Macaé; Turno = "Manhã" (como na
+   grade da GlobalBus de 10/12); DescricaoVeiculo = prefixo só com números; HorarioChegada = partida + tempo mínimo
+   de viagem dos Parâmetros; Ordem = 1, ou 2 em diante quando há mais de um carro na mesma linha, sentido e hora;
+   tolerâncias 999 (como no exemplo), editáveis. Sem a linha de cabeçalho e em Windows (ANSI), que é o que um
+   sistema dessa geração costuma ler; as duas coisas podem ser trocadas no diálogo.
+   ===================================================================== */
+const ESC_GB_CAB = ["NumeroLinha", "NomeLinha", "SentidoRota", "Turno", "DescricaoVeiculo", "HorarioPartida", "HorarioChegada", "Ordem", "ToleranciaAnterior", "ToleranciaPosterior"];
+function escGbPref() { let o = {}; try { o = JSON.parse(localStorage.getItem("esc.gb") || "{}") || {}; } catch (e) {} return { ta: o.ta != null ? String(o.ta) : "999", tp: o.tp != null ? String(o.tp) : "999", cab: o.cab === "1" ? "1" : "0", cod: o.cod === "utf8" ? "utf8" : "ansi" }; }
+escGbLinhas = function (isos, tol) {
+  const T = tol || escGbPref(), out = [], fora = [];
+  isos.forEach(iso => { const rep = {}, linhas = [];
+    escViagens(iso).slice().sort((a, b) => a.h.localeCompare(b.h)).forEach(t => {
+      const num = t.fret ? "" : (String(t.lin || "").match(/\d{3,5}/) || [""])[0]; if (!num) { fora.push({ iso, t }); return; }
+      const s = escOk(iso, t), du = escDurDe(t.de, t.para), m = escMin(t.h), volta = t.de === "Macaé", sent = volta ? "Volta" : "Ida", outra = volta ? t.para : t.de, kr = `${num}|${sent}|${t.h}`; rep[kr] = (rep[kr] || 0) + 1;
+      linhas.push([num, `${outra} x Macaé`, sent, "Manhã", s.v ? s.v.replace(/\D/g, "") : "", t.h, du ? escHM(m + du.mn) : "", rep[kr], T.ta, T.tp]); });
+    out.push({ iso, linhas }); });
+  return { cab: ESC_GB_CAB, dias: out, out: out.reduce((a, d) => a.concat(d.linhas), []), fora };
+}; window.escGbLinhas = escGbLinhas;
+function escGbTexto(linhas, cab) { const lim = v => String(v == null ? "" : v).replace(/[;\r\n]+/g, " ").trim(); return (cab ? [ESC_GB_CAB].concat(linhas) : linhas).map(r => r.map(lim).join(";")).join("\r\n") + "\r\n"; }
+function escGbBytes(txt, cod) { if (cod === "utf8") return new TextEncoder().encode(txt); const b = new Uint8Array(txt.length); for (let i = 0; i < txt.length; i++) { const c = txt.charCodeAt(i); b[i] = c < 256 ? c : 63; } return b; }
+function escGbBaixar(nome, bytes) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: "text/csv" })); a.download = nome; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500); }
+window.escGlobalBus = async () => {
+  if (!ESC.ready) return; const dias = escDias(), dia = dias[ESC.dia] || dias[0], P = escGbPref();
+  const v = await erpConfirmar({ titulo: "Arquivo para a GlobalBus", sim: "Gerar Arquivo", html: `<p>Gera o arquivo para <b>Cadastrar Grade de Operação › Por Importação de arquivo</b>, no modelo da GlobalBus, separado por ponto e vírgula:</p><p class="sup esc-gbm">NumeroLinha;NomeLinha;SentidoRota;Turno;DescricaoVeiculo;HorarioPartida;HorarioChegada;Ordem;ToleranciaAnterior;ToleranciaPosterior</p><p class="sup">A data da operação é escolhida na tela da GlobalBus, por isso sai um arquivo por dia. Fretamento e saída sem número de linha ficam fora; saída sem carro vai com a DescricaoVeiculo vazia.</p>
+    <div class="form-grid"><div class="field"><label>Quando</label><select class="lanc-in lanc-sel" data-cf="d"><option value="${dia}">${esc(escDiaRot(dia))}</option><option value="">A Semana Inteira (7 Arquivos)</option></select></div>
+    <div class="field"><label>Tolerância Anterior (min)</label><input class="lanc-in" type="number" min="0" max="999" data-cf="ta" value="${esc(P.ta)}"></div><div class="field"><label>Tolerância Posterior (min)</label><input class="lanc-in" type="number" min="0" max="999" data-cf="tp" value="${esc(P.tp)}"></div>
+    <div class="field"><label>Linha de Cabeçalho</label><select class="lanc-in lanc-sel" data-cf="cab"><option value="0" ${P.cab === "0" ? "selected" : ""}>Sem Cabeçalho</option><option value="1" ${P.cab === "1" ? "selected" : ""}>Com Cabeçalho</option></select></div>
+    <div class="field"><label>Codificação</label><select class="lanc-in lanc-sel" data-cf="cod"><option value="ansi" ${P.cod === "ansi" ? "selected" : ""}>Windows (ANSI)</option><option value="utf8" ${P.cod === "utf8" ? "selected" : ""}>UTF-8</option></select></div></div>
+    <p class="sup">Se a GlobalBus mostrar "Manhã" ou os nomes com acento errado, gere de novo em UTF-8. Se recusar a primeira linha, gere sem cabeçalho.</p>` });
+  if (!v || typeof v !== "object") return; const n = x => String(Math.max(0, Math.min(999, Math.round(Number(x)))) || 0), T = { ta: v.ta === "" ? "999" : n(v.ta), tp: v.tp === "" ? "999" : n(v.tp), cab: v.cab === "1" ? "1" : "0", cod: v.cod === "utf8" ? "utf8" : "ansi" };
+  try { localStorage.setItem("esc.gb", JSON.stringify(T)); } catch (e) {}
+  const isos = v.d ? [v.d] : dias, G = escGbLinhas(isos, T), comLinhas = G.dias.filter(d => d.linhas.length); if (!comLinhas.length) { toast("Não há saída de linha para exportar neste período."); return; }
+  comLinhas.forEach((d, i) => setTimeout(() => escGbBaixar(`grade-globalbus_${d.iso}.csv`, escGbBytes(escGbTexto(d.linhas, T.cab === "1"), T.cod)), i * 600));
+  const semCarro = G.out.filter(r => !r[4]).length;
+  toast(`${comLinhas.length === 1 ? "Arquivo gerado" : comLinhas.length + " arquivos gerados, um por dia"}: ${G.out.length} saída(s).${semCarro ? ` ${semCarro} sem carro.` : ""}${G.fora.length ? ` ${G.fora.length} fora (fretamento ou sem número de linha).` : ""}${comLinhas.length > 1 ? " Se o navegador perguntar, permita vários downloads." : ""}`, 10000);
+};
+{ const p0 = paintGar; paintGar = function () { const r = p0.apply(this, arguments); try { const b = document.querySelector("#garActions [data-escgb]"); if (b) b.textContent = "Arquivo para a GlobalBus"; } catch (e) {} return r; }; window.paintGar = paintGar; }
+{ const st = document.createElement("style"); st.textContent = `.esc-gbm{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;white-space:nowrap;overflow-x:auto;padding:6px 8px;background:#f6f8fc;border-radius:6px}`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -68415,6 +68460,7 @@ CONFIG.version = "v0.14.235";   /* Escala: Escalado × Realizado na aba Hoje, ma
 CONFIG.version = "v0.14.236";   /* Quem Dirigia pela Escala (carro, data e hora); Registro de Multas ligado ao motorista: Buscar na Escala, Preencher Motoristas e Multas por Motorista */
 CONFIG.version = "v0.14.237";   /* Escala: exportação para a GlobalBus (10 colunas, sem motorista) e cartaz A4 do app Minha Escala com QR code */
 CONFIG.version = "v0.14.238";   /* Modo TV: a releitura de 5 minutos passa a acontecer (o teste de diálogo aberto achava o #modal, que existe sempre) */
+CONFIG.version = "v0.14.239";   /* Arquivo para a GlobalBus no modelo de importação (separado por ponto e vírgula, um por dia) e subtítulo da Escala numa linha */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

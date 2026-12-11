@@ -67753,6 +67753,96 @@ document.addEventListener("fullscreenchange", () => { if (!document.fullscreenEl
 .hj-lg{display:flex;gap:20px;justify-content:center;flex-wrap:wrap;font-size:12.5px;font-weight:700;color:var(--muted,#5b6068)}.hj-lg span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}.hj-lg .hj-d{width:11px;height:11px}
 @media (max-width:1180px){.hj-main{grid-template-columns:1fr}.hj-kps{grid-template-columns:repeat(2,minmax(0,1fr))}.hj-top{grid-template-columns:1fr;justify-items:center}.hj-top .l,.hj-top .r{justify-self:center}.hj-tb td,.hj-top .c{white-space:normal}}
 `; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.234 (Rafael, 11/12 06:37) · Escala da Equipe: Desfazer, Sugerir, Quem Pode Cobrir e semanas recentes
+   "Vamos testar Sugerir Motoristas e Carros e desfazer, quem pode cobrir (...) também pode ajustar a leitura apenas
+   das semanas recentes, apenas o adm poderia ver tudo".
+   1. Desfazer: cada gravação da semana guarda o estado anterior (até 30, só nesta sessão). O botão volta a última.
+   2. Sugerir: preenche só as saídas vazias. Testa cada motorista (e cada carro) na saída e só aceita quem não cria
+      alerta forte de jornada nem ponto fora do regime (folga, horas, descanso, férias). Prefere quem já está no
+      ponto de saída e quem tem menos saídas na semana. É um rascunho: uma gravação só, que o Desfazer volta.
+   3. Quem Pode Cobrir: no diálogo da saída, lista os motoristas e os carros com o resultado do mesmo teste.
+   4. Semanas recentes: a Escala lê as semanas a partir de 5 semanas atrás. Só o administrador abre as anteriores
+      (a leitura completa é feita na hora). Se a leitura com filtro falhar, lê tudo como antes.
+   ===================================================================== */
+/* ---- 4. semanas recentes ---- */
+function escCorte() { return escAdd(escSegDe(escIso(new Date())), -35); }
+function escRecente(t) { t = String(t || ""); return !/^\d{4}-\d{2}-\d{2}/.test(t) || t.slice(0, 10) >= escCorte(); }
+{ const c0 = escCarregar; escCarregar = async function () {
+    const i0 = SP.items;
+    SP.items = async function (site, list) {
+      if (ESC.tudo || !ESC.list || list !== ESC.list.id || !ESC.site || site !== ESC.site.id) return i0.apply(this, arguments);
+      try { const its = await graphAll(`/sites/${site}/lists/${list}/items?$expand=fields&$filter=fields/Title ge '${escCorte()}'&$top=999`, { headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" } }); ESC._filtro = true; return its.filter(it => escRecente((it.fields || {}).Title)); }
+      catch (e) { ESC._filtro = false; const its = await i0.apply(this, arguments); return session.n1 ? (ESC.tudo = true, its) : its.filter(it => escRecente((it.fields || {}).Title)); } };
+    try { return await c0.apply(this, arguments); } finally { SP.items = i0; } }; window.escCarregar = escCarregar; }
+{ const s0 = window.escSemana; window.escSemana = async n => {
+    if (n && n < 0 && !ESC.tudo && escAdd(ESC.seg, 7 * n) < escCorte()) {
+      if (!session.n1) { toast(`As semanas anteriores a ${fmtDate(escCorte())} ficam só com o administrador.`, 7000); return; }
+      const alvo = escAdd(ESC.seg, 7 * n), tab = ESC.tab; ESC.tudo = true; toast("Lendo o histórico completo da Escala…"); try { await escCarregar(true); } catch (e) {} ESC.seg = alvo; ESC.tab = tab; escAbrirSemana(); paintGar(); return; }
+    return s0(n); }; }
+/* ---- 1. Desfazer ---- */
+ESC.undo = [];
+{ const g0 = escGravar; escGravar = async function (acao) {
+    const seg = ESC.seg, antes = ESC.item ? String(ESC.item.Dados || "") : JSON.stringify(escVazio()), des = ESC._desf;
+    const ok = await g0.apply(this, arguments);
+    if (ok && !des && ESC.seg === seg && ESC.item) { const depois = String(ESC.item.Dados || ""); if (depois !== antes) { ESC.undo.push({ seg, dados: antes, acao: String(acao || "alteração") }); if (ESC.undo.length > 30) ESC.undo.shift(); } }
+    return ok; }; window.escGravar = escGravar; }
+{ const c0 = escConflito; escConflito = async function () { ESC.undo = []; return c0.apply(this, arguments); }; }
+{ const c0 = escCarregar; escCarregar = async function () { ESC.undo = []; return c0.apply(this, arguments); }; window.escCarregar = escCarregar; }
+function escUndoN() { return (ESC.undo || []).filter(u => u.seg === ESC.seg).length; }
+window.escDesfazer = async () => {
+  if (!escEdita()) return; const i = ESC.undo.map(u => u.seg).lastIndexOf(ESC.seg); if (i < 0) { toast("Não há alteração para desfazer nesta semana."); return; }
+  const u = ESC.undo[i]; let v = null; try { v = JSON.parse(u.dados || "{}"); } catch (e) {} if (!v || typeof v !== "object") return;
+  ESC.dados = v; escD(); ESC.sel = null; ESC._desf = true; let ok = false; try { ok = await escGravar(`desfeito: ${u.acao}`); } finally { ESC._desf = false; }
+  if (ok) { const j = ESC.undo.indexOf(u); if (j >= 0) ESC.undo.splice(j, 1); toast(`Desfeito: ${u.acao}`, 6000); } paintGar();
+};
+/* ---- 2 e 3. teste de quem cabe numa saída ---- */
+function escCustoM(id, iso) { const j = escJornada(id, iso), r = escRegras(id); return { f: j ? j.al.filter(x => x.g === 2).length : 0, l: j ? j.al.length : 0, r: r.length, al: (j ? j.al : []).concat(r) }; }
+function escCustoC(n, iso) { const al = escCarLog(n, iso); return { f: al.filter(x => x.g === 2).length, l: al.length, al }; }
+function escTesteM(id, iso, k) {   /* põe o motorista na saída, mede e devolve como estava */
+  const st = escSt(id, iso); if (st.charAt(0) === "X") return { c: 9, t: st.slice(2) || "Afastado" }; if (escFerDe(id, iso, true)) return { c: 9, t: "Férias no RH" };
+  const a = escAl(iso, k, true), m0 = a.m, at = String(m0 || "") === id, b = at ? null : escCustoM(id, iso); if (at) return { c: 0, t: "É quem está na saída", at: 1 };
+  a.m = id; const d = escCustoM(id, iso), ts = escDoMot(id, iso), ix = ts.findIndex(x => x.k === k), ant = ix > 0 ? ts[ix - 1] : null, t = ts[ix]; a.m = m0;
+  const novo = d.al.find(x => !b.al.some(y => y.t === x.t)), noPonto = !!(ant && t && !ant.fret && !t.fret && ant.para === t.de);
+  const c = d.f > b.f || d.r > b.r ? 3 : st === "F" ? 2 : d.l > b.l ? 1 : 0;
+  return { c, t: c === 3 ? (novo ? novo.t : "Quebra uma regra de jornada ou do regime.") : st === "F" ? "Está de folga neste dia" : c === 1 ? (novo ? novo.t : "Fica apertado") : ts.length > 1 ? (noPonto ? "Já está no ponto de saída" : "Tem outras saídas no dia e cabe") : "Livre neste dia", p: (noPonto ? -5 : 0) + (ts.length > 1 ? 0 : 2) + (d.l - b.l) * 10 };
+}
+function escTesteC(n, iso, k) {
+  if (escMan(n, iso)) return { c: 9, t: "Em manutenção" }; const a = escAl(iso, k, true), v0 = a.v; if (String(v0 || "") === n) return { c: 0, t: "É o carro que está na saída", at: 1 };
+  const b = escCustoC(n, iso); a.v = n; const d = escCustoC(n, iso), ts = escDoCar(n, iso), mesmo = !!a.m && ts.some(x => x.k !== k && String((escAl(iso, x.k) || {}).m || "") === String(a.m)); a.v = v0;
+  const novo = d.al.find(x => !b.al.some(y => y.t === x.t)), c = d.f > b.f ? 3 : d.l > b.l ? 1 : 0;
+  return { c, t: c === 3 ? (novo ? novo.t : "Não dá tempo ou está em outro ponto.") : c === 1 ? (novo ? novo.t : "Fica apertado") : mesmo ? "Já está com o mesmo motorista no dia" : ts.length > 1 ? "Tem outras saídas no dia e cabe" : "Livre neste dia", p: (mesmo ? -10 : 0) + (ts.length > 1 ? 0 : 1) + (d.l - b.l) * 10 };
+}
+window.escSugerir = async () => {
+  if (!escEdita()) return; const dias = escDias(), hoje = escIso(new Date()), temHoje = dias.includes(hoje);
+  const v = await erpConfirmar({ titulo: "Sugerir Motoristas e Carros", sim: "Sugerir", html: `<p>Preenche só as saídas que estão vazias na semana de <b>${esc(escSemRot())}</b>. O que já está alocado não muda. Um motorista (ou um carro) só entra numa saída se não criar alerta forte de jornada nem ponto fora do regime: folga, horas da semana, descanso entre jornadas e férias.</p><p class="sup">É um rascunho para você revisar. Tudo entra numa gravação só, e o botão Desfazer volta ao que estava.</p>
+    <div class="form-grid"><div class="field"><label>O Que Sugerir</label><select class="lanc-in lanc-sel" data-cf="q"><option value="mv">Motoristas e Carros</option><option value="m">Só os Motoristas</option><option value="v">Só os Carros</option></select></div><div class="field"><label>Quando</label><select class="lanc-in lanc-sel" data-cf="d">${temHoje ? `<option value="hoje">De Hoje até Domingo</option>` : ""}<option value="">A Semana Inteira</option>${dias.map(iso => `<option value="${iso}">${esc(escDiaRot(iso))}</option>`).join("")}</select></div></div>` });
+  if (!v || typeof v !== "object") return; const alvo = v.d === "hoje" ? dias.filter(iso => iso >= hoje) : v.d && dias.includes(v.d) ? [v.d] : dias, mots = escMots(), cars = escVeics(), ms = new Set(mots.map(m => m.id)), cs = new Set(cars.map(c => c.n));
+  if (!mots.length) { toast("Os motoristas do cadastro de Funcionários não carregaram. Recarregue a página.", 9000); return; }
+  let nm = 0, nc = 0, fm = 0, fc = 0; const carga = {}; mots.forEach(m => { carga[m.id] = dias.reduce((s, iso) => s + escDoMot(m.id, iso).length, 0); });
+  alvo.forEach(iso => { const ts = escViagens(iso).slice().sort((a, b) => a.h.localeCompare(b.h));
+    if (v.q !== "v") ts.forEach(t => { const a = escAl(iso, t.k, true); if (a.m && ms.has(String(a.m))) return; let best = null; mots.forEach(m => { if (escSt(m.id, iso) === "F") return; const r = escTesteM(m.id, iso, t.k); if (r.c > 1) return; const p = r.p + carga[m.id] * 0.1; if (!best || p < best.p) best = { id: m.id, p }; }); if (best) { a.m = best.id; carga[best.id]++; nm++; } else fm++; });
+    if (v.q !== "m") ts.forEach(t => { const a = escAl(iso, t.k, true); if (a.v && cs.has(String(a.v)) && !escMan(String(a.v), iso)) return; let best = null; cars.forEach(c => { const r = escTesteC(c.n, iso, t.k); if (r.c > 1) return; if (!best || r.p < best.p) best = { n: c.n, p: r.p }; }); if (best) { a.v = best.n; nc++; } else fc++; }); });
+  if (!nm && !nc) { escEnxugar(); toast(fm || fc ? `Ninguém cabe nas ${fm + fc} saída(s) vazias sem quebrar as regras. Use Quem Pode Cobrir em cada saída para ver o motivo.` : "Não havia saída vazia no período escolhido.", 9000); paintGar(); return; }
+  if (await escGravar(`sugestão automática: ${nm} motorista(s) e ${nc} carro(s)${alvo.length === 1 ? " em " + fmtDate(alvo[0]) : ""}`)) toast(`Sugestão aplicada: ${nm} motorista(s) e ${nc} carro(s).${fm || fc ? ` Ficaram ${fm} saída(s) sem motorista e ${fc} sem carro: ninguém cabia sem quebrar as regras.` : ""} Revise; o Desfazer volta ao que estava.`, 12000);
+  paintGar();
+};
+window.escCobrir = k => {
+  const iso = escDias()[ESC.dia], t = escViagens(iso).find(x => x.k === k); if (!t || !escEdita()) return; const x = $("cfX"); if (x) x.click();
+  const R = ["Cabe", "Cabe, Mas Fica Apertado", "Está de Folga", "Quebra Regra"], P = ["st-pago", "st-pendente", "st-neutro", "st-vencido"];
+  const lm = escMots().map(m => ({ id: m.id, nome: escNomeCurto(m.nome), r: escTesteM(m.id, iso, k) })), lc = escVeics().map(c => ({ id: c.n, nome: "Carro " + c.n, r: escTesteC(c.n, iso, k) }));
+  const ord = l => l.sort((a, b) => (a.r.at ? -1 : 0) - (b.r.at ? -1 : 0) || a.r.c - b.r.c || (a.r.p || 0) - (b.r.p || 0) || a.nome.localeCompare(b.nome, "pt-BR", { numeric: true }));
+  const tb = (l, campo, tit) => `<h4 class="esc-cbh">${tit}</h4><div class="esc-rol"><table class="esc-tb esc-cbr"><thead><tr><th>${campo === "m" ? "Motorista" : "Carro"}</th><th>Situação</th><th>Por Quê</th><th>Ação</th></tr></thead><tbody>${ord(l).map(o => `<tr class="${o.r.c >= 3 ? "off" : ""}"><td><b>${esc(o.nome)}</b></td><td><span class="pill ${o.r.at ? "st-neutro" : o.r.c === 9 ? "st-neutro" : P[o.r.c]}">${o.r.at || o.r.c === 9 || o.r.c === 2 ? "" : "<i></i>"}${esc(o.r.at ? "Na Saída" : o.r.c === 9 ? "Fora" : R[o.r.c])}</span></td><td class="pq" title="${esc(o.r.t)}">${esc(o.r.t)}</td><td>${o.r.at || o.r.c === 9 ? "" : `<button type="button" class="btn sm${o.r.c === 0 ? " primary" : ""}" onclick="escCobrirPor(${jsArg(k)}, '${campo}', ${jsArg(o.id)})">${o.r.c >= 2 ? "Alocar Assim Mesmo" : "Alocar"}</button>`}</td></tr>`).join("")}</tbody></table></div>`;
+  setTimeout(() => erpConfirmar({ titulo: `Quem Pode Cobrir · Saída das ${t.h} · ${escDiaRot(iso)}`, sim: "Fechar", html: `<p><b>${esc(t.fret ? "Fretamento de " + t.de : `${t.de} → ${t.para}`)}</b>${t.lin ? " · " + esc(t.lin) : ""}</p>${tb(lm, "m", "Motoristas")}${tb(lc, "v", "Carros")}<p class="sup">O teste é o mesmo do Sugerir: tempo de viagem, ponto onde cada um está, jornada do dia e regime da semana.</p>` }), 60);
+};
+window.escCobrirPor = async (k, campo, id) => { const iso = escDias()[ESC.dia], t = escViagens(iso).find(x => x.k === k); if (!t || !escEdita()) return; const x = $("cfX"); if (x) x.click();
+  const a = escAl(iso, k, true); a[campo] = id; if (campo === "m" && escSt(id, iso) === "F") delete escD().s[iso][id];
+  await escGravar(`${campo === "m" ? "motorista" : "carro"} da saída ${t.h} de ${fmtDate(iso)}: ${campo === "m" ? escMotNome(id) : id} (Quem Pode Cobrir)`); paintGar(); };
+{ const s0 = window.escSaida; window.escSaida = async k => { const c0 = erpConfirmar; erpConfirmar = function (o) { erpConfirmar = c0; try { if (o && o.html && /^Saída das/.test(o.titulo || "")) o = Object.assign({}, o, { html: o.html + `<div class="esc-cbl"><button type="button" class="btn sm" onclick="escCobrir(${jsArg(k)})">Quem Pode Cobrir</button></div>` }); } catch (e) {} return c0(o); }; try { return await s0(k); } finally { if (erpConfirmar !== c0) erpConfirmar = c0; } }; }
+{ const p0 = paintGar; paintGar = function () { const r = p0.apply(this, arguments); try { const acts = $("garActions"); if (acts && !["gar", "acc", "hoje"].includes(ESC.tab) && escEdita() && ESC.ready) {
+      if (!acts.querySelector("[data-escg]")) acts.insertAdjacentHTML("afterbegin", `<button class="btn" data-escg onclick="escSugerir()">Sugerir</button> `);
+      const n = escUndoN(), b = acts.querySelector("[data-escu]"); if (b) b.remove(); acts.insertAdjacentHTML("afterbegin", `<button class="btn" data-escu onclick="escDesfazer()" ${n ? "" : "disabled"} title="${n ? esc("Desfaz: " + ESC.undo.filter(u => u.seg === ESC.seg).slice(-1)[0].acao) : "Nada para desfazer nesta semana"}">Desfazer${n ? ` (${n})` : ""}</button> `); } } catch (e) {} return r; }; window.paintGar = paintGar; }
+{ const st = document.createElement("style"); st.textContent = `.esc-cbl{display:flex;justify-content:center;margin-top:12px}.esc-cbh{margin:14px 0 6px;font-size:13px;font-weight:800;color:var(--navy);text-transform:uppercase;letter-spacing:.05em;text-align:center}.esc-cbr{min-width:0}.esc-cbr td,.esc-cbr th{text-align:center;white-space:nowrap}.esc-cbr td.pq{max-width:320px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;color:var(--muted)}.esc-cbr tr.off td b{color:var(--muted)}`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -68110,6 +68200,7 @@ CONFIG.version = "v0.14.230";   /* Escala da Equipe: regras do 6x1 (folga, 44 h,
 CONFIG.version = "v0.14.231";   /* Escala da Equipe, leitura de ponta a ponta: conferência antes de gravar, histórico de situação da Frota, acessos de quem saiu do cadastro, Copiar Semana com férias e atestados, regime entre semanas, férias do RH e Limpar Escala */
 CONFIG.version = "v0.14.232";   /* Acessos ao App: texto do quadro de quem saiu do cadastro de motoristas corrigido (o app já recusa desligados) */
 CONFIG.version = "v0.14.233";   /* Escala da Equipe: aba Hoje (Painel do Dia), só para o administrador, com Modo TV */
+CONFIG.version = "v0.14.234";   /* Escala da Equipe: Desfazer, Sugerir Motoristas e Carros, Quem Pode Cobrir e leitura só das semanas recentes (o administrador vê tudo) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

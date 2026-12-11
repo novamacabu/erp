@@ -67934,6 +67934,82 @@ function escVistos() { const seg = escSegDe(escHojeIso()), out = []; escMots().f
       <p class="sup">"Viu" quer dizer que o app do motorista leu a escala depois da publicação mais recente dele. Não é uma confirmação assinada.</p></div>`;
     const i = h.indexOf('<div class="cap-card esc-acc esc-fora">'); return i === 0 ? h.replace(/^(<div class="cap-card esc-acc esc-fora">[\s\S]*?<\/p><\/div>)/, "$1" + card) : card + h; }; window.escAccHtml = escAccHtml; }
 { const st = document.createElement("style"); st.textContent = `.hj-rz{margin-top:0}.hj-rzp{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}.hj-rzt td{font-size:14px;padding:7px 6px}.hj-rzt td.h{font-size:18px}.hj-rzt tbody tr{cursor:default}.hj-d.nao{background:#c9342a}.esc-mnp{border-color:#c9d3e6;background:#f6f8fc;color:#0f1e3a}`; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.236 (Rafael, 11/12 06:37) · Quem dirigia: a Escala responde por carro, data e hora; Multas ligadas ao motorista
+   "Ligação com outros módulos (além de infrações vamos atuar com o monitoramento de multas por veículo associando
+   ao motorista consequentemente)".
+   1. escQuemDirigia(carro, data, hora): lê a semana daquela data (busca só ela, se for antiga) e responde quem
+      estava no carro. Confiança alta: a hora cai dentro de uma viagem do carro. Média: único motorista do carro no
+      dia. Baixa: a hora fica fora das viagens e o carro teve mais de um motorista (mostra a saída mais próxima).
+      Saída registrada como "Não Saiu" não conta.
+   2. Escala › Veículos: botão "Quem Dirigia" para consultar qualquer carro, data e hora (serve às Infrações).
+   3. Frota › Registro de Multas: "Buscar na Escala" no formulário, "Preencher Motoristas pela Escala" para as multas
+      sem motorista (só grava confiança alta ou média) e o quadro "Multas por Motorista".
+   O Painel de Infrações não foi alterado.
+   ===================================================================== */
+function escNormCar(n) { return String(n || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+function escNomeDe(id) { const n = escMotNome(id); if (n) return n; const f = ((typeof LANC_AUX !== "undefined" && LANC_AUX.funcs) || []).find(y => String(y._id) === String(id)); return f ? f.Title : `Funcionário ${id} (fora do cadastro)`; }
+async function escPreparar() { if (!ESC.ready) await escCarregar(!!ESC.erro); return !!ESC.ready; }
+async function escSemanaGarantir(seg) {
+  if (ESC.tudo || seg >= escCorte() || !ESC.site || !ESC.list) return; ESC._semx = ESC._semx || {}; if (ESC._semx[seg]) return; ESC._semx[seg] = 1;
+  try { const its = await graphAll(`/sites/${ESC.site.id}/lists/${ESC.list.id}/items?$expand=fields&$filter=startswith(fields/Title,'${seg}')&$top=999`, { headers: { Prefer: "HonorNonIndexedQueriesWarningMayFailRandomly" } });
+    its.forEach(it => { const o = Object.assign({ _id: String(it.id) }, it.fields || {}); if (String(o.Title || "").startsWith(seg) && !ESC._itens.some(x => x._id === o._id)) ESC._itens.push(o); }); } catch (e) { delete ESC._semx[seg]; }
+}
+function escComSemana(seg, fn) {   /* troca a semana aberta só durante a conta, sem esperar nada no meio */
+  const g = { seg: ESC.seg, item: ESC.item, dados: ESC.dados, sel: ESC.sel, snapP: ESC.snapP, vc: ESC._vc, cs: ESC._cs, ms: ESC._ms };
+  try { ESC.seg = seg; ESC._vc = {}; ESC._cs = null; ESC._ms = null; escAbrirSemana(); return fn(); }
+  finally { ESC.seg = g.seg; ESC.item = g.item; ESC.dados = g.dados; ESC.sel = g.sel; ESC.snapP = g.snapP; ESC._vc = g.vc; ESC._cs = g.cs; ESC._ms = g.ms; }
+}
+async function escQuemDirigia(carro, iso, hora) {
+  if (!carro || !/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""))) return { ok: false, txt: "Informe o carro e a data." };
+  if (!(await escPreparar())) return { ok: false, txt: "A Escala não carregou." + (ESC.erro ? " " + ESC.erro : "") };
+  const seg = escSegDe(iso); await escSemanaGarantir(seg);
+  return escComSemana(seg, () => {
+    if (!ESC.item) return { ok: false, txt: `Não há escala gravada na semana de ${fmtDate(seg)}.` };
+    const alvo = escNormCar(carro), R = escR(iso), ts = escViagens(iso).map(t => { const a = escAl(iso, t.k) || {}; return { t, m: String(a.m || ""), v: String(a.v || ""), du: escDurDe(t.fret ? "Fretamento" : t.de, t.para), ini: escMin(t.h) }; }).filter(x => x.v && escNormCar(x.v) === alvo && x.m && !(R[x.t.k] && R[x.t.k].st === "nao")).sort((a, b) => a.ini - b.ini);
+    if (!ts.length) return { ok: false, txt: `A escala de ${fmtDate(iso)} não tem saída com motorista neste carro.` };
+    const mk = (x, conf, por) => ({ ok: true, id: x.m, nome: escNomeDe(x.m), conf, h: x.t.h, txt: `${escNomeDe(x.m)} · saída das ${x.t.h}, ${x.t.fret ? "Fretamento de " + x.t.de : x.t.de + " → " + x.t.para} (${por})` });
+    const hm = /^\d\d:\d\d/.test(String(hora || "")) ? escMin(String(hora).slice(0, 5)) : null, unicos = [...new Set(ts.map(x => x.m))];
+    if (hm == null) return unicos.length === 1 ? mk(ts[0], "média", "único motorista do carro no dia; a infração está sem hora") : { ok: false, txt: `Sem a hora da infração não dá para saber: o carro teve ${unicos.length} motoristas no dia (${unicos.map(escNomeDe).join(", ")}).` };
+    const dentro = ts.filter(x => x.ini <= hm && hm <= x.ini + (x.du ? x.du.mx : 180)).pop(); if (dentro) return mk(dentro, "alta", "a hora cai dentro desta viagem");
+    const antes = ts.filter(x => x.ini <= hm).pop(), depois = ts.find(x => x.ini > hm), perto = antes && (!depois || hm - antes.ini <= depois.ini - hm) ? antes : (depois || antes);
+    return unicos.length === 1 ? mk(perto, "média", "único motorista do carro no dia; a hora fica fora das viagens") : mk(perto, "baixa", "a hora fica fora das viagens do carro; esta é a saída mais próxima");
+  });
+}
+window.escQuemDirigia = escQuemDirigia;
+/* ---- Escala › Veículos: consulta ---- */
+window.escQuemAbrir = async () => {
+  const hoje = escIso(new Date()), v = await erpConfirmar({ titulo: "Quem Dirigia", sim: "Consultar", html: `<p>Diz quem estava no carro pela Escala, a partir do carro, da data e da hora. Serve para multas e infrações.</p><div class="form-grid"><div class="field"><label>Carro</label><select class="lanc-in lanc-sel" data-cf="c">${escVeics().map(x => `<option value="${esc(x.n)}">${esc(x.n)}</option>`).join("")}</select></div><div class="field"><label>Data</label><input class="lanc-in" type="date" data-cf="d" value="${hoje}" max="${escAdd(hoje, 14)}"></div><div class="field"><label>Hora</label><input class="lanc-in" type="time" data-cf="h"></div></div>` });
+  if (!v || typeof v !== "object") return; let r; try { r = await escQuemDirigia(v.c, v.d, v.h); } catch (e) { r = { ok: false, txt: "Não foi possível consultar: " + e.message }; }
+  await erpConfirmar({ titulo: `Quem Dirigia · Carro ${v.c} · ${fmtDate(v.d)}${v.h ? " às " + v.h : ""}`, sim: "Fechar", html: r.ok ? `<div class="esc-qd"><b>${esc(r.nome)}</b><span class="pill ${r.conf === "alta" ? "st-pago" : r.conf === "média" ? "st-pendente" : "st-vencido"}"><i></i>Confiança ${esc(r.conf)}</span></div><p>${esc(r.txt)}</p><p class="sup">A resposta vem da escala gravada no ERP, não do GPS. Se a troca de motorista foi combinada fora da Escala, ela não aparece aqui.</p>` : `<p>${esc(r.txt)}</p>` });
+};
+{ const p0 = paintGar; paintGar = function () { const r = p0.apply(this, arguments); try { const acts = $("garActions"); if (acts && ESC.tab === "vei" && ESC.ready && !acts.querySelector("[data-escq]")) acts.insertAdjacentHTML("beforeend", ` <button class="btn" data-escq onclick="escQuemAbrir()">Quem Dirigia</button>`); } catch (e) {} return r; }; window.paintGar = paintGar; }
+/* ---- Frota › Registro de Multas ---- */
+function escMultaPode() { try { return typeof frotaEd === "function" ? frotaEd("multas") : podeEditar("frota"); } catch (e) { return false; } }
+if (typeof window.multaForm === "function") { const f0 = window.multaForm; window.multaForm = id => { const r = f0(id); try { const el = $("mtM"); if (el && !el.disabled && !$("mtEsc")) el.parentElement.insertAdjacentHTML("beforeend", `<div class="mt-esc"><button type="button" class="btn sm" id="mtEsc" onclick="escMultaMot()">Buscar na Escala</button><span class="sup" id="mtEscH">Usa o veículo, a data e a hora da infração.</span></div>`); } catch (e) {} return r; }; }
+window.escMultaMot = async () => { const h = $("mtEscH"), b = $("mtEsc"); if (!h) return; const v = ($("mtV") || {}).value, d = ($("mtD") || {}).value, hr = ($("mtH") || {}).value; if (!v || !d) { h.textContent = "Informe o veículo e a data da infração."; return; }
+  if (b) b.disabled = true; h.textContent = "Consultando a Escala…"; let r; try { r = await escQuemDirigia(v, d, hr); } catch (e) { r = { ok: false, txt: "Não foi possível consultar a Escala: " + e.message }; }
+  const h2 = $("mtEscH"), b2 = $("mtEsc"); if (b2) b2.disabled = false; if (!h2) return; h2.textContent = (r.ok ? `Pela Escala (confiança ${r.conf}): ` : "") + r.txt;
+  if (r.ok && r.conf !== "baixa") { const el = $("mtM"); if (el) { el.value = r.nome; el.dispatchEvent(new Event("input", { bubbles: true })); const m = $("modal"); if (m) m.dataset.sujo = "1"; } } };
+window.escMultasPreencher = async () => {
+  if (!escMultaPode() || !FROTA.list) return; const sem = (FROTA.itens || []).filter(m => !String(m.Motorista || "").trim() && m.Veiculo && m.DataInfracao); if (!sem.length) { toast("Todas as multas já têm motorista."); return; }
+  toast(`Consultando a Escala para ${sem.length} multa(s)…`); const ach = [], nao = [];
+  for (const m of sem) { let r; try { r = await escQuemDirigia(m.Veiculo, ymd(m.DataInfracao), m.Hora || ""); } catch (e) { r = { ok: false, txt: e.message }; } if (r.ok && r.conf !== "baixa") ach.push({ m, r }); else nao.push({ m, r }); }
+  if (!ach.length) { await erpConfirmar({ titulo: "Preencher Motoristas pela Escala", sim: "Fechar", html: `<p>Nenhuma das ${sem.length} multa(s) sem motorista pôde ser ligada com segurança.</p><div class="esc-rol"><table class="esc-tb esc-cbr"><thead><tr><th>Data</th><th>Veículo</th><th>Hora</th><th>Motivo</th></tr></thead><tbody>${nao.slice(0, 12).map(x => `<tr><td>${esc(fmtDate(x.m.DataInfracao))}</td><td>${esc(x.m.Veiculo)}</td><td>${esc(x.m.Hora || "—")}</td><td class="pq" title="${esc(x.r.txt)}">${esc(x.r.txt)}</td></tr>`).join("")}</tbody></table></div>` }); return; }
+  const ok = await erpConfirmar({ titulo: "Preencher Motoristas pela Escala", sim: `Gravar ${ach.length} Motorista(s)`, html: `<p><b>${ach.length}</b> de ${sem.length} multa(s) sem motorista têm resposta segura na Escala.${nao.length ? ` As outras ${nao.length} ficam como estão.` : ""}</p><div class="esc-rol"><table class="esc-tb esc-cbr"><thead><tr><th>Data</th><th>Veículo</th><th>Hora</th><th>Motorista pela Escala</th><th>Confiança</th></tr></thead><tbody>${ach.map(x => `<tr><td>${esc(fmtDate(x.m.DataInfracao))}</td><td>${esc(x.m.Veiculo)}</td><td>${esc(x.m.Hora || "—")}</td><td><b>${esc(x.r.nome)}</b></td><td><span class="pill ${x.r.conf === "alta" ? "st-pago" : "st-pendente"}"><i></i>${esc(x.r.conf)}</span></td></tr>`).join("")}</tbody></table></div>` });
+  if (!ok) return; let n = 0, f = 0; for (const x of ach) { try { await SP.update(FROTA.site.id, FROTA.list.id, x.m._id, { Motorista: x.r.nome }); x.m.Motorista = x.r.nome; n++; } catch (e) { f++; } }
+  toast(`${n} multa(s) ligadas ao motorista pela Escala.${f ? ` ${f} não gravaram.` : ""}`, 8000); frotaPintar();
+};
+function escMultasResumoHtml() {
+  const all = FROTA.itens || []; if (!all.length) return ""; const aberta = m => !["Paga", "Cancelada"].includes(m.Situacao), G = {}; let semM = 0;
+  all.forEach(m => { const k = String(m.Motorista || "").trim(); if (!k) { semM++; return; } const g = G[k] || (G[k] = { n: 0, pts: 0, val: 0, ab: 0, cars: new Set() }); g.n++; g.pts += Number(m.Pontos) || 0; g.val += Number(m.Valor) || 0; if (aberta(m)) g.ab++; if (m.Veiculo) g.cars.add(String(m.Veiculo)); });
+  const l = Object.keys(G).sort((a, b) => G[b].pts - G[a].pts || G[b].n - G[a].n || a.localeCompare(b, "pt-BR"));
+  return `<div class="cap-card esc-mmo"><div class="esc-acc-h"><h3>Multas por Motorista</h3>${semM ? `<span class="pill st-pendente"><i></i>${semM} sem motorista</span>` : `<span class="pill st-pago"><i></i>Todas com motorista</span>`}${semM && escMultaPode() ? `<button class="btn sm" onclick="escMultasPreencher()">Preencher Motoristas pela Escala</button>` : ""}</div>
+    ${l.length ? `<div class="esc-rol"><table class="esc-tb esc-cbr"><thead><tr><th>Motorista</th><th>Multas</th><th>Em Aberto</th><th>Pontos</th><th>Valor</th><th>Veículos</th></tr></thead><tbody>${l.map(k => `<tr><td><b>${esc(k)}</b></td><td>${G[k].n}</td><td>${G[k].ab}</td><td>${G[k].pts}</td><td>${esc(fmtBRL(G[k].val))}</td><td>${esc([...G[k].cars].sort().join(", ") || "—")}</td></tr>`).join("")}</tbody></table></div>` : `<p class="sup">Nenhuma multa tem motorista informado ainda.</p>`}
+    <p class="sup">O motorista vem do campo Motorista de cada multa. "Preencher Motoristas pela Escala" cruza veículo, data e hora com a Escala da Equipe e só grava quando a resposta é segura.</p></div>`;
+}
+if (typeof frotaPintar === "function") { const p0 = frotaPintar; frotaPintar = function () { const r = p0.apply(this, arguments); try { const body = $("frotaBody"); if (body && FROTA.aba === "multas" && FROTA.list && !body.querySelector(".esc-mmo")) { const h = escMultasResumoHtml(); if (h) body.insertAdjacentHTML("beforeend", h); } } catch (e) {} return r; }; window.frotaPintar = frotaPintar; }
+{ const st = document.createElement("style"); st.textContent = `.mt-esc{display:flex;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap}.esc-qd{display:flex;gap:12px;align-items:center;justify-content:center;margin-bottom:8px}.esc-qd b{font-size:18px;color:var(--navy)}.esc-mmo{margin-top:16px;text-align:center}.esc-mmo .esc-acc-h{justify-content:center}`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -68293,6 +68369,7 @@ CONFIG.version = "v0.14.232";   /* Acessos ao App: texto do quadro de quem saiu 
 CONFIG.version = "v0.14.233";   /* Escala da Equipe: aba Hoje (Painel do Dia), só para o administrador, com Modo TV */
 CONFIG.version = "v0.14.234";   /* Escala da Equipe: Desfazer, Sugerir Motoristas e Carros, Quem Pode Cobrir e leitura só das semanas recentes (o administrador vê tudo) */
 CONFIG.version = "v0.14.235";   /* Escala: Escalado × Realizado na aba Hoje, manutenção programada da Frota, aviso de mudança só para quem mudou e quem já viu a escala */
+CONFIG.version = "v0.14.236";   /* Quem Dirigia pela Escala (carro, data e hora); Registro de Multas ligado ao motorista: Buscar na Escala, Preencher Motoristas e Multas por Motorista */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

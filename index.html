@@ -67843,6 +67843,97 @@ window.escCobrirPor = async (k, campo, id) => { const iso = escDias()[ESC.dia], 
       if (!acts.querySelector("[data-escg]")) acts.insertAdjacentHTML("afterbegin", `<button class="btn" data-escg onclick="escSugerir()">Sugerir</button> `);
       const n = escUndoN(), b = acts.querySelector("[data-escu]"); if (b) b.remove(); acts.insertAdjacentHTML("afterbegin", `<button class="btn" data-escu onclick="escDesfazer()" ${n ? "" : "disabled"} title="${n ? esc("Desfaz: " + ESC.undo.filter(u => u.seg === ESC.seg).slice(-1)[0].acao) : "Nada para desfazer nesta semana"}">Desfazer${n ? ` (${n})` : ""}</button> `); } } catch (e) {} return r; }; window.paintGar = paintGar; }
 { const st = document.createElement("style"); st.textContent = `.esc-cbl{display:flex;justify-content:center;margin-top:12px}.esc-cbh{margin:14px 0 6px;font-size:13px;font-weight:800;color:var(--navy);text-transform:uppercase;letter-spacing:.05em;text-align:center}.esc-cbr{min-width:0}.esc-cbr td,.esc-cbr th{text-align:center;white-space:nowrap}.esc-cbr td.pq{max-width:320px;overflow:hidden;text-overflow:ellipsis;font-size:12.5px;color:var(--muted)}.esc-cbr tr.off td b{color:var(--muted)}`; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.235 (Rafael, 11/12 06:37) · Escala: Escalado × Realizado, manutenção programada, aviso de mudança e quem já viu
+   1. Escalado × Realizado (aba Hoje): cada saída do dia pode ser registrada como Saiu no Horário, Saiu com Atraso
+      (minutos) ou Não Saiu. Fica guardado na própria semana (campo r), não muda a situação de publicada e o
+      Desfazer volta. "Em viagem" passa a respeitar o registro.
+   2. Manutenção programada: ordem Aberta em Frota › Manutenção bloqueia o carro na Escala do Início ao Fim; sem
+      data de Fim, só no dia do Início (para uma ordem esquecida aberta não travar a frota).
+   3. Aviso de mudança: publicar de novo só regrava a linha de quem mudou e marca os dias alterados. O app Minha
+      Escala mostra o aviso e a marca só para esse motorista (o cenário do Make repassa a linha como está).
+   4. Quem já viu: o app grava o último acesso a cada leitura da escala; a aba Acessos ao App compara com a hora
+      da publicação. É "abriu o app depois de publicar", não um botão de ciente (isso pede rota nova no Make).
+   ===================================================================== */
+/* ---- 1. realizado ---- */
+function escR(iso, criar) { const d = escD(); if (!d.r || typeof d.r !== "object" || Array.isArray(d.r)) { if (!criar) return {}; d.r = {}; } if (!d.r[iso] || typeof d.r[iso] !== "object") { if (!criar) return {}; d.r[iso] = {}; } return d.r[iso]; }
+{ const e0 = escEnxugar; escEnxugar = function () { e0.apply(this, arguments); const d = escD(); if (d.r && typeof d.r === "object") { Object.keys(d.r).forEach(iso => { if (!d.r[iso] || typeof d.r[iso] !== "object" || !Object.keys(d.r[iso]).length) delete d.r[iso]; }); if (!Object.keys(d.r).length) delete d.r; } }; }
+const ESC_RZ = { ok: ["Saiu no Horário", "st-pago"], at: ["Saiu com Atraso", "st-pendente"], nao: ["Não Saiu", "st-vencido"] };
+function escRzRot(z) { if (!z || !ESC_RZ[z.st]) return ["Sem Registro", "st-neutro"]; return [z.st === "at" && Number(z.min) > 0 ? `Atraso de ${Number(z.min)} min` : ESC_RZ[z.st][0], ESC_RZ[z.st][1]]; }
+async function escRzGravar(acao) { const p = ESC._pubAgora; ESC._pubAgora = true; try { return await escGravar(acao); } finally { ESC._pubAgora = p; } }   /* registrar o realizado não é alteração da escala publicada */
+window.escRealAbrir = async k => {
+  if (!session.n1 || !escEdita()) return; const hoje = escHojeIso(), t = escViagens(hoje).find(x => x.k === k); if (!t) return; const z = escR(hoje)[k] || {};
+  const v = await erpConfirmar({ titulo: `Realizado · Saída das ${t.h}`, sim: "Gravar", html: `<p><b>${esc(escHojeTrecho(t))}</b>${t.lin && !t.fret ? " · " + esc(t.lin) : ""}</p><div class="form-grid">
+    <div class="field"><label>O Que Aconteceu</label><select class="lanc-in lanc-sel" data-cf="st"><option value="">Sem Registro</option>${Object.keys(ESC_RZ).map(s => `<option value="${s}" ${z.st === s ? "selected" : ""}>${ESC_RZ[s][0]}</option>`).join("")}</select></div>
+    <div class="field"><label>Minutos de Atraso</label><input class="lanc-in" type="number" min="0" max="600" step="1" data-cf="min" value="${Number(z.min) > 0 ? Number(z.min) : ""}"></div>
+    <div class="field full"><label>Observação</label><input class="lanc-in" data-cf="obs" maxlength="140" value="${esc(z.obs || "")}"></div></div>` });
+  if (!v || typeof v !== "object") return; const R = escR(hoje, true), n = new Date(), hm = `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
+  if (!v.st || !ESC_RZ[v.st]) delete R[k]; else { R[k] = { st: v.st, por: lancQuem(), em: hm }; const mi = Math.max(0, Math.min(600, Math.round(Number(v.min) || 0))); if (v.st === "at" && mi) R[k].min = mi; const o = String(v.obs || "").trim(); if (o) R[k].obs = o; }
+  await escRzGravar(`realizado da saída ${t.h} de ${fmtDate(hoje)}: ${escRzRot(R[k])[0]}`); paintGar();
+};
+window.escRealTodas = async () => {
+  if (!session.n1 || !escEdita()) return; const D = escHojeDados(), R0 = escR(D.hoje), pend = D.vs.filter(x => x.m <= D.agora && !R0[x.t.k]); if (!pend.length) { toast("Todas as saídas até agora já têm registro."); return; }
+  if (!(await erpConfirmar({ titulo: "Confirmar as Saídas Sem Registro", sim: "Confirmar", html: `<p>Marca como <b>Saiu no Horário</b> as <b>${pend.length}</b> saída(s) de hoje, até ${escHM(D.agora)}, que ainda estão sem registro. As que atrasaram ou não saíram você registra uma a uma.</p>` }))) return;
+  const R = escR(D.hoje, true), hm = escHM(D.agora); pend.forEach(x => { R[x.t.k] = { st: "ok", por: lancQuem(), em: hm }; });
+  await escRzGravar(`realizado de ${fmtDate(D.hoje)}: ${pend.length} saída(s) confirmadas no horário`); paintGar();
+};
+window.escRealVer = () => { ESC.hjTodas = !ESC.hjTodas; const el = $("escHoje"); if (el) el.innerHTML = escHojeIn(); };
+{ const d0 = escHojeDados; escHojeDados = function () { const D = d0.apply(this, arguments), R = escR(D.hoje);
+    D.vs.forEach(x => { const z = R[x.t.k]; x.rz = z || null; if (!z) return; if (z.st === "nao") { x.e = "nao"; return; } const m2 = x.m + (z.st === "at" ? Number(z.min) || 0 : 0); x.e = x.du && D.agora < m2 + x.du.mx ? "nv" : "ps"; if (z.st === "at") x.m2 = m2; });
+    return D; }; }
+{ const h0 = escHojeIn; escHojeIn = function () { const h = h0.apply(this, arguments), marca = `<div class="cap-card hj-card hj-dia">`; if (!ESC.ready || ESC.erro || h.indexOf(marca) < 0) return h;
+    const D = escHojeDados(), pass = D.vs.filter(x => x.m <= D.agora || x.rz).sort((a, b) => b.m - a.m); if (!pass.length) return h;
+    const c = { ok: 0, at: 0, nao: 0, sem: 0 }; pass.forEach(x => { c[x.rz && ESC_RZ[x.rz.st] ? x.rz.st : "sem"]++; }); const ed = session.n1 && escEdita(), lst = ESC.hjTodas ? pass : pass.slice(0, 6), nome = id => id ? escNomeCurto(escMotNome(id)) : "Sem Motorista";
+    const card = `<div class="cap-card hj-card hj-rz"><h3>Escalado × Realizado <span>· saídas de hoje até ${escHM(D.agora)}</span></h3>
+      <div class="hj-rzp"><span class="pill st-pago"><i></i>${c.ok} no Horário</span><span class="pill st-pendente"><i></i>${c.at} com Atraso</span><span class="pill st-vencido"><i></i>${c.nao} Não Saíram</span><span class="pill st-neutro">${c.sem} Sem Registro</span>${ed && c.sem ? `<button type="button" class="btn sm" onclick="escRealTodas()">Confirmar as ${c.sem} Sem Registro</button>` : ""}</div>
+      <table class="hj-tb hj-rzt"><thead><tr><th>Saída</th><th>Trecho</th><th>Motorista</th><th>Carro</th><th>Realizado</th><th>Observação</th>${ed ? "<th>Ação</th>" : ""}</tr></thead><tbody>${lst.map(x => { const r = escRzRot(x.rz); return `<tr><td class="h">${esc(x.t.h)}</td><td>${esc(escHojeTrecho(x.t))}</td><td>${esc(nome(x.s.m))}</td><td>${esc(x.s.v ? "Carro " + x.s.v : "Sem Carro")}</td><td><span class="pill ${r[1]}">${x.rz ? "<i></i>" : ""}${esc(r[0])}</span></td><td class="s">${esc((x.rz && x.rz.obs) || "")}</td>${ed ? `<td><button type="button" class="btn sm" onclick="escRealAbrir(${jsArg(x.t.k)})">Registrar</button></td>` : ""}</tr>`; }).join("")}</tbody></table>
+      ${pass.length > 6 ? `<button type="button" class="esc-lk" onclick="escRealVer()">${ESC.hjTodas ? "Mostrar Só as 6 Mais Recentes" : `Ver as ${pass.length} Saídas`}</button>` : ""}</div>`;
+    return h.replace(marca, card + marca).replace(/class="hj-d nao"/g, 'class="hj-d nao"'); }; }
+/* ---- 2. manutenção programada da Frota ---- */
+ESC.manut = [];
+async function escManutCarregar() { try { if (!ESC.site) return; const ls = await SP.lists(ESC.site.id), l = ls.find(x => x.displayName === LISTS.frota_manut.displayName); if (!l) { ESC.manut = []; return; }
+    ESC.manut = (await SP.items(ESC.site.id, l.id)).map(it => it.fields || {}).filter(f => f.Veiculo && f.DataInicio && f.Situacao === "Aberta").map(f => { const ini = ymd(f.DataInicio), fim = f.DataFim ? ymd(f.DataFim) : ini; return { n: String(f.Veiculo).trim(), ini, fim: fim < ini ? ini : fim, tipo: f.Tipo || "", serv: f.Title || "" }; }); } catch (e) { ESC.manut = []; } }
+function escManProg(n, iso) { return (ESC.manut || []).find(x => x.n === String(n).trim() && x.ini <= iso && iso <= x.fim) || null; }
+{ const m0 = escMan; escMan = function (n, iso) { return m0.apply(this, arguments) || !!escManProg(n, iso); }; window.escMan = escMan; }
+{ const c0 = escCarregar; escCarregar = async function () { const r = await c0.apply(this, arguments); await escManutCarregar(); return r; }; window.escCarregar = escCarregar; }
+function escManutHtml() { const dias = escDias(), l = (ESC.manut || []).filter(x => x.ini <= dias[6] && x.fim >= dias[0]); if (!l.length) return ""; return `<div class="esc-orf esc-mnp"><b>Manutenção programada na Frota nesta semana:</b> ${l.map(x => `Carro ${esc(x.n)} ${x.ini === x.fim ? "em " + esc(fmtDate(x.ini)) : `de ${esc(fmtDate(x.ini))} a ${esc(fmtDate(x.fim))}`}${x.tipo ? " (" + esc(x.tipo) + ")" : ""}`).join(" · ")}. Nesses dias o carro não recebe saídas.</div>`; }
+{ const c0 = escCorpoHtml; escCorpoHtml = function () { const h = c0.apply(this, arguments); if (ESC.erro || !ESC.ready || !["cob", "vei"].includes(ESC.tab)) return h; const b = escManutHtml(); if (!b) return h; const m = h.match(/^<div class="esc-vw">[\s\S]*?<\/div>/); return m ? m[0] + b + h.slice(m[0].length) : b + h; }; window.escCorpoHtml = escCorpoHtml; }
+/* ---- 3. publicar só o que mudou, marcando os dias alterados ---- */
+function escPubLimpo(ds) { return (Array.isArray(ds) ? ds : []).map(d => { const o = Object.assign({}, d); delete o.alt; return o; }); }
+escPubDif = function () { const it = ESC.item; if (!it || !it.Publicado || it.Situacao !== "Publicada") return 0; let n = 0; escMots().forEach(m => { const r = (ESC._itens || []).find(x => x.Title === `${ESC.seg}|${m.id}`); if (!r) return; let p = null; try { p = JSON.parse(r.Publicado || "null"); } catch (e) {} if (p && JSON.stringify(escPubLimpo(p.dias)) !== JSON.stringify(escPubDe(m.id))) n++; }); return n; }; window.escPubDif = escPubDif;
+window.escPublicar = async () => {
+  if (!escEdita()) { toast("Seu acesso à Escala é só de leitura."); return; }
+  const dias = escDias(), semM = dias.reduce((s, iso) => s + escDoMot(ESC_SEM, iso).length, 0), semC = dias.reduce((s, iso) => s + escDoCar(ESC_SEM, iso).length, 0), mots = escMots();
+  if (!mots.length) { toast("Os motoristas do cadastro de Funcionários não carregaram. Recarregue a página antes de publicar.", 9000); return; }
+  const reg = mots.reduce((s, m) => s + escRegras(m.id).length, 0), orf = escOrfas().length, ja = !!(ESC.item && ESC.item.Publicado);
+  const ok = await erpConfirmar({ titulo: "Publicar Escala", html: `<p>Semana de <b>${esc(escSemRot())}</b>. Depois de publicada, é esta versão que os motoristas veem no app Minha Escala.</p>${ja ? `<p class="sup">Esta semana já foi publicada. Só quem teve mudança recebe a versão nova, com os dias alterados marcados no app.</p>` : ""}${semM || semC ? `<div class="md217-av"><b>Ainda há pendências:</b> ${semM} saída(s) sem motorista e ${semC} sem carro. Dá para publicar assim e publicar de novo depois.</div>` : `<p class="sup">Todas as saídas têm motorista e carro.</p>`}${reg ? `<div class="md217-av"><b>${reg} ponto(s) fora do regime</b> (folga, horas, descanso ou férias). O detalhe está no aviso do alto da Cobertura.</div>` : ""}${orf ? `<div class="md217-av"><b>${orf} alocação(ões) sem horário</b>, porque o Painel de Horários mudou. Elas não vão para o app.</div>` : ""}`, sim: "Publicar Escala" });
+  if (!ok) return;
+  const d = new Date(), p = n => String(n).padStart(2, "0"), em = `${escIso(d)}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  ESC._pubAgora = true; let falhas = 0, iguais = 0; const mud = [];
+  try {
+    if (!(await escGravar("escala publicada"))) return;
+    for (const m of mots) { const t = `${ESC.seg}|${m.id}`, x = (ESC._itens || []).find(y => y.Title === t), novo = escPubDe(m.id); let ant = null; if (x) { try { const q = JSON.parse(x.Publicado || "null"); ant = q && Array.isArray(q.dias) ? escPubLimpo(q.dias) : null; } catch (e) {} }
+      if (ant && JSON.stringify(ant) === JSON.stringify(novo)) { iguais++; continue; }
+      if (ant) { novo.forEach(dia => { const a = ant.find(y => y.d === dia.d); if (!a || JSON.stringify(a) !== JSON.stringify(dia)) dia.alt = 1; }); mud.push(m.id); }
+      const f = { Publicado: JSON.stringify({ em, seg: ESC.seg, dias: novo }), Situacao: "Publicada" };
+      try { if (x) { await SP.update(ESC.site.id, ESC.list.id, x._id, f); Object.assign(x, f); } else { const r = await SP.create(ESC.site.id, ESC.list.id, Object.assign({ Title: t }, f)); ESC._itens.push(Object.assign({ _id: String(r.id), Title: t }, f)); } } catch (e) { falhas++; console.warn("escPublicar", m.id, e); } }
+    const f = { Publicado: JSON.stringify({ em, por: lancQuem(), seg: ESC.seg, n: mots.length - falhas, mud }), Situacao: falhas ? "Publicada com alterações" : "Publicada" }; await SP.update(ESC.site.id, ESC.list.id, ESC.item._id, f); Object.assign(ESC.item, f);
+    const nomes = mud.slice(0, 5).map(id => escNomeCurto(escMotNome(id))).join(", ");
+    toast(falhas ? `Publicada, mas ${falhas} motorista(s) não gravaram. Publique de novo.` : ja ? (mud.length ? `Escala publicada de novo. ${mud.length} motorista(s) com mudança recebem o aviso no app: ${nomes}${mud.length > 5 ? " e mais " + (mud.length - 5) : ""}. Os outros ${iguais} não mudaram.` : `Nada mudou para os motoristas: a versão publicada continua a mesma.`) : `Escala publicada para ${mots.length} motorista(s).`, 10000);
+  } catch (e) { toast("Não foi possível publicar: " + e.message, 9000); } finally { ESC._pubAgora = false; }
+  paintGar();
+};
+/* ---- 4. quem já viu a escala publicada ---- */
+function escVistos() { const seg = escSegDe(escHojeIso()), out = []; escMots().forEach(m => { const r = (ESC._itens || []).find(x => x.Title === `${seg}|${m.id}`); let p = null; if (r) { try { p = JSON.parse(r.Publicado || "null"); } catch (e) {} } const a = escAccDe(m.id), est = a ? escAccEstado(a) : "Sem acesso", ua = a && a.UltimoAcesso ? new Date(a.UltimoAcesso) : null, pe = p && p.em ? new Date(p.em) : null, alt = !!(p && Array.isArray(p.dias) && p.dias.some(d => d.alt));
+    out.push({ id: m.id, nome: escNomeCurto(m.nome), alt, em: p && p.em ? p.em : "", ua: a && a.UltimoAcesso ? a.UltimoAcesso : "", c: !pe ? "sp" : !["Ativo", "Troca pedida"].includes(est) ? "sa" : ua && !isNaN(ua) && ua >= pe ? "viu" : "nao" }); }); return { seg, l: out }; }
+{ const h0 = escAccHtml; escAccHtml = function () { const h = h0.apply(this, arguments); if (!session.n1 || !ESCA.ok || ESCA.erro || !ESCA.list || !ESC.ready) return h; const V = escVistos(), l = V.l, pub = l.filter(x => x.c !== "sp"); if (!pub.length) return h;
+    const n = c => l.filter(x => x.c === c).length, R = { viu: ["Viu", "st-pago"], nao: ["Ainda Não Abriu", "st-vencido"], sa: ["Sem Acesso ao App", "st-neutro"], sp: ["Sem Publicação", "st-neutro"] }, ord = { nao: 0, sa: 1, viu: 2, sp: 3 };
+    const rows = l.slice().sort((a, b) => (b.alt && b.c !== "viu" ? 1 : 0) - (a.alt && a.c !== "viu" ? 1 : 0) || ord[a.c] - ord[b.c] || a.nome.localeCompare(b.nome, "pt-BR")).map(x => `<tr><td><b>${esc(x.nome)}</b></td><td><span class="pill ${R[x.c][1]}">${x.c === "viu" || x.c === "nao" ? "<i></i>" : ""}${R[x.c][0]}</span></td><td>${x.alt ? `<span class="pill st-pendente"><i></i>Teve Mudança</span>` : "—"}</td><td>${x.em ? esc(fmtDate(x.em.slice(0, 10)) + " " + x.em.slice(11, 16)) : "—"}</td><td>${esc(escAccQuando(x.ua))}</td></tr>`).join("");
+    const card = `<div class="cap-card esc-acc esc-vis"><div class="esc-acc-h"><h3>Quem Já Viu a Escala Desta Semana</h3><span class="pill st-pago"><i></i>${n("viu")} de ${pub.length} viram</span>${n("nao") ? `<span class="pill st-vencido"><i></i>${n("nao")} ainda não abriram</span>` : ""}${n("sa") ? `<span class="pill st-neutro">${n("sa")} sem acesso ao app</span>` : ""}</div>
+      <div class="esc-rol"><table class="esc-tb"><thead><tr><th>Motorista</th><th>Situação</th><th>Mudança</th><th>Publicada em</th><th>Último Acesso ao App</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="sup">"Viu" quer dizer que o app do motorista leu a escala depois da publicação mais recente dele. Não é uma confirmação assinada.</p></div>`;
+    const i = h.indexOf('<div class="cap-card esc-acc esc-fora">'); return i === 0 ? h.replace(/^(<div class="cap-card esc-acc esc-fora">[\s\S]*?<\/p><\/div>)/, "$1" + card) : card + h; }; window.escAccHtml = escAccHtml; }
+{ const st = document.createElement("style"); st.textContent = `.hj-rz{margin-top:0}.hj-rzp{display:flex;gap:10px;justify-content:center;align-items:center;flex-wrap:wrap}.hj-rzt td{font-size:14px;padding:7px 6px}.hj-rzt td.h{font-size:18px}.hj-rzt tbody tr{cursor:default}.hj-d.nao{background:#c9342a}.esc-mnp{border-color:#c9d3e6;background:#f6f8fc;color:#0f1e3a}`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -68201,6 +68292,7 @@ CONFIG.version = "v0.14.231";   /* Escala da Equipe, leitura de ponta a ponta: c
 CONFIG.version = "v0.14.232";   /* Acessos ao App: texto do quadro de quem saiu do cadastro de motoristas corrigido (o app já recusa desligados) */
 CONFIG.version = "v0.14.233";   /* Escala da Equipe: aba Hoje (Painel do Dia), só para o administrador, com Modo TV */
 CONFIG.version = "v0.14.234";   /* Escala da Equipe: Desfazer, Sugerir Motoristas e Carros, Quem Pode Cobrir e leitura só das semanas recentes (o administrador vê tudo) */
+CONFIG.version = "v0.14.235";   /* Escala: Escalado × Realizado na aba Hoje, manutenção programada da Frota, aviso de mudança só para quem mudou e quem já viu a escala */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

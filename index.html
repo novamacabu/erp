@@ -68577,6 +68577,100 @@ escPerHtml = function () {
 .modal.conf:has(.esc-det){max-width:min(1180px,96vw);width:96vw}.modal .esc-det{border:0;margin:0;padding:0}.modal:has(.esc-det) #cfNao{display:none}
 .esc-ec.dz{outline:3px solid var(--orange);outline-offset:-1px}.esc-sp[draggable]{cursor:grab}.esc-sp .esc-lt{margin-right:5px}.esc-ec.nm b{max-width:100%;overflow:hidden;text-overflow:ellipsis}
 `; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.244 (Rafael, 13/12 10:24) · Escala: construção em passos, rodízio num botão, o que falta na Escala Vigente
+   e Aderência só com a linha do tempo do dia
+   1. "Girar o Rodízio" na Escala Vigente: cada motorista que não é fixo passa para a escala seguinte (quem está na
+      Escala A vai para a B, a B para a C, a última para a A). Cada motorista mostra a letra da escala em que está.
+   2. Aderência da Escala (Motoristas e Veículos) fica só com a linha do tempo do dia: as saídas que faltam no alto
+      e uma faixa por motorista. A grade da semana continua em "Semana", para quem quiser a visão antiga.
+   3. Escala Vigente ganha a linha "Faltam Alocar", por período, de onde se arrasta o horário para o motorista.
+   4. Faixa "Construção da Escala" no alto: Ponto de Partida, Alocar o Que Falta, Conferir e Publicar, com o número
+      de cada passo e o clique que leva ao lugar certo.
+   ===================================================================== */
+function escAdeM() { let m = ESC.ade; if (!m) { try { m = localStorage.getItem("esc.ade"); } catch (e) {} } return m === "sem" || m === "ambos" ? m : "dia"; }
+window.escAdeVer = m => { ESC.ade = m; try { localStorage.setItem("esc.ade", m); } catch (e) {} ESC.sel = null; paintGar(); };
+/* ---- a fila do rodízio: quem começa mais cedo na semana é a Escala A ---- */
+function escFila() { const d = escD(), dias = escDias(), fixo = (d.fixo || []).map(String);
+  const prim = id => { for (let i = 0; i < 7; i++) { const hs = Object.entries(d.a[dias[i]] || {}).filter(([k, a]) => a && String(a.m) === id).map(([k]) => k.split("|")[2] || "99:99").sort(); if (hs.length) return String(i) + hs[0]; } return "9"; };
+  return escMots().map(m => m.id).filter(id => !fixo.includes(id)).filter(id => dias.some(iso => Object.values(d.a[iso] || {}).some(a => a && String(a.m) === id) || (d.s[iso] || {})[id] === "F")).sort((a, b) => prim(a).localeCompare(prim(b)) || escMotNome(a).localeCompare(escMotNome(b), "pt-BR")); }
+function escLetra(i) { return i < 26 ? String.fromCharCode(65 + i) : String(i + 1); }
+window.escGirar = async () => {
+  if (!escEdita()) return; const fila = escFila(), G = escRodGira(), R = escRod(); if (fila.length < 2) { toast("O rodízio precisa de pelo menos dois motoristas com escala na semana (os fixos não giram)."); return; }
+  const v = await erpConfirmar({ titulo: "Girar o Rodízio", sim: "Girar", html: `<p>Nesta semana, cada motorista que não é fixo passa para a escala seguinte, com os mesmos carros, folgas e escoteiros da escala que recebe.</p>
+    <p>${fila.map((id, i) => `<b>${esc(escNomeCurto(escMotNome(id)))}</b>: Escala ${escLetra(i)} → ${escLetra((i + 1) % fila.length)}`).join(" · ")}</p>
+    <p class="sup">${G ? `Rodízio a cada ${R.dias} dias, contado de ${esc(fmtDate(G.ini))}: esta é a semana ${G.sem} de ${G.c}${G.gira ? ", a semana de girar" : ", ainda não é a semana de girar"}.` : "Para o sistema dizer quando girar, informe a data de início do rodízio em Parâmetros da Escala."} Quem está afastado ou de férias não recebe saída: ela fica em Faltam Alocar. O Desfazer volta ao que estava.</p>
+    <div class="form-grid"><div class="field full"><label>Sentido</label><select class="lanc-in lanc-sel" data-cf="s"><option value="1">Avançar: A Passa para B, B para C…</option><option value="-1">Voltar: B Passa para A, C para B…</option></select></div></div>` });
+  if (!v || typeof v !== "object") return; const s = v.s === "-1" ? -1 : 1, d = escD(), dias = escDias(), N = fila.length, novo = id => { const i = fila.indexOf(String(id)); return i < 0 ? String(id || "") : fila[(((i - s) % N) + N) % N]; };   /* a escala de cada um vai para quem vem antes (avançar) */
+  const fora = (id, iso) => String((d.s[iso] || {})[id] || "").charAt(0) === "X" || !!escFerDe(id, iso, true); let pul = 0;
+  dias.forEach(iso => { Object.values(d.a[iso] || {}).forEach(a => { if (!a || !a.m || !fila.includes(String(a.m))) return; const t = novo(a.m); if (fora(t, iso)) { a.m = ""; pul++; } else a.m = t; });
+    const S = d.s[iso] || {}, F = fila.filter(id => S[id] === "F"); F.forEach(id => { delete S[id]; }); F.forEach(id => { const t = novo(id); if (!fora(t, iso)) { (d.s[iso] = S)[t] = "F"; } });
+    const E = d.e[iso] || {}, ant = {}; fila.forEach(id => { if (E[id]) { ant[id] = E[id]; delete E[id]; } }); Object.keys(ant).forEach(id => { const t = novo(id); if (!fora(t, iso)) (d.e[iso] = E)[t] = ant[id]; }); });
+  ESC.sel = null; if (await escGravar(`rodízio girado na semana (${s > 0 ? "avançar" : "voltar"})`)) toast(`Rodízio girado.${pul ? ` ${pul} saída(s) ficaram em Faltam Alocar por férias ou atestado.` : ""}`, pul ? 9000 : 4000); paintGar();
+};
+/* ---- Construção da Escala: os passos e onde cada um está ---- */
+function escPassosHtml() {
+  const dias = escDias(); let tot = 0, sm = 0, sc = 0, dia1 = -1; dias.forEach((iso, i) => { const a = escDoMot(ESC_SEM, iso).length, b = escDoCar(ESC_SEM, iso).length; tot += escViagens(iso).length; sm += a; sc += b; if (dia1 < 0 && (a || b)) dia1 = i; });
+  const inc = escIncoerN(), reg = escMots().reduce((s, m) => s + escRegras(m.id).length, 0), sit = escSitRot(), com = tot - sm;
+  const P = [{ t: "Ponto de Partida", ok: com > 0, s: com > 0 ? `${com} de ${tot} Saídas com Motorista` : "Copiar Semana Anterior ou Sugerir", f: com > 0 ? "escIr('vig')" : "escCopiarSemana()" },
+    { t: "Alocar o Que Falta", ok: tot > 0 && !sm && !sc, s: `${sm} sem Motorista · ${sc} sem Carro`, f: `escPassoAlocar(${dia1})` },
+    { t: "Conferir", ok: !inc && !reg, s: `${inc} Incoerência(s) · ${reg} Aviso(s) de Regime`, f: "escTab('cob')" },
+    { t: "Publicar", ok: sit[1] === "st-pago", s: sit[1] === "st-pago" ? "Publicada" : sit[1] === "st-vencido" ? "Alterações Não Publicadas" : "Rascunho", f: escEdita() ? "escPublicar()" : "" }];
+  const at = P.findIndex(p => !p.ok);
+  return `<div class="esc-ps" role="list" aria-label="Construção da Escala">${P.map((p, i) => `<button type="button" role="listitem" class="${p.ok ? "ok" : i === at ? "at" : ""}" ${p.f ? `onclick="${p.f}"` : "disabled"} title="${esc(sit[0] && i === 3 ? sit[0] : p.t)}"><i>${p.ok ? "✓" : i + 1}</i><span><b>${p.t}</b><small>${esc(p.s)}</small></span></button>`).join("")}</div>`;
+}
+window.escPassoAlocar = i => { if (i >= 0) ESC.dia = i; ESC.ade = escAdeM() === "ambos" ? "ambos" : "dia"; escIr("mon"); };
+/* ---- Aderência: só a linha do tempo do dia (ou a semana, se escolhida) ---- */
+{ const a0 = escAde; escAde = function (h) { const modo = escAdeM(), tipo = ESC.tab === "vei" ? "vei" : "mot", M = tipo === "mot", ed = escEdita(), dias = escDias();
+    const troca = `<div class="esc-chips esc-adm"><div class="esc-dias">${dias.map((iso, i) => { const f = (M ? escDoMot : escDoCar)(ESC_SEM, iso).length; return `<button type="button" class="${i === ESC.dia && modo !== "sem" ? "on" : ""}${f ? " ft" : ""}" onclick="ESC.ade = '${modo === "sem" ? "dia" : modo}'; escDia(${i})">${esc(escDiaRot(iso))}<small>${f ? f + " Faltam" : "Completo"}</small></button>`; }).join("")}</div><div class="esc-md">${[["dia", "Dia"], ["sem", "Semana"]].map(x => `<button type="button" class="${(modo === "sem") === (x[0] === "sem") ? "on" : ""}" onclick="escAdeVer('${x[0]}')">${x[1]}</button>`).join("")}</div></div>`;
+    let out = a0.call(this, h); const t = document.createElement("template"); t.innerHTML = out; const gd = t.content.querySelector(".esc-gd.h"); if (!gd) return out;
+    const rol = gd.closest(".esc-rol") || gd, dica = t.content.querySelector("p.esc-dica.c"); rol.insertAdjacentHTML("beforebegin", troca);
+    if (modo === "ambos") return t.innerHTML;
+    if (modo === "sem") { gd.querySelectorAll(":scope > .esc-ln, :scope > .esc-who.tlh").forEach(e => e.remove()); gd.querySelectorAll(":scope > .esc-who").forEach(w => { w.style.gridRow = ""; }); gd.querySelectorAll(":scope > .esc-dh").forEach((el, i) => { el.classList.remove("sel"); el.setAttribute("onclick", `ESC.ade = 'dia'; escDia(${i})`); el.title = "Abrir a linha do tempo deste dia"; });
+      if (dica) dica.textContent = `A semana inteira. Arraste um horário para ${M ? "o motorista" : "o carro"}, no mesmo dia; clique no horário para editar; o × tira. ${M ? "Clique na casa para abrir o Quadro do Dia. " : ""}Clique no dia para abrir a linha do tempo dele.`; return t.innerHTML; }
+    const iso = dias[ESC.dia], novo = document.createElement("div"); novo.className = "esc-gd h dia";
+    const quem = [...gd.querySelectorAll(":scope > .esc-who:not(.tr):not(.tlh)")].map(w => [w, (w.nextElementSibling && w.nextElementSibling.dataset.r) || ""]), wt = gd.querySelector(":scope > .esc-who.tr"), pool = gd.querySelector(`:scope > .esc-cel.pool[data-d="${iso}"]`), eixo = [gd.querySelector(":scope > .esc-who.tlh"), gd.querySelector(":scope > .esc-ln.ax")];
+    const faixas = new Map([...gd.querySelectorAll(":scope > .esc-ln:not(.ax)")].map(l => [(l.querySelector(".esc-tl") || {}).dataset ? l.querySelector(".esc-tl").dataset.tlr : "", l]));
+    if (wt && pool) { const sp = wt.querySelector("span"); if (sp) sp.textContent = `${escDiaRot(iso)} · Arraste para a Faixa`; novo.append(wt, pool); } eixo.forEach(e => { if (e) novo.append(e); });
+    quem.forEach(([w, r]) => { const ln = faixas.get(r); if (!r || !ln) return; w.style.gridRow = ""; w.dataset.r = r; let sub;
+      if (M) { const st = escSt(r, iso), j = escJornada(r, iso), n = j ? j.it.filter(x => !x.esc).length : 0; sub = j ? `${n} ${n === 1 ? "Saída" : "Saídas"}${j.ef != null ? " · Efetivo " + escHh(j.ef) : ""}` : st === "F" ? "Folga" : st.charAt(0) === "X" ? (st.slice(2) || "Afastado") : "Livre"; w.setAttribute("role", "button"); w.title = "Abrir o Quadro do Dia"; }
+      else { const n = escDoCar(r, iso).length; sub = escMan(r, iso) ? "Manutenção" : n ? `${n} ${n === 1 ? "Saída" : "Saídas"}` : "Parado no Dia"; }
+      const b = w.querySelector("b"); if (b) b.insertAdjacentHTML("afterend", `<span class="dd">${esc(sub)}</span>`); novo.append(w, ln); });
+    gd.replaceWith(novo);
+    if (dica) dica.textContent = `Linha do tempo de ${escDiaRot(iso)}. No alto, as saídas que faltam: arraste para a faixa ${M ? "do motorista" : "do carro"}, ou clique no horário e escolha. Arraste a barra para outra faixa para trocar; o × devolve a saída.${M ? " Clique no nome para abrir o Quadro do Dia (folga, férias, escoteiro)." : ""}`;
+    return t.innerHTML; }; window.escAde = escAde; }
+{ const c0 = escCorpoHtml; escCorpoHtml = function () { const h = c0.apply(this, arguments); if (ESC.erro || !ESC.ready || !["mot", "vei", "cob"].includes(ESC.tab)) return h; try { return escPassosHtml() + h; } catch (e) { console.error(e); return h; } }; window.escCorpoHtml = escCorpoHtml; }
+{ const l0 = escLigar; escLigar = function (body) { l0.apply(this, arguments); try { if (!body._e244) { body._e244 = 1; body.addEventListener("click", ev => { if (ESC.tab !== "mot" || escGrp() !== "mon" || (ESC.sel && ESC.sel.mover)) return; const el = ev.target; if (el.closest("button, a, .esc-bar, .esc-lal, .esc-x, .esc-ch")) return;
+          const w = el.closest(".esc-gd.dia > .esc-who[data-r]"), ln = el.closest(".esc-gd.dia .esc-tl[data-tlr]"), r = w ? w.dataset.r : ln ? ln.dataset.tlr : ""; if (r && r !== ESC_SEM) { ev.stopPropagation(); escDetAbrir(r, escDias()[ESC.dia]); } }, true); }
+      if (escEdita() && ["mot", "vei"].includes(ESC.tab) && escGrp() === "mon" && escAdeM() === "dia") { const acts = $("garActions"); if (acts && !acts.querySelector("[data-escrp]")) acts.insertAdjacentHTML("beforeend", ` <button class="btn" data-escrp onclick="escRepetirDia()">Repetir Este Dia de Segunda a Sexta</button>`); }
+    } catch (e) { console.error(e); } }; window.escLigar = escLigar; }
+/* ---- Escala Vigente: letra da escala, Girar o Rodízio e Faltam Alocar ---- */
+escPerMover = async function (k, de, para, col) {
+  if (!escEdita()) return; const P = escPeriodos()[col]; if (!P) return; const d = escD(), nome = id => id ? escMotNome(id) : "Faltam Alocar"; let n = 0, pul = 0, hora = "";
+  P.dias.forEach(iso => { const t = escViagens(iso).find(x => x.k === k); if (!t) return; const at = String(escOk(iso, t).m || ""); if (at !== String(de || "")) return; hora = t.h;
+    if (para && (escSt(para, iso).charAt(0) === "X" || escDoMot(para, iso).some(x => x.h === t.h && x.k !== k))) { pul++; return; } escAl(iso, k, true).m = para || ""; if (para && escSt(para, iso) === "F") delete d.s[iso][para]; n++; });
+  if (!n) { toast(pul ? `${nome(para)} não pode receber esta saída em ${P.n} (afastado ou já tem saída no mesmo horário).` : "Nada a mover.", 7000); return; }
+  if (await escGravar(`saída ${hora} de ${nome(de)} para ${nome(para)} em ${P.n} (${n} dia(s))`)) toast(`Saída das ${hora}: ${nome(para)}, em ${n} dia(s) de ${P.n}.${pul ? ` ${pul} dia(s) ficaram como estavam.` : ""}`, 7000); paintGar();
+}; window.escPerMover = escPerMover;
+{ const p0 = escPerHtml; escPerHtml = function () { const h = p0.apply(this, arguments), t = document.createElement("template"); t.innerHTML = h; const eg = t.content.querySelector(".esc-eg"); if (!eg) return h; const P = escPeriodos(), ed = escEdita(), fila = escFila(), fixo = (escD().fixo || []).map(String);
+    let falta = `<div class="esc-ec ti fa"><b>Faltam Alocar</b><small>${ed ? "Arraste para o Motorista" : "Sem Motorista"}</small></div>`;
+    P.forEach((p, i) => { const g = new Map(); p.dias.forEach(iso => escDoMot(ESC_SEM, iso).forEach(x => { const o = g.get(x.k) || { x, n: 0 }; o.n++; g.set(x.k, o); })); const L = [...g.values()].sort((a, b) => a.x.h.localeCompare(b.x.h));
+      falta += `<div class="esc-ec fa${L.length ? "" : " ok"}" data-per="|${p.dias[0]}" data-col="${i}">${L.length ? `<span class="esc-sq">${L.map(o => `<span class="esc-sp ${o.x.fret ? "fr" : o.x.para === "Macaé" ? "ida" : "vol"}" data-k="${esc(o.x.k)}"${ed ? ' draggable="true"' : ""} title="${esc(`${o.x.h} · ${o.x.fret ? "Fretamento de " + o.x.de : `${o.x.de} → ${o.x.para}`}${o.x.fret ? "" : " · " + o.x.lin} · sem motorista em ${o.n} de ${p.dias.length} dia(s)`)}">${escLtTag(o.x)}${esc(o.x.h)}${o.x.fret ? "" : o.x.para === "Macaé" ? " →" : " ←"}${o.n < p.dias.length ? `<em class="pd">${o.n}d</em>` : ""}</span>`).join("")}</span>` : "Tudo Alocado"}</div>${i === 0 ? `<div class="esc-ec jr fa">${L.length ? `<b>${L.length}</b>${L.length === 1 ? "Horário" : "Horários"}` : "—"}</div>` : ""}`; });
+    const cab = [...eg.children].slice(0, P.length + 2); (cab[cab.length - 1] || eg.firstElementChild).insertAdjacentHTML("afterend", falta);
+    eg.querySelectorAll(".esc-ec.nm").forEach(n => { const nomeT = (n.querySelector("b") || {}).title || "", m = escMots().find(x => x.nome === nomeT); if (!m) return; const i = fila.indexOf(m.id); n.querySelector("b").insertAdjacentHTML("afterend", `<em class="esc-fl${fixo.includes(m.id) ? " fx" : ""}">${fixo.includes(m.id) ? "Fixo" : i >= 0 ? "Escala " + escLetra(i) : "Sem Escala"}</em>`); });
+    const bt = t.content.querySelector(".esc-chips button"); if (bt && ed) bt.insertAdjacentHTML("beforebegin", `<button class="btn sm" onclick="escGirar()">Girar o Rodízio</button> `);
+    return t.innerHTML; }; window.escPerHtml = escPerHtml; }
+{ const st = document.createElement("style"); st.textContent = `
+.esc-ps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:0 0 12px}.esc-ps button{font:inherit;display:flex;gap:10px;align-items:center;justify-content:center;border:1px solid var(--line);background:#fff;border-radius:8px;padding:9px 12px;cursor:pointer;color:var(--ink-2);min-width:0;text-align:center}.esc-ps button[disabled]{cursor:default}
+.esc-ps i{flex:none;width:28px;height:28px;border-radius:50%;background:#e6e8ec;color:#4a5160;font-style:normal;font-weight:800;font-size:14px;display:flex;align-items:center;justify-content:center}.esc-ps span{display:flex;flex-direction:column;gap:1px;min-width:0;align-items:center}.esc-ps b{font-size:13.5px;font-weight:800;color:var(--navy);white-space:nowrap}.esc-ps small{font-size:12px;font-weight:700;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.esc-ps button.ok{border-color:#9fd3b3;background:#f3fbf6}.esc-ps button.ok i{background:#197a46;color:#fff}.esc-ps button.ok small{color:#197a46}.esc-ps button.at{border:2px solid var(--orange);background:#fff8f5}.esc-ps button.at i{background:var(--orange);color:#fff}.esc-ps button.at small{color:#8f1f17}
+.esc-adm{gap:14px}.esc-md{display:inline-flex}.esc-md button{padding:8px 18px;font:inherit;font-size:13px;font-weight:700;border:1px solid var(--control-line,#d3d8de);background:#fff;color:var(--navy);margin-left:-1px;cursor:pointer;white-space:nowrap}.esc-md button.on{background:var(--navy);color:#fff;border-color:var(--navy)}.esc-adm .esc-dias button{display:inline-flex;flex-direction:column;align-items:center;gap:1px;padding:6px 14px}.esc-adm .esc-dias small{font-size:10.5px;font-weight:700;color:#197a46;white-space:nowrap}.esc-adm .esc-dias button.ft small{color:#b3271e}.esc-adm .esc-dias button.on small{color:#fff}
+.esc-gd.h.dia{grid-template-columns:210px minmax(0,1fr);min-width:1100px}.esc-gd.dia>.esc-who:not(.tr):not(.tlh){margin-bottom:8px}.esc-gd.dia>.esc-who[role=button]{cursor:pointer}.esc-gd.dia>.esc-who .dd{font-weight:800;color:var(--navy)}.esc-gd.dia>.esc-who:not(.tr):not(.tlh)>span:not(.dd):not(.hs){display:none}.esc-gd.dia>.esc-ln .esc-tl{flex:1}
+.esc-gd.dia>.esc-cel.pool{flex-direction:row;flex-wrap:wrap;align-items:flex-start;align-content:flex-start;justify-content:center;gap:5px;padding:8px;max-height:212px;min-height:60px}.esc-gd.dia>.esc-cel.pool .esc-ch{width:auto;flex:0 0 auto;padding:3px 9px}.esc-gd.dia>.esc-cel.pool.ok{align-content:center;align-items:center}
+.esc-ec.fa{background:#fff6f5;border-color:#d9574d}.esc-ec.ti b{font-size:14px;color:#b3271e}.esc-ec.ti small{font-size:11px;font-weight:700;color:var(--ink-2)}.esc-ec.jr.fa b{color:#b3271e}.esc-ec.fa.ok{background:#f3fbf6;border-color:#9fd3b3;color:#197a46;font-weight:800;font-size:13px}.esc-sp .pd{font-style:normal;font-size:10px;font-weight:800;margin-left:5px;opacity:.75}
+.esc-fl{font-style:normal;font-size:11px;font-weight:800;padding:1px 8px;border-radius:999px;background:#0f1e3a;color:#fff;white-space:nowrap}.esc-fl.fx{background:#e6e8ec;color:#4a5160}
+@media (max-width:1100px){.esc-ps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -68944,6 +69038,7 @@ CONFIG.version = "v0.14.240";   /* Acessos ao App: Acesso de Teste do app Minha 
 CONFIG.version = "v0.14.241";   /* Escala da Equipe: abas reorganizadas (Escala Vigente, Montar, Linha do Tempo), linha do tempo nova, incoerências do planejamento e Limpar ou Mover em Lote */
 CONFIG.version = "v0.14.242";   /* Garagens refeita: regras definidas uma vez, equipe escolhida do RH, pincel de turnos, plantões por equipe com remoção e rodízio de 14 dias */
 CONFIG.version = "v0.14.243";   /* Aderência da Escala: Montar, Linha do Tempo e Cobertura numa aba; editar e tirar com um clique; alertas escritos; Escala Vigente com arrasto */
+CONFIG.version = "v0.14.244";   /* Escala: Construção da Escala em passos, Girar o Rodízio, Faltam Alocar na Escala Vigente e Aderência só com a linha do tempo do dia */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

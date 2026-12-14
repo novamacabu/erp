@@ -69019,6 +69019,33 @@ window.escCfSet = a => { ESC._cf = !!a; try { localStorage.setItem("esc.cf", a ?
 .esc-ivl{display:inline-block;width:22px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:6px;background:repeating-linear-gradient(135deg,#e6e8ec 0 4px,#f6f7f9 4px 8px);border:1px solid #d5d9df}
 .esc-sp.es .esc-lt,.esc-ec.fa .esc-sp .esc-lt{margin-right:5px}
 `; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.249 (Rafael, 14/12 18:22) · Conferir: uma tabela por pessoa no lugar da lista
+   "Não dá pra ser algo menos poluído, parece uma lista bagunçada." Aberta, a conferência repetia a mesma frase por
+   dia (descanso de 10h28 entre seg e ter, ter e qua…). Agora é uma tabela: uma linha por motorista (ou carro), com
+   uma coluna por tipo de problema e o número em cada uma. O texto completo abre ao clicar em Ver.
+   ===================================================================== */
+function escCfDados() {
+  const dias = escDias(), R = new Map(), de = (k, nome) => { if (!R.has(k)) R.set(k, { k, nome, inc: [], desc: [], horas: "", folga: "", out: [] }); return R.get(k); };
+  escMots().forEach(m => { dias.forEach((iso, i) => { const j = escJornada(m.id, iso); if (j) j.al.filter(x => x.g === 2).forEach(x => de("m|" + m.id, m.nome).inc.push({ i, t: x.t })); });
+    escRegras(m.id).forEach(x => { const r = de("m|" + m.id, m.nome), t = x.t; let q; if ((q = t.match(/^Descanso de (\S+) entre (.+?) e (.+?) \(/))) r.desc.push({ d: q[1], a: q[2], b: q[3] }); else if ((q = t.match(/^(\S+) de trabalho efetivo na semana/))) r.horas = q[1]; else if ((q = t.match(/^Sem folga na semana: (\d+) dias/))) r.folga = q[1]; else r.out.push(t); r.txt = (r.txt || []).concat(t); }); });
+  escVeics().forEach(v => dias.forEach((iso, i) => { if (!escMan(v.n, iso)) escCarLog(v.n, iso).filter(x => x.g === 2).forEach(x => de("v|" + v.n, "Carro " + v.n).inc.push({ i, t: x.t })); }));
+  return [...R.values()]; }
+function escCfHtml() { const L = escCfDados(), dias = escDias(), Rg = escReg(); if (!L.length) return "";
+  const dds = r => [...new Set(r.inc.map(x => x.i))].sort((a, b) => a - b).map(i => `<button type="button" class="esc-lk" onclick="event.stopPropagation(); escDia(${i})">${esc(escDiaRot(dias[i]).split(" ")[0])}</button>`).join(" ");
+  return `<div class="table-wrap esc-cft"><table class="esc-tb"><thead><tr><th>Motorista ou Carro</th><th>Horários que Não Fecham</th><th>Descanso Entre Jornadas</th><th>Horas na Semana</th><th>Folga na Semana</th><th></th></tr></thead><tbody>${L.map(r => { const menor = r.desc.map(x => x.d).sort()[0] || "";
+    return `<tr><td><b>${esc(r.nome)}</b></td><td>${r.inc.length ? `<b class="n">${r.inc.length}</b> ${dds(r)}` : "—"}</td><td>${r.desc.length ? `<b class="n">${esc(menor)}</b> ${r.desc.length} ${r.desc.length === 1 ? "Vez" : "Vezes"}` : "—"}</td><td>${r.horas ? `<b class="n">${esc(r.horas)}</b>` : "—"}</td><td>${r.folga ? `<b class="n">Sem Folga</b> ${esc(r.folga)} Dias` : "—"}</td><td><button type="button" class="btn sm" onclick="escCfVer(${jsArg(r.k).replace(/"/g, "&quot;")})">Ver</button></td></tr>`; }).join("")}</tbody></table></div>
+    <p class="esc-dica c">Horários que não fecham: duas saídas que não cabem uma depois da outra, ou falta de escoteiro. Descanso: o menor intervalo entre o fim de um dia e o começo do seguinte (mínimo de ${Number(escParD().reg && escParD().reg.inter) || 11} h). Horas: trabalho efetivo acima de ${Rg.horas} h. Folga: mais de ${Rg.dias} dias de trabalho.</p>`; }
+window.escCfVer = k => { const r = escCfDados().find(x => x.k === k), dias = escDias(); if (!r) return; const porDia = {}; r.inc.forEach(x => { (porDia[x.i] = porDia[x.i] || []).push(x.t); });
+  erpConfirmar({ titulo: `Conferir · ${r.nome}`, sim: "Fechar", html: `<div class="esc-als esc-alm">${Object.keys(porDia).sort().map(i => `<div class="g2"><b>${esc(escDiaRot(dias[i]))}</b>${porDia[i].map(t => `<span>${esc(t)}</span>`).join("")}</div>`).join("")}${(r.txt || []).length ? `<div class="g1"><b>Regime da Semana</b>${r.txt.map(t => `<span>${esc(t)}</span>`).join("")}</div>` : ""}</div>` }); };
+{ const c0 = escCorpoHtml; escCorpoHtml = function () { const h = c0.apply(this, arguments); let lista = false; try { lista = localStorage.getItem("esc.cf") === "2"; } catch (e) {} if (lista || h.indexOf('class="esc-cf"') < 0) return h;
+    try { const t = document.createElement("template"); t.innerHTML = h; const d = t.content.querySelector("details.esc-cf"); if (!d) return h; d.querySelectorAll(".esc-inc, .esc-rgm").forEach(e => e.remove()); d.insertAdjacentHTML("beforeend", escCfHtml()); return t.innerHTML; } catch (e) { console.error(e); return h; } }; window.escCorpoHtml = escCorpoHtml; }
+{ const a0 = escCfAberto; escCfAberto = function () { if (ESC._cf != null) return ESC._cf; try { return ["1", "2"].includes(localStorage.getItem("esc.cf")); } catch (e) { return false; } }; }
+{ const s0 = window.escCfSet; window.escCfSet = a => { let lista = false; try { lista = localStorage.getItem("esc.cf") === "2"; } catch (e) {} if (lista) { ESC._cf = !!a; return; } return s0(a); }; }
+{ const st = document.createElement("style"); st.textContent = `
+.esc-cft{max-width:1100px;margin:0 auto}.esc-cft .esc-tb{min-width:0;width:100%}.esc-cft td,.esc-cft th{text-align:center;white-space:nowrap}.esc-cft td b.n{color:#8f1f17;font-weight:800;margin-right:4px}.esc-cft .esc-lk{font-size:12px}
+.esc-alm span{display:block;font-weight:600}.esc-cf .esc-dica{max-width:1100px;margin:8px auto 0}
+`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -69391,6 +69418,7 @@ CONFIG.version = "v0.14.245";   /* Escala Vigente no formato da planilha (rotaç
 CONFIG.version = "v0.14.246";
 CONFIG.version = "v0.14.247";   /* Sugerir igual à planilha: o Modelo de Rotação aceita a planilha colada do Excel; sem modelo, a tela e o Sugerir avisam; sem letra de escala sem modelo */
 CONFIG.version = "v0.14.248";   /* Escala: modelo da planilha já vem no sistema, conferência recolhida, escoteiro com a linha do Painel, o que do modelo não casou aparece na célula */
+CONFIG.version = "v0.14.249";   /* Conferir: uma tabela por motorista ou carro no lugar da lista de avisos */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

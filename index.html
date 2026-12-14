@@ -68475,7 +68475,7 @@ function escLn(tab) {
       const st = escSt(r, iso), j = escJornada(r, iso); if (!j) return faixa(r, st ? " off" : "", 1, st ? `<span class="esc-lst">${esc(st === "F" ? "Folga" : st.slice(2) || "Afastado")}</span>` : "", []);
       const its = j.it.map(x => ({ x, i: escMin(x.h), d: x.esc ? (x.dur ? x.dur.md : 60) : dur(x.x) })).sort((a, b) => a.i - b.i), e = empilha(its);
       const ivs = e.n === 1 ? j.ints.map(x => `<i class="iv" style="left:${pc(x[0])}%;width:${W(x[1] - x[0])}%"></i>`).join("") : "";
-      return faixa(r, "", e.n, ivs + its.map((o, i) => o.x.esc ? `<span class="esc-bar es" style="top:${4 + LH * e.pos[i]}px;left:${pc(o.i)}%;width:${W(o.d)}%" title="${esc(`${o.x.h} · Escoteiro · ${o.x.de} → ${o.x.para}`)}"><b>${esc(o.x.h)}</b><small>Escoteiro</small><small>Sem Passageiros</small></span>` : bar(o.x.x, escOk(iso, o.x.x).v ? "Carro " + escOk(iso, o.x.x).v : "Sem Carro", e.pos[i])).join(""), j.al); } };
+      return faixa(r, "", e.n, ivs + its.map((o, i) => o.x.esc ? `<span class="esc-bar es" style="top:${4 + LH * e.pos[i]}px;left:${pc(o.i)}%;width:${W(o.d)}%" title="${esc(`${o.x.h} · Escoteiro · ${o.x.de} → ${o.x.para}`)}"><b>${esc(o.x.h)}</b><small>Escoteiro</small><small>${o.x.l ? "na " + esc(o.x.l) : "Sem Passageiros"}</small></span>` : bar(o.x.x, escOk(iso, o.x.x).v ? "Carro " + escOk(iso, o.x.x).v : "Sem Carro", e.pos[i])).join(""), j.al); } };
 }
 /* ---- a grade da semana com a linha do tempo embaixo de cada um ---- */
 function escAde(h) {
@@ -68702,7 +68702,7 @@ function escModParse(txt) { const M = [], err = [];
         else err.push(`Linha ${n + 1} (${sc.n}): não entendi "${tk}". Use 04:50 I, 06:15 V, ESC I, com 1001 ou F depois se precisar.`); }); });
     M.push(sc); });
   return { M, err }; }
-function escModTxt() { const it = (ESC._itens || []).find(x => x.Title === "modelo"); if (!it) return ""; try { return String((JSON.parse(it.Dados || "{}") || {}).t || ""); } catch (e) { return ""; } }
+function escModTxt() { const it = (ESC._itens || []).find(x => x.Title === "modelo"); if (!it) return typeof ESC_MOD0 === "string" ? ESC_MOD0 : ""; try { return String((JSON.parse(it.Dados || "{}") || {}).t || ""); } catch (e) { return ""; } }
 function escMod() { const t = escModTxt(); if (ESC._modT !== t) { ESC._modT = t; ESC._mod = escModParse(t).M; } return ESC._mod || []; }
 function escLinN(t) { return String(t.lin || "").replace(/^linha\s*/i, ""); }
 function escModAcha(it, iso, usados) {   /* a saída do Painel que corresponde a um item do modelo */
@@ -68761,10 +68761,13 @@ window.escGirar = async () => {
   ESC.sel = null; if (await escGravar(`rodízio girado na semana (${s > 0 ? "avançar" : "voltar"})`)) toast(`Rodízio girado.${pul ? ` ${pul} saída(s) ficaram em Faltam Alocar por férias ou atestado.` : ""}`, pul ? 9000 : 4000); paintGar();
 };
 /* ---- escoteiro automático ---- */
-function escEscPor(id, iso, h, de, para) { const d = escD(), t = `${de} → ${para}`, l = ((d.e[iso] = d.e[iso] || {})[id] = d.e[iso][id] || []); if (l.some(x => x.t === t && Math.abs(escMin(x.h) - escMin(h)) < 30)) return 0; l.push({ h, t }); return 1; }
+function escEscPor(id, iso, h, de, para, lin) { const d = escD(), t = `${de} → ${para}`, l = ((d.e[iso] = d.e[iso] || {})[id] = d.e[iso][id] || []); if (l.some(x => x.t === t && Math.abs(escMin(x.h) - escMin(h)) < 30)) return 0; l.push(lin ? { h, t, l: lin } : { h, t }); return 1; }
+function escEscAcha(iso, de, para, min, max) {   /* v0.14.248: o escoteiro vai num horário do Painel (transbordo): o último que chega antes da saída seguinte, ou o primeiro depois da chegada anterior */
+  const du = escDurDe(de, para), vs = escViagens(iso).filter(t => !t.fret && t.de === de && t.para === para && escMin(t.h) >= (min || 0)).sort((a, b) => a.h.localeCompare(b.h)); if (!vs.length) return null;
+  if (max != null) { const c = vs.filter(t => escMin(t.h) + (du ? du.mx : 0) <= max); return c.length ? c[c.length - 1] : null; } return vs[0]; }
 function escEscAuto(dias) {   /* onde uma saída começa noutra cidade, entra o escoteiro antes dela */
   let n = 0; (dias || escDias()).forEach(iso => escMots().forEach(m => { const its = escItens(m.id, iso); for (let i = 0; i + 1 < its.length; i++) { const a = its[i], b = its[i + 1]; if (!a.para || !b.de || a.para === b.de) continue; const du = escDurDe(a.para, b.de); if (!du) continue;
-        const cheg = escMin(a.h) + (a.dur ? a.dur.mx : 0), h = Math.max(cheg, Math.floor((escMin(b.h) - du.mx - 10) / 5) * 5); n += escEscPor(m.id, iso, escHM(h), a.para, b.de); } })); return n; }
+        const cheg = escMin(a.h) + (a.dur ? a.dur.mx : 0), h = Math.max(cheg, Math.floor((escMin(b.h) - du.mx - 10) / 5) * 5); const pt = escEscAcha(iso, a.para, b.de, escMin(a.h) + (a.dur ? a.dur.mn : 0), escMin(b.h)); n += pt ? escEscPor(m.id, iso, pt.h, a.para, b.de, pt.lin) : escEscPor(m.id, iso, escHM(h), a.para, b.de); } })); return n; }
 /* ---- Sugerir pelo modelo ---- */
 function escModAplicar(refazer, comCarros, comEsc) {
   const M = escMod(), fila = escFilaMod(), d = escD(), dias = escDias(), P = escPeriodos(), val = new Set(escMots().map(m => m.id)), R = { nm: 0, nf: 0, ne: 0, nc: 0, pul: 0, fal: [] };
@@ -68778,7 +68781,8 @@ function escModAplicar(refazer, comCarros, comEsc) {
         if (comEsc && !((d.e[iso] || {})[id] || []).length) { const casa = (seq.map(x => x.t).filter(Boolean).map(t => t.de === "Macaé" ? t.para : t.de).find(c => c && c !== "Macaé")) || "Conceição de Macabu", du = escDurDe(casa, "Macaé");
           if (du) seq.forEach((x, j) => { if (!x.it.esc) return; const prox = seq[j + 1] && seq[j + 1].t, ant = seq[j - 1] && seq[j - 1].t, de = x.it.s === "I" ? casa : "Macaé", para = x.it.s === "I" ? "Macaé" : casa; let h = null;
             if (prox) h = Math.floor((escMin(prox.h) - du.mx - 10) / 5) * 5; else if (ant) { const da = escDurDe(ant.fret ? "Fretamento" : ant.de, ant.para); h = Math.ceil((escMin(ant.h) + (da ? da.mx : du.mx)) / 5) * 5; }
-            if (h != null) R.ne += escEscPor(id, iso, escHM(h), de, para); }); } }); }); });
+            const da0 = ant ? escDurDe(ant.fret ? "Fretamento" : ant.de, ant.para) : null, pt = escEscAcha(iso, de, para, ant ? escMin(ant.h) + (da0 ? da0.mn : 0) : 0, prox ? escMin(prox.h) : null);
+            if (pt) R.ne += escEscPor(id, iso, pt.h, de, para, pt.lin); else if (h != null) R.ne += escEscPor(id, iso, escHM(h), de, para); }); } }); }); });
   d.fila = fila.slice(); d.fixo = fila.filter((x, k) => x && M[k].fixo);
   if (comEsc) R.ne += escEscAuto(dias);
   if (comCarros) { const cars = escVeics(), cs = new Set(cars.map(c => c.n)); dias.forEach(iso => escViagens(iso).slice().sort((a, b) => a.h.localeCompare(b.h)).forEach(t => { const a = escAl(iso, t.k, true); if (!a.m || (a.v && cs.has(String(a.v)) && !escMan(String(a.v), iso))) return; let best = null; cars.forEach(c => { const r = escTesteC(c.n, iso, t.k); if (r.c > 1) return; if (!best || r.p < best.p) best = { n: c.n, p: r.p }; }); if (best) { a.v = best.n; R.nc++; } })); }
@@ -68801,7 +68805,7 @@ function escModAplicar(refazer, comCarros, comEsc) {
 /* ---- Escala Vigente no formato da planilha ---- */
 function escIvHtml(its, ed) {   /* Ida e Volta em duas colunas, uma viagem de ida com a sua volta na mesma linha */
   const rows = []; its.forEach(x => { const t = x.esc ? null : x.x, ida = x.esc ? x.para === "Macaé" : t.fret ? t.de !== "Macaé" : t.para === "Macaé";
-    const p = x.esc ? `<span class="esc-sp es" title="${esc(`Escoteiro · ${x.de} → ${x.para}`)}">Escoteiro ${esc(x.h)}</span>` : `<span class="esc-sp ${t.fret ? "fr" : ida ? "ida" : "vol"}" data-k="${esc(t.k)}"${ed ? ' draggable="true"' : ""} title="${esc(`${x.h} · ${t.fret ? "Fretamento de " + t.de : `${t.de} → ${t.para}`}${t.fret ? "" : " · " + t.lin}`)}">${escLtTag(t)}${esc(x.h)}</span>`;
+    const p = x.esc ? `<span class="esc-sp es" title="${esc(`Escoteiro · ${x.de} → ${x.para}${x.l ? " · vai na " + x.l + " das " + x.h : ""}`)}">${x.l ? escLtTag({ lin: x.l }) : ""}Escoteiro ${esc(x.h)}</span>` : `<span class="esc-sp ${t.fret ? "fr" : ida ? "ida" : "vol"}" data-k="${esc(t.k)}"${ed ? ' draggable="true"' : ""} title="${esc(`${x.h} · ${t.fret ? "Fretamento de " + t.de : `${t.de} → ${t.para}`}${t.fret ? "" : " · " + t.lin}`)}">${escLtTag(t)}${esc(x.h)}</span>`;
     if (ida) rows.push([p, ""]); else if (rows.length && !rows[rows.length - 1][1]) rows[rows.length - 1][1] = p; else rows.push(["", p]); });
   return `<div class="esc-iv">${rows.map(r => `<div>${r[0]}</div><div>${r[1]}</div>`).join("")}</div>`; }
 function escDifTxt(id, r, dias) { if (!r.dif.length) return ""; const vazio = r.dif.every(iso => !escItens(id, iso).length && !escSt(id, iso)), lk = r.dif.map(iso => `<u data-pdia="${esc(id)}|${iso}" role="button" title="Abrir o Quadro deste dia">${esc(escDiaRot(iso))}</u>`).join(", ");
@@ -68815,16 +68819,16 @@ escPerHtml = function () {
   let falta = `<div class="esc-ec ti fa"><b>Faltam Alocar</b><small>${ed ? "Arraste para o Motorista" : "Sem Motorista"}</small></div>`;
   P.forEach((p, i) => { const g = new Map(); p.dias.forEach(iso => escDoMot(ESC_SEM, iso).forEach(x => { const o = g.get(x.k) || { x, n: 0 }; o.n++; g.set(x.k, o); })); const L = [...g.values()].sort((a, b) => a.x.h.localeCompare(b.x.h)); L.forEach(o => { o.tot = p.dias.filter(iso => escViagens(iso).some(t => t.k === o.x.k)).length; }); const parc = L.filter(o => o.n < o.tot);
     const com = p.dias.filter(iso => escDoMot(ESC_SEM, iso).length < escViagens(iso).length), so = p.dias.length > 1 && com.length === 1 && parc.length ? com[0] : "", nMais = parc.length ? [...parc.reduce((m, o) => m.set(o.n, (m.get(o.n) || 0) + 1), new Map()).entries()].sort((a, b) => b[1] - a[1])[0][0] : 0;
-    const pill = o => `<span class="esc-sp ${o.x.fret ? "fr" : o.x.para === "Macaé" ? "ida" : "vol"}${o.n < o.tot ? " pc" : ""}" data-k="${esc(o.x.k)}"${ed ? ' draggable="true"' : ""} title="${esc(`${o.x.h} · ${o.x.fret ? "Fretamento de " + o.x.de : `${o.x.de} → ${o.x.para}`}${o.x.fret ? "" : " · " + o.x.lin} · sem motorista em ${o.n} de ${o.tot} dia(s) em que a saída existe`)}">${esc(o.x.h)}${o.n < o.tot && o.n !== nMais ? `<em class="pd">${o.n}d</em>` : ""}</span>`;
+    const pill = o => `<span class="esc-sp ${o.x.fret ? "fr" : o.x.para === "Macaé" ? "ida" : "vol"}${o.n < o.tot ? " pc" : ""}" data-k="${esc(o.x.k)}"${ed ? ' draggable="true"' : ""} title="${esc(`${o.x.h} · ${o.x.fret ? "Fretamento de " + o.x.de : `${o.x.de} → ${o.x.para}`}${o.x.fret ? "" : " · " + o.x.lin} · sem motorista em ${o.n} de ${o.tot} dia(s) em que a saída existe`)}">${escLtTag(o.x)}${esc(o.x.h)}${o.n < o.tot && o.n !== nMais ? `<em class="pd">${o.n}d</em>` : ""}</span>`;
     const grupos = new Map(); L.forEach(o => { const k = o.x.fret ? "~" + escFretN(o.x) : escLinN(o.x); if (!grupos.has(k)) grupos.set(k, { x: o.x, i: [], v: [] }); const ida = o.x.fret ? o.x.de !== "Macaé" : o.x.para === "Macaé"; grupos.get(k)[ida ? "i" : "v"].push(o); });
-    const linhas = [...grupos.entries()].sort((a, b) => a[0].localeCompare(b[0], "pt-BR", { numeric: true })).map(([k, G]) => `<div class="esc-fg"><div class="tg">${escLtTag(G.x)}</div><div>${G.i.map(pill).join("")}</div><div>${G.v.map(pill).join("")}</div></div>`).join("");
+    const linhas = [...grupos.entries()].sort((a, b) => a[0].localeCompare(b[0], "pt-BR", { numeric: true })).map(([k, G]) => `<div class="esc-fg"><div>${G.i.map(pill).join("")}</div><div>${G.v.map(pill).join("")}</div></div>`).join("");
     falta += `<div class="esc-ec fa${L.length ? "" : " ok"}" data-per="|${p.dias[0]}" data-col="${i}">${L.length ? linhas + (parc.length ? `<small class="df">${so ? `Só ${esc(escDiaRot(so))} está alocado: os horários tracejados faltam nos outros ${p.dias.length - 1} dias.` : `Tracejado: alocado em parte dos dias; falta em ${nMais} de ${p.dias.length}.`}</small>${so && ed && ESC_PK[p.q] === "ss" ? `<button type="button" class="btn sm" data-rep onclick="event.stopPropagation(); ESC.dia = ${escDias().indexOf(so)}; escRepetirDia()">Repetir ${esc(escDiaRot(so))} nos Outros Dias</button>` : ""}` : "") : "Tudo Alocado"}</div>${i === 0 ? `<div class="esc-ec jr fa">${L.length ? `<b>${L.length}</b>${L.length === 1 ? "Horário" : "Horários"}` : "—"}</div>` : ""}`; });
   const fila0 = M.length ? null : escFila(), fixo = (d.fixo || []).map(String);
   const linha = (id, etq, cls, idx) => { const m = mots.find(x => x.id === id), folgas = id ? escDias().filter(iso => escSt(id, iso) === "F").map(iso => escDiaRot(iso)) : [];
     const topo = idx != null && ed ? `<select class="lanc-in lanc-sel esc-fs" aria-label="Motorista da Escala ${esc(etq.replace(/^Escala /, ""))}" onchange="escFilaSet(${idx}, this.value)"><option value="">Sem Motorista</option>${mots.map(x => `<option value="${esc(x.id)}" ${x.id === id ? "selected" : ""}>${esc(x.nome)}</option>`).join("")}</select>` : `<b title="${esc(m ? m.nome : "")}">${esc(m ? m.nome : "Sem Motorista")}</b>`;
     const nm = `<div class="esc-ec nm">${topo}${etq ? `<em class="esc-fl${cls}">${esc(etq)}</em>` : ""}<small>${id ? (folgas.length ? "Folga: " + esc(folgas.join(", ")) : "Sem Folga Marcada") : "Escolha o Motorista"}</small></div>`;
     if (!id) return nm + P.map((p, i) => `<div class="esc-ec di vg">Escala sem Motorista</div>${i === 0 ? `<div class="esc-ec jr">—</div>` : ""}`).join("");
-    return nm + P.map((p, i) => { const r = escPerDe(id, p.dias), st = escSt(id, r.ref), j = escJornada(id, r.ref), dif = escDifTxt(id, r, p.dias), at = `data-per="${esc(id)}|${r.ref}" data-col="${i}" role="button" tabindex="0" onclick="escPerSel(${jsArg(id).replace(/"/g, "&quot;")}, '${r.ref}')"`;
+    return nm + P.map((p, i) => { const r = escPerDe(id, p.dias), st = escSt(id, r.ref), j = escJornada(id, r.ref), dif = escDifTxt(id, r, p.dias) + (idx != null ? escModNota(idx, p, id, r.ref) : ""), at = `data-per="${esc(id)}|${r.ref}" data-col="${i}" role="button" tabindex="0" onclick="escPerSel(${jsArg(id).replace(/"/g, "&quot;")}, '${r.ref}')"`;
       const jr = i === 0 ? `<div class="esc-ec jr">${j && j.sai != null ? `<b>${esc(escHM(j.ent))} às ${esc(escHM(j.sai))}</b>${j.ef != null ? "Efetivo " + esc(escHh(j.ef)) : ""}` : j ? `<b>${esc(escHM(j.ent))}</b>Saída a Calcular` : "—"}</div>` : "";
       let cel; if (j) cel = `<div class="esc-ec bt${escAlCls(j.al)}" ${at}>${escIvHtml(j.it, ed)}${j.al.length ? `<small class="esc-pal" data-pal="${esc(id)}|${r.ref}" role="button">${j.al.length} ${j.al.length === 1 ? "alerta" : "alertas"} · ver</small>` : ""}${dif}</div>`;
       else if (st.charAt(0) === "X") cel = `<div class="esc-ec fo" data-per="${esc(id)}|${r.ref}" data-col="${i}">${esc(st.slice(2) || "Afastado")}${dif}</div>`;
@@ -68849,7 +68853,7 @@ escPerHtml = function () {
 .esc-eg.pl{min-width:1320px}.esc-eg.pl .esc-eh{display:flex;flex-direction:column;gap:3px;justify-content:center}.esc-ivh{display:grid;grid-template-columns:1fr 1fr;font-size:10.5px;font-weight:700;letter-spacing:.03em;color:#c9d3e6;text-transform:none}
 .esc-iv{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;width:100%}.esc-iv>div{display:flex;justify-content:center;align-items:center;min-height:26px;min-width:0}.esc-iv>div:nth-child(odd){border-right:1px dashed #d5d9df;padding-right:8px}
 .esc-eg.pl .esc-ec.bt{flex-direction:column;gap:5px;justify-content:center}.esc-eg.pl .esc-sp{white-space:nowrap}
-.esc-fg{display:grid;grid-template-columns:54px 1fr 1fr;gap:6px;width:100%;align-items:start;padding:4px 0;border-bottom:1px dashed #eebdb8}.esc-fg:last-of-type{border-bottom:0}.esc-fg>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;align-items:center;min-width:0}.esc-fg .tg{padding-top:3px}.esc-fg .esc-lt{margin:0;font-size:11px}
+.esc-fg{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%;align-items:start;padding:4px 0;border-bottom:1px dashed #eebdb8}.esc-fg:last-of-type{border-bottom:0}.esc-fg>div{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;align-items:center;min-width:0}.esc-fg .tg{padding-top:3px}.esc-fg .esc-lt{margin:0;font-size:11px}
 .esc-ec.fa{flex-direction:column;gap:2px;justify-content:flex-start}.esc-ec.fa.ok{justify-content:center}.esc-sp.pc{border-style:dashed;opacity:.82}.esc-ec.fa .df{color:#8f1f17;font-weight:700;margin-top:6px}.esc-ec.fa [data-rep]{margin-top:6px}
 .esc-ec .df u{cursor:pointer;font-weight:800}.esc-ec.vg{color:var(--muted);font-size:12.5px;font-weight:700}
 .esc-fs{width:100%;min-width:0;height:32px;padding:2px 26px 2px 8px;font-size:13px;font-weight:800;color:var(--navy);text-align:center;text-align-last:center}
@@ -68942,7 +68946,7 @@ window.escEscOpc = () => { const s = ESC.sel, tr = document.querySelector("#moda
 window.escEscAdd = async () => { const s = ESC.sel; if (!s || s.r === ESC_SEM || !escEdita()) return; const L = ["Macaé → Conceição de Macabu", "Conceição de Macabu → Macaé", "Macaé → Santa Maria Madalena", "Santa Maria Madalena → Macaé", "Conceição de Macabu → Santa Maria Madalena", "Santa Maria Madalena → Conceição de Macabu"], cx = escEscCtx(s.r, s.d), ini = cx && cx.t && L.includes(cx.t) ? cx.t : cx && cx.de ? L.find(x => x.indexOf(cx.de + " →") === 0) || L[0] : L[0];
   const p = erpConfirmar({ titulo: "Adicionar Escoteiro", sim: "Adicionar", html: `<p>Deslocamento sem passageiros de ${esc(escMotNome(s.r))} em ${esc(escDiaRot(s.d))}. Escolha um horário do Painel de Horários (de qualquer linha do trajeto) ou digite outro.</p><div class="form-grid"><div class="field full"><label>Trajeto</label><select class="lanc-in lanc-sel" data-cf="t" onchange="escEscOpc()">${L.map(x => `<option ${x === ini ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></div><div class="field"><label>Horário do Painel</label><select class="lanc-in lanc-sel" data-cf="hs"></select></div><div class="field"><label>Outro Horário</label><input class="lanc-in" type="time" data-cf="h"></div></div>`,
     validar: c => /^\d\d:\d\d$/.test(c.hs || "") || /^\d\d:\d\d$/.test(c.h || "") ? "" : "Escolha um horário do Painel ou digite outro." });
-  escEscOpc(); const v = await p; if (!v || typeof v !== "object") return; const h = /^\d\d:\d\d$/.test(v.h || "") ? v.h : v.hs, d = escD(); if (!d.e[s.d]) d.e[s.d] = {}; (d.e[s.d][s.r] = d.e[s.d][s.r] || []).push({ h, t: v.t }); await escGravar(`escoteiro de ${escMotNome(s.r)} em ${fmtDate(s.d)} às ${h} (${v.t})`); paintGar(); };
+  escEscOpc(); const v = await p; if (!v || typeof v !== "object") return; const h = /^\d\d:\d\d$/.test(v.h || "") ? v.h : v.hs, d = escD(); if (!d.e[s.d]) d.e[s.d] = {}; const tv = /^\d\d:\d\d$/.test(v.h || "") ? null : escViagens(s.d).find(t => !t.fret && t.h === h && `${t.de} → ${t.para}` === v.t); (d.e[s.d][s.r] = d.e[s.d][s.r] || []).push(tv ? { h, t: v.t, l: tv.lin } : { h, t: v.t }); await escGravar(`escoteiro de ${escMotNome(s.r)} em ${fmtDate(s.d)} às ${h} (${v.t})`); paintGar(); };
 function escModDeExcel(tsv) {   /* a planilha de rotação copiada do Excel (células separadas por tabulação) vira o texto do modelo */
   const rows = String(tsv || "").replace(/\r/g, "").split("\n").map(l => l.split("\t").map(c => c.replace(/^"|"$/g, "").replace(/\s+/g, " ").trim())), out = [], avis = [];
   let cols = null, fixo = false, mad = false, cur = null;
@@ -68967,6 +68971,54 @@ window.escModColar = (ev, el) => { const t = (ev.clipboardData || window.clipboa
     if (!escMod().length) { const v = await erpConfirmar({ titulo: "Sugerir a Escala", sim: "Continuar", html: `<p><b>O Modelo de Rotação ainda não foi gravado.</b> Sem ele, a sugestão é um encaixe automático: preenche as saídas com quem cabe, mas não segue as escalas A, B, C… da planilha, e pode deixar motorista sem escala.</p><div class="form-grid"><div class="field full"><label>Como Sugerir</label><select class="lanc-in lanc-sel" data-cf="c"><option value="mod">Gravar o Modelo de Rotação (Colar a Planilha) e Sugerir por Ele</option><option value="enc">Encaixe Automático, sem a Planilha</option></select></div></div>` }); if (!v || typeof v !== "object") return; if (v.c !== "enc") return window.escModAbrir(); return escEncDlg("1"); }
     const c0 = erpConfirmar, rasc = escSitRot()[1] === "st-pendente"; erpConfirmar = function (o) { erpConfirmar = c0; if (o && o.titulo === "Sugerir a Escala" && rasc) o = Object.assign({}, o, { html: o.html.replace(`<option value="0">Manter e Preencher Só o Que Falta</option><option value="1">Refazer a Semana pelo Modelo</option>`, `<option value="1">Refazer a Semana pelo Modelo</option><option value="0">Manter e Preencher Só o Que Falta</option>`) }); return c0(o); };
     try { return await s0(); } finally { if (erpConfirmar !== c0) erpConfirmar = c0; } }; }
+/* =====================================================================
+   v0.14.248 (Rafael, 14/12 15:01) · Escala: modelo da planilha já vem no sistema; conferência recolhida; escoteiro
+   com a linha; o que do modelo não casou aparece na célula
+   1. "Não é a intenção fazer em Excel e subir": o Modelo de Rotação padrão é a planilha de rotação de dezembro de
+      2026, transcrita abaixo a pedido do Rafael (são horários de linha, não dados de pessoas). Continua editável em
+      Modelo de Rotação; gravar ali substitui o padrão.
+   2. Incoerências e pontos fora do regime ficam numa linha só, recolhida ("Conferir: 24 · 21 · Mostrar").
+   3. O escoteiro passa a ser um horário do Painel (o transbordo), com a linha escrita.
+   4. Em Faltam Alocar, a etiqueta da linha vai dentro de cada horário.
+   5. Legenda da faixa listrada (intervalo) na linha do tempo.
+   6. Quando o modelo pede um horário que o Painel não tem, ou que está com outro motorista, a célula diz qual.
+   ===================================================================== */
+const ESC_MOD0 = `A | SEG-SEX: 04:50 I, 06:15 V, 07:30 I, 12:15 V | SAB: 04:50 I, 06:15 V, 10:00 I, 12:15 V | DOM: FOLGA
+B | SEG-SEX: 05:15 I, 07:15 V, 08:45 I, 16:30 V | SAB: FOLGA | DOM: 04:50 I, 08:30 V, 10:00 I, 12:15 V
+C | SEG-SEX: 05:20 I, 08:30 V, 10:00 I, 16:45 V | SAB: 14:00 I, 16:00 V, 17:30 I, 19:45 V | DOM: FOLGA
+D | SEG-SEX: 05:30 I, ESC V, ESC I, 17:00 V | SAB: FOLGA | DOM: 05:50 I, 10:00 V, 13:00 I, 16:00 V
+E | SEG-SEX: 05:35 I 1001 F, 14:00 V, ESC I, 17:50 V | SAB: FOLGA | DOM: 14:00 V, 17:25 I, 19:45 V
+F | SEG-SEX: 05:50 I, 11:30 V, ESC I, 17:30 V 1001 | SAB: FOLGA | DOM: 06:45 I, 15:00 I, 17:50 V
+G | SEG-SEX: 06:00 I, ESC V, 12:00 I, 16:00 V | SAB: 06:10 I, 08:30 V, 12:00 I, 14:00 V | DOM: FOLGA
+H | SEG-SEX: 06:10 I, ESC V, 14:30 I, 17:15 V 1001 | SAB: DISPONIVEL | DOM: DISPONIVEL
+I | SEG-SEX: 06:15 I, 15:10 V, 16:30 I, 18:30 V | SAB: DISPONIVEL | DOM: DISPONIVEL
+J | SEG-SEX: 07:00 I, 10:00 V, 17:30 I, 19:45 V | SAB: 07:00 I, 10:00 V, 15:00 I, 17:00 V | DOM: FOLGA
+L | SEG-SEX: 15:30 I, 17:30 V, 19:00 I, 21:00 V | SAB: 08:45 I, 11:30 V, ESC I, 18:10 V | DOM: FOLGA
+M | SEG-SEX: 04:30 I, 11:30 V | SAB: DISPONIVEL | DOM: DISPONIVEL
+N FIXO | SEG-SEX: 06:30 I 2000, 08:30 V 2000, 15:30 I 2000, 16:00 V 2000 | SAB: 06:30 I 2000, 15:30 V 2000, 15:30 I 2000, 16:00 V 2000 | DOM: 15:30 I 2000, 19:00 V 2000`;
+function escModCands(it, iso) { const c = escViagens(iso).filter(t => t.h === it.h), dir = t => it.s === "I" ? t.para === "Macaé" : t.de === "Macaé"; return c.filter(t => !t.fret && dir(t)).concat(c.filter(t => t.fret)); }
+function escModNota(i, p, id, iso) {   /* o que a escala do modelo pede neste período e a semana não tem */
+  const sc = escMod()[i], k = ESC_PK[p.q]; if (!sc || !id || sc.f[k] || escSt(id, iso).charAt(0) === "X") return ""; const falta = [], outro = [];
+  sc.p[k].forEach(it => { if (it.esc) return; const c = escModCands(it, iso), rot = `${it.h} ${it.s === "I" ? "Ida" : "Volta"}`; if (!c.length) { falta.push(rot); return; } if (c.some(t => String(escOk(iso, t).m || "") === id)) return; const m = escOk(iso, c[0]).m; outro.push(`${rot} (${m ? escNomeCurto(escMotNome(m)) : "sem motorista"})`); });
+  return (falta.length ? `<small class="df mn">O modelo pede e o Painel de Horários não tem: ${esc(falta.join(", "))}</small>` : "") + (outro.length ? `<small class="df mn">O modelo pede e está com outro: ${esc(outro.join(", "))}</small>` : ""); }
+/* o escoteiro leva a linha em que vai */
+{ const i0 = escItens; escItens = function (id, iso) { const l = i0.apply(this, arguments), e = id === ESC_SEM ? [] : ((escD().e[iso] || {})[id] || []); l.forEach(x => { if (x.esc && e[x.i] && e[x.i].l) x.l = e[x.i].l; }); return l; }; }
+{ const d0 = escDetHtml; escDetHtml = function () { const h = d0.apply(this, arguments), s = ESC.sel; if (!s || s.t !== "mot" || s.k) return h; const t = document.createElement("template"); t.innerHTML = h; const j = escJornada(s.r, s.d); if (!j) return h;
+    [...t.content.querySelectorAll("table.esc-tb tbody tr")].forEach((tr, i) => { const x = j.it[i]; if (x && x.esc && x.l && tr.children[2]) tr.children[2].textContent = x.l; }); return t.innerHTML; }; window.escDetHtml = escDetHtml; }
+/* legenda da faixa listrada */
+{ const l0 = escLtLgd; escLtLgd = function () { const h = l0.apply(this, arguments); return escGrp() === "mon" ? h.replace(/<\/div>\s*$/, `<span><i class="esc-ivl"></i>Faixa Listrada: Parada de ${Number(escParD().intMin) || 60} min ou Mais (Intervalo)</span></div>`) : h; }; }
+/* ---- conferência recolhida ---- */
+function escCfAberto() { if (ESC._cf != null) return ESC._cf; try { return localStorage.getItem("esc.cf") === "1"; } catch (e) { return false; } }
+window.escCfSet = a => { ESC._cf = !!a; try { localStorage.setItem("esc.cf", a ? "1" : "0"); } catch (e) {} };
+{ const c0 = escCorpoHtml; escCorpoHtml = function () { const h = c0.apply(this, arguments); if (ESC.erro || !ESC.ready || !["mot", "vei", "cob"].includes(ESC.tab)) return h; try { const t = document.createElement("template"); t.innerHTML = h; const inc = t.content.querySelector(".esc-inc"), rg = t.content.querySelector(".esc-rgm"); if (!inc && !rg) return h;
+      const ni = ESC._incN || 0, nr = rg ? rg.querySelectorAll(".g2").length : 0, d = document.createElement("details"); d.className = "esc-cf"; if (escCfAberto()) d.setAttribute("open", ""); d.setAttribute("ontoggle", "escCfSet(this.open)");
+      d.innerHTML = `<summary><b>Conferir</b><span>${ni} Incoerência(s) no Planejamento · ${nr} Ponto(s) Fora do Regime</span><u></u></summary>`; (inc || rg).insertAdjacentElement("beforebegin", d); if (inc) d.appendChild(inc); if (rg) d.appendChild(rg); return t.innerHTML; } catch (e) { console.error(e); return h; } }; window.escCorpoHtml = escCorpoHtml; }
+{ const st = document.createElement("style"); st.textContent = `
+.esc-cf{margin:0 0 12px;text-align:center}.esc-cf>summary{list-style:none;cursor:pointer;display:flex;gap:6px 14px;align-items:center;justify-content:center;flex-wrap:wrap;border:1px solid #eba39c;background:#fff6f5;color:#8f1f17;border-radius:8px;padding:8px 14px;font-size:13px}.esc-cf>summary::-webkit-details-marker{display:none}.esc-cf>summary b{font-weight:800}.esc-cf>summary span{font-weight:700;white-space:nowrap}.esc-cf>summary u{text-decoration:underline;font-weight:800}.esc-cf>summary u::after{content:"Mostrar"}.esc-cf[open]>summary u::after{content:"Ocultar"}.esc-cf[open]>summary{margin-bottom:10px}
+.esc-ec .df.mn{color:#8f1f17;font-weight:700}
+.esc-ivl{display:inline-block;width:22px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:6px;background:repeating-linear-gradient(135deg,#e6e8ec 0 4px,#f6f7f9 4px 8px);border:1px solid #d5d9df}
+.esc-sp.es .esc-lt,.esc-ec.fa .esc-sp .esc-lt{margin-right:5px}
+`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -69338,6 +69390,7 @@ CONFIG.version = "v0.14.244";   /* Escala: Construção da Escala em passos, Gir
 CONFIG.version = "v0.14.245";   /* Escala Vigente no formato da planilha (rotação, Ida e Volta), Modelo de Rotação, Sugerir pelo modelo com folgas e escoteiros, Quadro do Dia sem rolagem lateral */
 CONFIG.version = "v0.14.246";
 CONFIG.version = "v0.14.247";   /* Sugerir igual à planilha: o Modelo de Rotação aceita a planilha colada do Excel; sem modelo, a tela e o Sugerir avisam; sem letra de escala sem modelo */
+CONFIG.version = "v0.14.248";   /* Escala: modelo da planilha já vem no sistema, conferência recolhida, escoteiro com a linha do Painel, o que do modelo não casou aparece na célula */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

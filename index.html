@@ -68830,7 +68830,7 @@ escPerHtml = function () {
     const nm = `<div class="esc-ec nm">${topo}${etq ? `<em class="esc-fl${cls}">${esc(etq)}</em>` : ""}<small>${id ? (folgas.length ? "Folga: " + esc(folgas.join(", ")) : "Sem Folga Marcada") : "Rota sem Motorista"}</small>${troca}</div>`;
     if (!id) return nm + P.map((p, i) => `<div class="esc-ec di vg">Rota sem Motorista</div>${i === 0 ? `<div class="esc-ec jr">—</div>` : ""}`).join("");
     return nm + P.map((p, i) => { const r = escPerDe(id, p.dias), st = escSt(id, r.ref), j = escJornada(id, r.ref), X = escPerExtras(id, r), dif = (X.resto ? escDifTxt(id, r, p.dias) : "") + (idx != null ? escModNota(idx, p, id, r.ref) : ""), at = `data-per="${esc(id)}|${r.ref}" data-col="${i}" role="button" tabindex="0" onclick="escPerSel(${jsArg(id).replace(/"/g, "&quot;")}, '${r.ref}')"`;
-      const jr = i === 0 ? `<div class="esc-ec jr">${j && j.sai != null ? `<b>${esc(escHM(j.ent))} às ${esc(escHM(j.sai))}</b>${j.ef != null ? "Efetivo " + esc(escHh(j.ef)) : ""}` : j ? `<b>${esc(escHM(j.ent))}</b>Saída a Calcular` : "—"}</div>` : "";
+      const jr = i === 0 ? `<div class="esc-ec jr">${j && j.sai != null ? `<b>${esc(escHM(j.ent))} às ${esc(escHM(j.sai))}</b>${j.ef != null ? "Efetivo " + esc(escHh(j.ef)) : ""}` : j ? `<b>${esc(escHM(j.ent))}</b>Saída a Calcular` : "—"}${escSemTxt(id)}</div>` : "";
       let cel; if (j || X.ex.length) cel = `<div class="esc-ec bt${j ? escAlCls(j.al) : ""}" ${at}>${escIvHtml(j ? j.it : [], ed, X.ex)}${j && j.al.length ? `<small class="esc-pal" data-pal="${esc(id)}|${r.ref}" role="button">${j.al.length} ${j.al.length === 1 ? "alerta" : "alertas"} · ver</small>` : ""}${dif}</div>`;
       else if (st.charAt(0) === "X") cel = `<div class="esc-ec fo" data-per="${esc(id)}|${r.ref}" data-col="${i}">${esc(st.slice(2) || "Afastado")}${dif}</div>`;
       else cel = `<div class="esc-ec ${st === "F" ? "fo" : "di"}" ${at}>${st === "F" ? "Folga" : "Livre"}${dif}</div>`;
@@ -69455,11 +69455,18 @@ window.escEscMot = async (i, para) => { const s = ESC.sel; if (!s || !escEdita()
    Dois alertas novos na jornada ("só trabalham uma viagem e podem ir para casa?"; "evitar janelas de espera como a do
    Gilvan, parado o dia inteiro"): o dia que termina em Macaé tendo começado em outro lugar (falta a volta ou o Escoteiro)
    e a espera de mais de 4 h entre a chegada prevista e a saída seguinte.
+   Coluna Jornada da Escala Vigente ("só vejo a escala de segunda a sexta e não o total da semana"): mostra também
+   "Xh na Semana · N Dias", a soma do efetivo de todos os dias trabalhados, em vermelho acima do limite de horas do regime.
    ===================================================================== */
 { const p0 = escPerHtml; escPerHtml = function () { const h = p0.apply(this, arguments); try { const fx = (escD().fixo || []).map(String); if (!fx.length) return h; const t = document.createElement("template"); t.innerHTML = h;
     t.content.querySelectorAll(".esc-eg .esc-ec.nm").forEach(nm => { let c = nm.nextElementSibling; while (c && !c.dataset.per && !c.classList.contains("nm")) c = c.nextElementSibling; const id = c && c.dataset.per ? c.dataset.per.split("|")[0] : ""; const fl = nm.querySelector(".esc-fl");
       if (id && fx.includes(id) && fl && !/^Turno/.test(fl.textContent) && !/Fixo/.test(fl.textContent)) { fl.textContent += " · Fixo"; fl.classList.add("fx"); fl.title = "Fixo na rota: não gira ao Avançar ou Voltar a Rotação"; } });
     return t.innerHTML; } catch (e) { return h; } }; window.escPerHtml = escPerHtml; }
+function escSemTxt(id) {   /* total da semana na coluna Jornada (a linha de cima é a jornada do dia de referência do período) */
+  let ef = 0, n = 0, falta = false; escDias().forEach(iso => { if (escSt(id, iso).charAt(0) === "X") return; const j = escJornada(id, iso); if (!j) return; n++; if (j.ef != null) ef += j.ef; else falta = true; });
+  if (!n) return ""; const lim = Number(escReg().horas) || 0, fora = lim > 0 && ef > lim * 60;
+  return `<small class="esc-sem${fora ? " fora" : ""}" title="${esc(fora ? `Acima de ${lim} h na semana (Parâmetros da Escala)` : "Soma do trabalho efetivo dos dias da semana")}">${esc(escHh(ef))}${falta ? "+" : ""} na Semana</small><small class="esc-sem d">${n} ${n === 1 ? "Dia" : "Dias"} de Trabalho</small>`; }
+{ const st = document.createElement("style"); st.textContent = ".esc-ec.jr .esc-sem{display:block;margin-top:4px;font-weight:700;color:var(--navy,#0F1E3A);white-space:nowrap}.esc-ec.jr .esc-sem.fora{color:#B42318}.esc-ec.jr .esc-sem.d{margin-top:0;font-weight:600;color:var(--muted,#5B6475)}@media (max-width:600px){.esc-cf>summary{flex-wrap:wrap}.esc-cf>summary>span{white-space:normal;min-width:0}}"; document.head.appendChild(st); }
 { const j0 = escJornada; escJornada = function (id, iso) { const j = j0.apply(this, arguments); if (!j || !j.it || !j.it.length) return j; const it = j.it, a = it[0], z = it[it.length - 1];   /* o dia termina longe de onde começou; espera longa parada */
     if (z.para === "Macaé" && a.de && a.de !== "Macaé") j.al.push({ g: 2, t: `Termina o dia em Macaé e começou em ${a.de}: falta a volta (ou o Escoteiro) para casa.` });
     for (let i = 0; i + 1 < it.length; i++) { const x = it[i], y = it[i + 1]; if (!x.dur) continue; const ch = escMin(x.h) + x.dur.md, w = escMin(y.h) - ch; if (w > 240) j.al.push({ g: 1, t: `Espera de ${escHh(w)} parado: chega por volta das ${escHM(ch)} e só sai de novo às ${y.h}.` }); }

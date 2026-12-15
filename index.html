@@ -66978,7 +66978,7 @@ function escDurDe(de, para) { const P = escParD(), k = escTrjK(de, para), a = Nu
 { const p0 = paintGar; paintGar = function () { ESC._vc = {}; const r = p0.apply(this, arguments); const body = $("garBody"); if (body && ESC.tab === "gar") gar2Ligar(body); return r; }; window.paintGar = paintGar; }
 /* ---- o dia de um motorista: saídas e escoteiros em ordem, jornada e alertas ---- */
 function escItens(id, iso) {
-  const d = escD(), t = escDoMot(id, iso).map(x => ({ h: x.h, de: x.fret ? "" : x.de, para: x.fret ? "" : x.para, fret: x.fret, k: x.k, lin: x.lin, dur: escDurViag(x), x }));
+  const d = escD(), t = escDoMot(id, iso).map(x => ({ h: x.h, de: x.de, para: x.fret ? escFretFim(x) : x.para, fret: x.fret, k: x.k, lin: x.lin, dur: escDurViag(x), x }));
   const es = id === ESC_SEM ? [] : ((d.e[iso] || {})[id] || []).map((e, i) => { const p = String(e.t || "").split(" → "); return { h: e.h, de: p[0] || "", para: p[1] || "", esc: 1, i, dur: escDurDe(p[0], p[1]) }; });
   return t.concat(es).sort((a, b) => a.h.localeCompare(b.h) || (a.esc ? 1 : 0) - (b.esc ? 1 : 0));
 }
@@ -66999,7 +66999,7 @@ function escJornada(id, iso) {
   return { it, ent, sai, ints, ef, al, semDur };
 }
 function escCarLog(n, iso) {
-  const t = escDoCar(n, iso).map(x => ({ h: x.h, de: x.fret ? "" : x.de, para: x.fret ? "" : x.para, dur: escDurViag(x) })), es = Object.values(escD().e[iso] || {}).reduce((a, l) => a.concat(l || []), []), al = [];
+  const t = escDoCar(n, iso).map(x => ({ h: x.h, de: x.de, para: x.fret ? escFretFim(x) : x.para, dur: escDurViag(x) })), es = Object.values(escD().e[iso] || {}).reduce((a, l) => a.concat(l || []), []), al = [];
   for (let i = 0; i + 1 < t.length; i++) { const a = t[i], b = t[i + 1]; escPar2(a, b, "O carro").forEach(x => { if (/falta o Escoteiro/.test(x.t) && es.some(e => e.t === `${a.para} → ${b.de}` && e.h >= a.h && e.h <= b.h)) return; al.push(x); }); }
   return al;
 }
@@ -67598,12 +67598,13 @@ window.escCopiarSemana = async () => {
     <div class="form-grid"><div class="field full"><label>Rodízio Nesta Semana</label><select class="lanc-in lanc-sel" data-cf="gira"><option value="0" ${G && G.gira ? "" : "selected"}>Manter: cada motorista repete a escala da semana anterior</option><option value="1" ${G && G.gira ? "selected" : ""}>Girar: cada motorista que não é fixo passa para a escala do seguinte</option></select></div></div>`, sim: "Copiar" });
   if (!v) return; const gira = v.gira === "1", fixo = Array.isArray(src.fixo) ? src.fixo.map(String) : [], dAnt = [0, 1, 2, 3, 4, 5, 6].map(i => escAdd(ant, i)), atual = escD();
   const prim = id => { for (let i = 0; i < 7; i++) { const hs = Object.entries((src.a || {})[dAnt[i]] || {}).filter(([k, a]) => String(a.m) === id).map(([k]) => k.split("|")[2] || "99:99").sort(); if (hs.length) return String(i) + hs[0]; } return "9"; };
-  const usados = escMots().map(m => m.id).filter(id => !fixo.includes(id)).filter(id => Object.values(src.a || {}).some(dia => Object.values(dia).some(a => String(a.m) === id)) || Object.values(src.s || {}).some(dia => dia[id] === "F")).sort((a, b) => prim(a).localeCompare(prim(b)) || escMotNome(a).localeCompare(escMotNome(b), "pt-BR"));
+  const M0 = escMod(), usados0 = escMots().map(m => m.id).filter(id => !fixo.includes(id)).filter(id => Object.values(src.a || {}).some(dia => Object.values(dia).some(a => String(a.m) === id)) || Object.values(src.s || {}).some(dia => dia[id] === "F")).sort((a, b) => prim(a).localeCompare(prim(b)) || escMotNome(a).localeCompare(escMotNome(b), "pt-BR"));
+  const usados = Array.isArray(src.fila) && M0.length && src.fila.length === M0.length ? src.fila.map((id, x) => id && !M0[x].fixo && mots.has(String(id)) ? String(id) : "").filter(Boolean) : usados0;   /* v0.14.258: com o Modelo de Rotação, gira na ordem das escalas (A, B, C…), como "Avançar a Rotação" */
   /* quem faz a primeira saída mais cedo (A) passa para a escala do seguinte (B): a escala de cada um vai para quem vem antes dele na ordem */
   const troca = id => { if (!gira || !id) return id ? String(id) : ""; const i = usados.indexOf(String(id)); return i < 0 ? String(id) : usados[(i - 1 + usados.length) % usados.length]; };
   const afast = (id, iso) => { const st = String((atual.s[iso] || {})[id] || ""); return st.charAt(0) === "X" ? st : escFerDe(id, iso, true) ? "X:Férias" : ""; };
-  const n = escVazio(); n.fixo = fixo.filter(id => mots.has(id)); n.man = Object.assign({}, atual.man); let pul = 0;
-  for (let i = 0; i < 7; i++) { const de = dAnt[i], para = escAdd(ESC.seg, i), val = new Set(escViagens(para).map(t => t.k));
+  const n = escVazio(); n.fixo = fixo.filter(id => mots.has(id)); n.man = Object.assign({}, atual.man); let pul = 0; if (Array.isArray(src.fila)) n.fila = src.fila.map(id => id ? troca(String(id)) : "");
+  for (let i = 0; i < 7; i++) { const para = escAdd(ESC.seg, i), de = escCopFonte(dAnt, para, i), val = new Set(escViagens(para).map(t => t.k));
     mots.forEach(id => { const st = afast(id, para); if (st) (n.s[para] = n.s[para] || {})[id] = st; });
     Object.entries((src.a || {})[de] || {}).forEach(([k, a]) => { if (!val.has(k) || !a) return; const t = troca(a.m), dentro = !!t && mots.has(t), m = dentro && !afast(t, para) ? t : "", c = a.v && cars.has(String(a.v)) && !escMan(String(a.v), para) ? String(a.v) : ""; if (dentro && !m) pul++; if (m || c) (n.a[para] = n.a[para] || {})[k] = { m, v: c }; });
     Object.entries((src.s || {})[de] || {}).forEach(([id, st]) => { const t = troca(id); if (st === "F" && mots.has(t) && !afast(t, para)) (n.s[para] = n.s[para] || {})[t] = "F"; });
@@ -68599,7 +68600,7 @@ function escLetra(i) { return i < 26 ? String.fromCharCode(65 + i) : String(i + 
 window.escGirar = async () => {
   if (!escEdita()) return; const fila = escFila(), G = escRodGira(), R = escRod(); if (fila.length < 2) { toast("O rodízio precisa de pelo menos dois motoristas com escala na semana (os fixos não giram)."); return; }
   const v = await erpConfirmar({ titulo: "Girar o Rodízio", sim: "Girar", html: `<p>Nesta semana, cada motorista que não é fixo passa para a escala seguinte, com os mesmos carros, folgas e escoteiros da escala que recebe.</p>
-    <p>${fila.map((id, i) => `<b>${esc(escNomeCurto(escMotNome(id)))}</b>: Escala ${escLetra(i)} → ${escLetra((i + 1) % fila.length)}`).join(" · ")}</p>
+    <p>${fila.map((id, i) => `<b>${esc(escNomeCurto(escMotNome(id)))}</b>: Rota ${escLetra(i)} → ${escLetra((i + 1) % fila.length)}`).join(" · ")}</p>
     <p class="sup">${G ? `Rodízio a cada ${R.dias} dias, contado de ${esc(fmtDate(G.ini))}: esta é a semana ${G.sem} de ${G.c}${G.gira ? ", a semana de girar" : ", ainda não é a semana de girar"}.` : "Para o sistema dizer quando girar, informe a data de início do rodízio em Parâmetros da Escala."} Quem está afastado ou de férias não recebe saída: ela fica em Faltam Alocar. O Desfazer volta ao que estava.</p>
     <div class="form-grid"><div class="field full"><label>Sentido</label><select class="lanc-in lanc-sel" data-cf="s"><option value="1">Avançar: A Passa para B, B para C…</option><option value="-1">Voltar: B Passa para A, C para B…</option></select></div></div>` });
   if (!v || typeof v !== "object") return; const s = v.s === "-1" ? -1 : 1, d = escD(), dias = escDias(), N = fila.length, novo = id => { const i = fila.indexOf(String(id)); return i < 0 ? String(id || "") : fila[(((i - s) % N) + N) % N]; };   /* a escala de cada um vai para quem vem antes (avançar) */
@@ -68658,7 +68659,7 @@ escPerMover = async function (k, de, para, col) {
     P.forEach((p, i) => { const g = new Map(); p.dias.forEach(iso => escDoMot(ESC_SEM, iso).forEach(x => { const o = g.get(x.k) || { x, n: 0 }; o.n++; g.set(x.k, o); })); const L = [...g.values()].sort((a, b) => a.x.h.localeCompare(b.x.h));
       falta += `<div class="esc-ec fa${L.length ? "" : " ok"}" data-per="|${p.dias[0]}" data-col="${i}">${L.length ? `<span class="esc-sq">${L.map(o => `<span class="esc-sp ${o.x.fret ? "fr" : o.x.para === "Macaé" ? "ida" : "vol"}" data-k="${esc(o.x.k)}"${ed ? ' draggable="true"' : ""} title="${esc(`${o.x.h} · ${o.x.fret ? "Fretamento de " + o.x.de : `${o.x.de} → ${o.x.para}`}${o.x.fret ? "" : " · " + o.x.lin} · sem motorista em ${o.n} de ${p.dias.length} dia(s)`)}">${escLtTag(o.x)}${esc(o.x.h)}${o.x.fret ? "" : o.x.para === "Macaé" ? " →" : " ←"}${o.n < p.dias.length ? `<em class="pd">${o.n}d</em>` : ""}</span>`).join("")}</span>` : "Tudo Alocado"}</div>${i === 0 ? `<div class="esc-ec jr fa">${L.length ? `<b>${L.length}</b>${L.length === 1 ? "Horário" : "Horários"}` : "—"}</div>` : ""}`; });
     const cab = [...eg.children].slice(0, P.length + 2); (cab[cab.length - 1] || eg.firstElementChild).insertAdjacentHTML("afterend", falta);
-    eg.querySelectorAll(".esc-ec.nm").forEach(n => { const nomeT = (n.querySelector("b") || {}).title || "", m = escMots().find(x => x.nome === nomeT); if (!m) return; const i = fila.indexOf(m.id); n.querySelector("b").insertAdjacentHTML("afterend", `<em class="esc-fl${fixo.includes(m.id) ? " fx" : ""}">${fixo.includes(m.id) ? "Fixo" : i >= 0 ? "Escala " + escLetra(i) : "Sem Escala"}</em>`); });
+    eg.querySelectorAll(".esc-ec.nm").forEach(n => { const nomeT = (n.querySelector("b") || {}).title || "", m = escMots().find(x => x.nome === nomeT); if (!m) return; const i = fila.indexOf(m.id); n.querySelector("b").insertAdjacentHTML("afterend", `<em class="esc-fl${fixo.includes(m.id) ? " fx" : ""}">${fixo.includes(m.id) ? "Fixo" : i >= 0 ? "Rota " + escLetra(i) : "Sem Rota"}</em>`); });
     const bt = t.content.querySelector(".esc-chips button"); if (bt && ed) bt.insertAdjacentHTML("beforebegin", `<button class="btn sm" onclick="escGirar()">Girar o Rodízio</button> `);
     return t.innerHTML; }; window.escPerHtml = escPerHtml; }
 { const st = document.createElement("style"); st.textContent = `
@@ -68744,12 +68745,12 @@ function escTrocaSemana(a, b) {   /* troca tudo o que é de um motorista com o o
     const E = d.e[iso] || {}, ea = E[a], eb = E[b]; if (a) delete E[a]; if (b) delete E[b]; if (b && ea) (d.e[iso] = E)[b] = ea; if (a && eb) (d.e[iso] = E)[a] = eb; }); }
 window.escFilaSet = async (i, id) => { if (!escEdita()) return; const M = escMod(), fila = escFilaMod(); if (!fila || !M[i]) return; id = String(id || ""); const ant = fila[i]; if (ant === id) return; const j = id ? fila.indexOf(id) : -1;
   escTrocaSemana(ant, id); fila[i] = id; if (j >= 0) fila[j] = ant; const d = escD(); d.fila = fila; d.fixo = fila.filter((x, k) => x && M[k].fixo);
-  await escGravar(`Escala ${M[i].n}: ${id ? escMotNome(id) : "sem motorista"}${ant ? ` no lugar de ${escMotNome(ant)}` : ""}`); paintGar(); };
+  await escGravar(`${M[i].fixo ? "Turno" : "Rota"} ${M[i].n}: ${id ? escMotNome(id) : "sem motorista"}${ant ? ` no lugar de ${escMotNome(ant)}` : ""}`); paintGar(); };
 /* ---- Girar o Rodízio (com os nomes das escalas do modelo e a fila guardada na semana) ---- */
 window.escGirar = async () => {
   if (!escEdita()) return; const fila = escFila(), nomes = escFilaNomes(), G = escRodGira(), R = escRod(), M = escMod(), FM = escFilaMod(); if (fila.length < 2) { toast("O rodízio precisa de pelo menos dois motoristas com escala na semana (os fixos não giram)."); return; }
   const v = await erpConfirmar({ titulo: "Girar o Rodízio", sim: "Girar", html: `<p>Nesta semana, cada motorista que não é fixo passa para a escala seguinte, com os mesmos carros, folgas e escoteiros da escala que recebe.</p>
-    <p>${fila.map((id, i) => `<b>${esc(escNomeCurto(escMotNome(id)))}</b>: Escala ${esc(nomes[i])} → ${esc(nomes[(i + 1) % fila.length])}`).join(" · ")}</p>
+    <p>${fila.map((id, i) => `<b>${esc(escNomeCurto(escMotNome(id)))}</b>: Rota ${esc(nomes[i])} → ${esc(nomes[(i + 1) % fila.length])}`).join(" · ")}</p>
     <p class="sup">${G ? `Rodízio a cada ${R.dias} dias, contado de ${esc(fmtDate(G.ini))}: esta é a semana ${G.sem} de ${G.c}${G.gira ? ", a semana de girar" : ", ainda não é a semana de girar"}.` : "Para o sistema dizer quando girar, informe a data de início do rodízio em Parâmetros da Escala."} Quem está afastado ou de férias não recebe saída: ela fica em Faltam Alocar. O Desfazer volta ao que estava.</p>
     <div class="form-grid"><div class="field full"><label>Sentido</label><select class="lanc-in lanc-sel" data-cf="s"><option value="1">Avançar: A Passa para B, B para C…</option><option value="-1">Voltar: B Passa para A, C para B…</option></select></div></div>` });
   if (!v || typeof v !== "object") return; const s = v.s === "-1" ? -1 : 1, d = escD(), dias = escDias(), N = fila.length, novo = id => { const i = fila.indexOf(String(id)); return i < 0 ? String(id || "") : fila[(((i - s) % N) + N) % N]; };
@@ -68778,7 +68779,7 @@ function escModAplicar(refazer, comCarros, comEsc) {
         if (sc.f[k]) { if (!escDoMot(id, iso).length && escSt(id, iso) !== "F") { (d.s[iso] = d.s[iso] || {})[id] = "F"; R.nf++; } return; } if (!its.length) return;
         const seq = its.map(it => { if (it.esc) return { it }; const t = escModAcha(it, iso, usados[iso]); if (!t) { const q = `${sc.n} · ${p.n} · ${it.h} ${it.s === "I" ? "Ida" : "Volta"}`; if (!R.fal.includes(q)) R.fal.push(q); return { it, falta: 1 }; }
           usados[iso].add(t.k); escAl(iso, t.k, true).m = id; if (escSt(id, iso) === "F") delete d.s[iso][id]; R.nm++; return { it, t }; });
-        if (comEsc && !((d.e[iso] || {})[id] || []).length) { const casa = (seq.map(x => x.t).filter(Boolean).map(t => t.de === "Macaé" ? t.para : t.de).find(c => c && c !== "Macaé")) || "Conceição de Macabu", du = escDurDe(casa, "Macaé");
+        if (comEsc && !((d.e[iso] || {})[id] || []).length) { const casa = (seq.map(x => x.t).filter(Boolean).map(t => t.de === "Macaé" ? (t.fret ? escFretFim(t) : t.para) : t.de).find(c => c && c !== "Macaé")) || "Conceição de Macabu", du = escDurDe(casa, "Macaé");
           if (du) seq.forEach((x, j) => { if (!x.it.esc) return; const prox = seq[j + 1] && seq[j + 1].t, ant = seq[j - 1] && seq[j - 1].t, de = x.it.s === "I" ? casa : "Macaé", para = x.it.s === "I" ? "Macaé" : casa; let h = null;
             if (prox) h = Math.floor((escMin(prox.h) - du.mx - 10) / 5) * 5; else if (ant) { const da = escDurViag(ant); h = Math.ceil((escMin(ant.h) + (da ? da.mx : du.mx)) / 5) * 5; }
             const da0 = ant ? escDurViag(ant) : null, pt = escEscAcha(iso, de, para, ant ? escMin(ant.h) + (da0 ? da0.mn : 0) : 0, prox ? escMin(prox.h) : null);
@@ -68791,7 +68792,7 @@ function escModAplicar(refazer, comCarros, comEsc) {
 { const s0 = window.escSugerir; window.escSugerir = async () => {
     if (!escEdita()) return; const M = escMod(); let modo = "enc", esc0 = "1";
     if (M.length) { const fila = escFilaMod(), v = await erpConfirmar({ titulo: "Sugerir a Escala", sim: "Continuar", html: `<p>Há um Modelo de Rotação com <b>${M.length}</b> escalas. Pelo modelo, a semana de <b>${esc(escSemRot())}</b> inteira é preenchida: cada motorista recebe os horários, as folgas e os escoteiros da escala em que está.</p>
-        <p class="sup">${M.map((s, i) => `<b>${esc(s.n)}</b>: ${esc(fila[i] ? escNomeCurto(escMotNome(fila[i])) : "sem motorista")}`).join(" · ")}. Para trocar, escolha o motorista na linha da escala, na Escala Vigente.</p>
+        <p class="sup">${M.map((s, i) => `<b>${esc(s.n)}</b>: ${esc(fila[i] ? escNomeCurto(escMotNome(fila[i])) : "sem motorista")}`).join(" · ")}. Para trocar, escolha o motorista na linha da rota, na Escala Vigente.</p>
         <div class="form-grid"><div class="field full"><label>Como Sugerir</label><select class="lanc-in lanc-sel" data-cf="c"><option value="mod">Pelo Modelo de Rotação (Semana Inteira)</option><option value="enc">Pelo Encaixe Automático (Sem o Modelo)</option></select></div>
         <div class="field"><label>O Que Já Está Alocado</label><select class="lanc-in lanc-sel" data-cf="r"><option value="0">Manter e Preencher Só o Que Falta</option><option value="1">Refazer a Semana pelo Modelo</option></select></div>
         <div class="field"><label>Carros</label><select class="lanc-in lanc-sel" data-cf="v"><option value="1">Sugerir os Carros Também</option><option value="0">Só os Motoristas</option></select></div>
@@ -68826,8 +68827,8 @@ escPerHtml = function () {
   const fila0 = M.length ? null : escFila(), fixo = (d.fixo || []).map(String);
   const linha = (id, etq, cls, idx) => { const m = mots.find(x => x.id === id), folgas = id ? escDias().filter(iso => escSt(id, iso) === "F").map(iso => escDiaRot(iso)) : [];
     const topo = `<b title="${esc(m ? m.nome : "")}">${esc(m ? m.nome : "Sem Motorista")}</b>`, troca = idx != null && ed ? `<button type="button" class="esc-lk esc-ft" onclick="event.stopPropagation(); escFilaTroca(${idx})">${id ? "Trocar Motorista" : "Escolher Motorista"}</button>` : "";
-    const nm = `<div class="esc-ec nm">${topo}${etq ? `<em class="esc-fl${cls}">${esc(etq)}</em>` : ""}<small>${id ? (folgas.length ? "Folga: " + esc(folgas.join(", ")) : "Sem Folga Marcada") : "Escala sem Motorista"}</small>${troca}</div>`;
-    if (!id) return nm + P.map((p, i) => `<div class="esc-ec di vg">Escala sem Motorista</div>${i === 0 ? `<div class="esc-ec jr">—</div>` : ""}`).join("");
+    const nm = `<div class="esc-ec nm">${topo}${etq ? `<em class="esc-fl${cls}">${esc(etq)}</em>` : ""}<small>${id ? (folgas.length ? "Folga: " + esc(folgas.join(", ")) : "Sem Folga Marcada") : "Rota sem Motorista"}</small>${troca}</div>`;
+    if (!id) return nm + P.map((p, i) => `<div class="esc-ec di vg">Rota sem Motorista</div>${i === 0 ? `<div class="esc-ec jr">—</div>` : ""}`).join("");
     return nm + P.map((p, i) => { const r = escPerDe(id, p.dias), st = escSt(id, r.ref), j = escJornada(id, r.ref), X = escPerExtras(id, r), dif = (X.resto ? escDifTxt(id, r, p.dias) : "") + (idx != null ? escModNota(idx, p, id, r.ref) : ""), at = `data-per="${esc(id)}|${r.ref}" data-col="${i}" role="button" tabindex="0" onclick="escPerSel(${jsArg(id).replace(/"/g, "&quot;")}, '${r.ref}')"`;
       const jr = i === 0 ? `<div class="esc-ec jr">${j && j.sai != null ? `<b>${esc(escHM(j.ent))} às ${esc(escHM(j.sai))}</b>${j.ef != null ? "Efetivo " + esc(escHh(j.ef)) : ""}` : j ? `<b>${esc(escHM(j.ent))}</b>Saída a Calcular` : "—"}</div>` : "";
       let cel; if (j || X.ex.length) cel = `<div class="esc-ec bt${j ? escAlCls(j.al) : ""}" ${at}>${escIvHtml(j ? j.it : [], ed, X.ex)}${j && j.al.length ? `<small class="esc-pal" data-pal="${esc(id)}|${r.ref}" role="button">${j.al.length} ${j.al.length === 1 ? "alerta" : "alertas"} · ver</small>` : ""}${dif}</div>`;
@@ -68835,9 +68836,9 @@ escPerHtml = function () {
       else cel = `<div class="esc-ec ${st === "F" ? "fo" : "di"}" ${at}>${st === "F" ? "Folga" : "Livre"}${dif}</div>`;
       return cel + jr; }).join(""); };
   let linhas = "";
-  if (M.length) { M.forEach((sc, i) => { linhas += linha(FM[i], (sc.fixo ? "Turno " : "Escala ") + sc.n, sc.fixo ? " fx" : "", i); }); mots.filter(m => !FM.includes(m.id)).forEach(m => { linhas += linha(m.id, "Sem Escala", " fx", null); }); }
+  if (M.length) { M.forEach((sc, i) => { linhas += linha(FM[i], (sc.fixo ? "Turno " : "Rota ") + sc.n, sc.fixo ? " fx" : "", i); }); mots.filter(m => !FM.includes(m.id)).forEach(m => { linhas += linha(m.id, "Sem Escala", " fx", null); }); }
   else mots.forEach(m => { linhas += linha(m.id, fixo.includes(m.id) ? "Fixo" : "", " fx", null); });   /* v0.14.247: sem modelo gravado não há letra; "Escala L" pela ordem de saída se confundia com a Escala L da planilha */
-  return `<div class="esc-chips"><span class="esc-dica">${M.length ? "Uma linha por escala do Modelo de Rotação, com o motorista que está nela nesta semana." : "Uma linha por motorista."} Em cada período, a Ida à esquerda e a Volta à direita. Clique para abrir o Quadro do Dia.${ed ? " Arraste um horário para outro motorista para passar a saída em todos os dias do período." : ""}</span>${ed ? `<button class="btn sm" onclick="escModAbrir()">Modelo de Rotação</button><button class="btn sm" data-rod="1" onclick="escRodar(1)">Avançar a Rotação (A → B)</button><button class="btn sm" data-rod="-1" onclick="escRodar(-1)">Voltar a Rotação (B → A)</button>` : ""}<button class="btn sm" onclick="escImprimirQuadro()">Imprimir Quadro</button></div>${M.length ? "" : `<div class="esc-avm"><b>O Modelo de Rotação ainda não foi gravado.</b><span>As linhas estão por motorista, na ordem do cadastro, e a semana não segue as escalas A, B, C… da planilha.${ed ? " Grave o modelo e use Sugerir › Refazer a Semana pelo Modelo." : ""}</span>${ed ? `<button class="btn sm primary" onclick="escModAbrir()">Gravar o Modelo de Rotação</button>` : ""}</div>`}${escLtLgd()}
+  return `<div class="esc-chips"><span class="esc-dica">${M.length ? "Uma linha por rota do Modelo de Rotação, com o motorista que está nela nesta semana." : "Uma linha por motorista."} Em cada período, a Ida à esquerda e a Volta à direita. Clique para abrir o Quadro do Dia.${ed ? " Arraste um horário para outro motorista para passar a saída em todos os dias do período." : ""}</span>${ed ? `<button class="btn sm" onclick="escModAbrir()">Modelo de Rotação</button><button class="btn sm" data-rod="1" onclick="escRodar(1)">Avançar a Rotação (A → B)</button><button class="btn sm" data-rod="-1" onclick="escRodar(-1)">Voltar a Rotação (B → A)</button>` : ""}<button class="btn sm" onclick="escImprimirQuadro()">Imprimir Quadro</button></div>${M.length ? "" : `<div class="esc-avm"><b>O Modelo de Rotação ainda não foi gravado.</b><span>As linhas estão por motorista, na ordem do cadastro, e a semana não segue as escalas A, B, C… da planilha.${ed ? " Grave o modelo e use Sugerir › Refazer a Semana pelo Modelo." : ""}</span>${ed ? `<button class="btn sm primary" onclick="escModAbrir()">Gravar o Modelo de Rotação</button>` : ""}</div>`}${escLtLgd()}
     <div class="esc-rol"><div class="esc-eg pl" style="grid-template-columns:minmax(220px,max-content) ${P.map((p, i) => "minmax(0," + (i === 0 ? "1.3" : "1") + "fr)" + (i === 0 ? " 140px" : "")).join(" ").replace(/^/, "")}">${cab}${falta}${linhas}</div></div>`;
 }; window.escPerHtml = escPerHtml;
 { const l0 = escLigar; escLigar = function (body) { l0.apply(this, arguments); if (!body._e245) { body._e245 = 1; body.addEventListener("click", ev => { const u = ev.target.closest("[data-pdia]"); if (u) { ev.stopPropagation(); ev.preventDefault(); const p = u.dataset.pdia.split("|"); escDetAbrir(p[0], p[1]); return; } if (ev.target.closest(".esc-fs")) ev.stopPropagation(); }, true); } }; window.escLigar = escLigar; }
@@ -69089,7 +69090,7 @@ window.escRodar = async s => {
 };
 /* trocar o motorista de uma escala, com o nome inteiro na célula */
 window.escFilaTroca = async i => { if (!escEdita()) return; const M = escMod(), fila = escFilaMod(); if (!fila || !M[i]) return; const at = fila[i] || "";
-  const v = await erpConfirmar({ titulo: `Motorista da ${M[i].fixo ? "Turno" : "Escala"} ${M[i].n}`, sim: "Salvar", html: `<p>Quem fica nesta escala nesta semana. Se o motorista escolhido já está em outra escala, os dois trocam de lugar.</p><div class="form-grid"><div class="field full"><label>Motorista</label><select class="lanc-in lanc-sel" data-cf="m"><option value="">Sem Motorista</option>${escMots().map(x => { const j = fila.indexOf(x.id); return `<option value="${esc(x.id)}" ${x.id === at ? "selected" : ""}>${esc(x.nome)}${j >= 0 && j !== i ? " · hoje na " + esc(M[j].n) : ""}</option>`; }).join("")}</select></div></div>` });
+  const v = await erpConfirmar({ titulo: `Motorista ${M[i].fixo ? "do Turno" : "da Rota"} ${M[i].n}`, sim: "Salvar", html: `<p>Quem fica nesta escala nesta semana. Se o motorista escolhido já está em outra escala, os dois trocam de lugar.</p><div class="form-grid"><div class="field full"><label>Motorista</label><select class="lanc-in lanc-sel" data-cf="m"><option value="">Sem Motorista</option>${escMots().map(x => { const j = fila.indexOf(x.id); return `<option value="${esc(x.id)}" ${x.id === at ? "selected" : ""}>${esc(x.nome)}${j >= 0 && j !== i ? " · hoje na " + esc(M[j].n) : ""}</option>`; }).join("")}</select></div></div>` });
   if (!v || typeof v !== "object") return; await escFilaSet(i, v.m || ""); };
 /* Faltam Alocar: todos os horários do período em uma lista, um motorista para cada, uma gravação só */
 window.escFaltaDlg = async i => { if (!escEdita()) return; const p = escPeriodos()[i]; if (!p) return; const g = new Map(); p.dias.forEach(iso => escDoMot(ESC_SEM, iso).forEach(x => { const o = g.get(x.k) || { x, ds: [] }; o.ds.push(iso); g.set(x.k, o); }));
@@ -69139,7 +69140,7 @@ function escMnAbrir(pill) {
   escMnFechar(); const cel = pill.closest("[data-per]"); if (!cel) return; const k = pill.dataset.k, col = Number(cel.dataset.col), p = cel.dataset.per.split("|"), de = p[0] || "", P = escPeriodos()[col]; if (!P) return;
   const iso = P.dias.find(d => { const t = escViagens(d).find(x => x.k === k); return t && String(escOk(d, t).m || "") === de; }) || p[1], t = escViagens(iso).find(x => x.k === k); if (!t) return;
   const M = escMod(), fila = escFilaMod() || [], mots = escMots().slice().sort((a, b) => { const i = fila.indexOf(a.id), j = fila.indexOf(b.id); return (i < 0 ? 99 : i) - (j < 0 ? 99 : j) || a.nome.localeCompare(b.nome, "pt-BR"); });
-  const op = mots.filter(m => m.id !== de).map(m => { const i = fila.indexOf(m.id), r = escTesteM(m.id, iso, k) || {}, c = r.c > 1 ? "g2" : r.c === 1 ? "g1" : "ok"; return `<button type="button" class="${c}" data-id="${esc(m.id)}" data-n="${esc(m.nome.toLowerCase())}" title="${esc(r.t || "Cabe")}"><b>${esc(m.nome)}</b><small>${i >= 0 && M[i] ? "Escala " + esc(M[i].n) + " · " : ""}${esc(r.t || "Cabe")}</small></button>`; }).join("");
+  const op = mots.filter(m => m.id !== de).map(m => { const i = fila.indexOf(m.id), r = escTesteM(m.id, iso, k) || {}, c = r.c > 1 ? "g2" : r.c === 1 ? "g1" : "ok"; return `<button type="button" class="${c}" data-id="${esc(m.id)}" data-n="${esc(m.nome.toLowerCase())}" title="${esc(r.t || "Cabe")}"><b>${esc(m.nome)}</b><small>${i >= 0 && M[i] ? (M[i].fixo ? "Turno " : "Rota ") + esc(M[i].n) + " · " : ""}${esc(r.t || "Cabe")}</small></button>`; }).join("");
   const m = document.createElement("div"); m.id = "escMn"; m.className = "esc-mn"; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", "Escolher o Motorista");
   m.innerHTML = `<div class="tt"><b>${esc(t.h)} · ${t.fret ? "Fretamento " + esc(escFretN(t)) : esc(t.lin)}</b><small>${esc(t.fret ? "Saída de " + t.de : t.de + " → " + t.para)} · ${esc(P.n)}${de ? " · hoje com " + esc(escNomeCurto(escMotNome(de))) : ""}</small></div><input type="search" class="lanc-in" placeholder="Digite o Nome e Tecle Enter" aria-label="Buscar Motorista"><div class="ls">${de ? `<button type="button" class="sm" data-id=""><b>Deixar sem Motorista</b><small>Volta para Faltam Alocar</small></button>` : ""}${op}</div>`;
   document.body.appendChild(m); const r = pill.getBoundingClientRect(), w = 320, h = Math.min(m.offsetHeight, 420); m.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + "px"; m.style.top = (r.bottom + h + 8 > window.innerHeight ? Math.max(8, r.top - h - 6) : r.bottom + 6) + "px";
@@ -69246,7 +69247,7 @@ function escModAnt() { const it = (ESC._itens || []).find(x => x.Title === "mode
 window.escModSalvarSemana = async () => {
   if (!escEdita()) return; const D = escModDaVigente(), R = escModParse(D.t);
   if (!R.M.length) { toast("Esta semana ainda não tem motorista em nenhuma escala: monte a escala antes de salvar como modelo."); return; }
-  const v = await erpConfirmar({ titulo: "Salvar Novo Modelo de Rotação", sim: "Salvar e Substituir", html: `<p>A escala da semana de <b>${esc(escSemRot())}</b> passa a ser o <b>Modelo de Rotação</b>: cada escala fica com os horários, as folgas e os escoteiros do motorista que está nela. O <b>Sugerir pelo Modelo</b> passa a usar este modelo nas próximas semanas.</p>
+  const v = await erpConfirmar({ titulo: "Salvar Novo Modelo de Rotação", sim: "Salvar e Substituir", html: `<p>A escala da semana de <b>${esc(escSemRot())}</b> passa a ser o <b>Modelo de Rotação</b>: cada rota fica com os horários, as folgas e os escoteiros do motorista que está nela. O <b>Sugerir pelo Modelo</b> passa a usar este modelo nas próximas semanas.</p>
     <p class="sup">O modelo atual é substituído e fica guardado: em Modelo de Rotação, "Voltar ao Modelo Anterior" o traz de volta. Em cada período vale o primeiro dia (por exemplo, a segunda-feira para Segunda a Sexta); um horário que existe só em um dia não entra.${D.sem.length ? ` Escala(s) sem motorista nesta semana ficam como estão no modelo atual: ${esc(D.sem.join(", "))}.` : ""}${D.extra.length ? ` Motorista(s) com saídas fora das escalas ganham uma escala nova no fim (${D.extra.length}).` : ""}</p>
     <div class="form-grid"><div class="field full"><label>Novo Modelo (${R.M.length} Escala${R.M.length === 1 ? "" : "s"}) · Dá para Corrigir Antes de Salvar</label><textarea class="lanc-in esc-mdt" data-cf="t" rows="15" spellcheck="false">${esc(D.t)}</textarea></div></div>`,
     validar: c => { const r = escModParse(c.t); return r.err.length ? r.err.slice(0, 3).join(" ") : r.M.length ? "" : "O modelo ficou vazio."; } });
@@ -69346,6 +69347,48 @@ window.escLimpar = async () => {
   if (await escGravar(`limpeza ${alvo.length === 1 ? "de " + fmtDate(alvo[0]) : "da semana"}: ${partes}`)) toast(`Removido(s): ${partes}.`, 5000);
   paintGar();
 };
+/* =====================================================================
+   v0.14.258 (Rafael, 15/12 06:48) · Rodada de conferência da Escala de ponta a ponta
+   "Temos muitas pontas soltas, erros básicos na construção da Escala, não consegue acertar eles de uma vez?"
+   Fluxo inteiro na bancada com o Painel do Rafael (fretamentos 1001, sexta diferente, dia guardado) e conferência
+   por regra (sobreposição, ponto de saída, escoteiro, folga, contagens, Limpar, repetir o Sugerir, rotação, copiar).
+   1. Fretamento entra na sequência do motorista com origem e destino: de Conceição (ou Madalena) chega em Macaé;
+      de Macaé chega em Conceição (ou em Madalena, se a linha for 2000). Antes ficava sem lugar: o sistema não via
+      que, depois do fretamento das 05:30, o motorista está em Macaé, e o escoteiro automático não era calculado.
+   2. Copiar Semana Anterior respeita feriados: cada dia copia do dia da semana anterior com o mesmo quadro (feriado
+      copia do domingo; dia útil depois de um feriado copia de outro dia útil). Antes, o feriado de sexta (25/12)
+      recebia a sexta útil e ficava com horários que não existem no feriado.
+   3. Copiar Semana Anterior leva quem está em cada escala do Modelo de Rotação e, ao girar, gira na ordem das
+      escalas (A, B, C…), igual a "Avançar a Rotação".
+   4. Cores: Folga (lilás), Livre (branco, tracejado cinza) e Afastado ou Férias (âmbar), na Escala Vigente e na
+      Aderência, com legenda.
+   6. As linhas do Modelo de Rotação passam a se chamar Rota A, Rota B… (antes Escala A, B…); o Turno N continua.
+   5. Sugerir pelo Modelo: horário do modelo que não existe só em alguns dias do período vai para a saída mais próxima
+      do mesmo ponto e sentido (até 30 min) livre no dia. Na sexta, a escala do fretamento das 17:15 pega o das 17:00.
+   ===================================================================== */
+/* 5. Modelo: horário que falta só em alguns dias do período (o fretamento das 17:15, de segunda a quinta, não existe na sexta)
+      passa para a saída mais próxima do mesmo ponto e sentido, até 30 minutos, livre naquele dia (na sexta, o fretamento das 17:00) */
+{ const a0 = escModAcha; escModAcha = function (it, iso, usados) { const t = a0.apply(this, arguments); if (t || !it || it.esc || !it.h) return t;
+    const P = escPeriodos().find(p => p.dias.includes(iso)); if (!P || !P.dias.some(d => d !== iso && escViagens(d).some(v => v.h === it.h))) return t;
+    const ida = it.s === "I", m0 = escMin(it.h), fr = P.dias.some(d => escViagens(d).some(v => v.h === it.h && v.fret));
+    const c = escViagens(iso).filter(v => !(usados && usados.has(v.k)) && (ida ? v.de !== "Macaé" : v.de === "Macaé") && Math.abs(escMin(v.h) - m0) <= 30 && !escOk(iso, v).m)
+      .sort((a, b) => (fr ? (a.fret ? 0 : 1) - (b.fret ? 0 : 1) : 0) || Math.abs(escMin(a.h) - m0) - Math.abs(escMin(b.h) - m0));
+    return c[0] || null; }; window.escModAcha = escModAcha; }
+function escFretFim(t) { const x = t && t.x ? t.x : t || {}, n = typeof escFretLn === "function" ? escFretLn(x) : ""; if (x.de === "Macaé") return n === "2000" ? "Santa Maria Madalena" : "Conceição de Macabu"; return "Macaé"; }
+function escCopFonte(dAnt, para, i) { const q = escQuadro(para), mesmo = dAnt[i]; if (escQuadro(mesmo).q === q.q) return mesmo;
+  const c = dAnt.filter(d => escQuadro(d).q === q.q); if (!c.length) return mesmo; if (q.q === "Domingos e feriados") return c.find(d => escQuadro(d).dk === "dom") || c[0];
+  return c.slice().sort((a, b) => Math.abs(dAnt.indexOf(a) - i) - Math.abs(dAnt.indexOf(b) - i))[0]; }
+{ const p0 = escPerHtml; escPerHtml = function () { const h = p0.apply(this, arguments); try { const t = document.createElement("template"); t.innerHTML = h;
+    t.content.querySelectorAll(".esc-ec.fo").forEach(e => { e.classList.add(/^\s*Folga/.test(e.textContent) ? "fg" : "af"); });
+    const lg = t.content.querySelector(".esc-lgd"); if (lg && !lg.querySelector(".esc-sw")) lg.insertAdjacentHTML("beforeend", `<span><i class="esc-sw fg"></i>Folga</span><span><i class="esc-sw di"></i>Livre</span><span><i class="esc-sw af"></i>Férias ou Afastado</span>`);
+    return t.innerHTML; } catch (e) { return h; } }; window.escPerHtml = escPerHtml; }
+{ const st = document.createElement("style"); st.textContent = `
+.esc-ec.fo.fg,.esc-cel.f{background:#ece9fb;border:1.5px solid #b8aef0;color:#4b3f9e;font-weight:800}
+.esc-ec.di,.esc-cel.l{background:#fff;border:1.5px dashed #a6adb8;color:#6b7280;font-weight:700}
+.esc-ec.fo.af{background:#fff4df;border:1.5px solid #f0c77a;color:#8a5a00;font-weight:800}
+.esc-ec.di .df.mn{color:#8f1f17}
+.esc-sw{display:inline-block;width:22px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}.esc-sw.fg{background:#ece9fb;border:1.5px solid #b8aef0}.esc-sw.di{background:#fff;border:1.5px dashed #a6adb8}.esc-sw.af{background:#fff4df;border:1.5px solid #f0c77a}
+`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -69727,6 +69770,7 @@ CONFIG.version = "v0.14.254";   /* Escala Vigente: Salvar Novo Modelo de Rotaç�
 CONFIG.version = "v0.14.255";   /* Escala: fretamento dos dias já guardados mostra a linha (1001-F), como os dias do Painel */
 CONFIG.version = "v0.14.256";   /* Escala: tempo do fretamento em todas as contas (Parâmetros, linha ou 60 min); nenhum caminho de alocação aceita duas saídas que se sobrepõem; lista de motoristas com quem não cabe no fim */
 CONFIG.version = "v0.14.257";   /* Escala: Limpar Escala tira também escoteiros e folgas; célula vazia mostra só Livre */
+CONFIG.version = "v0.14.258";   /* Escala, conferência de ponta a ponta: fretamento com origem e destino na sequência do motorista; Copiar Semana respeita feriados e leva as escalas do modelo; cores de Folga, Livre e Afastado */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

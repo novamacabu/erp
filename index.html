@@ -69217,6 +69217,52 @@ window.escEscOpc = () => {};
 @media (max-width:900px){.page .lead.esc-lead{white-space:normal;overflow:visible;text-overflow:clip}}
 @media (max-width:900px){.hj-card{min-width:0;max-width:100%}.hj-card h3{white-space:normal;text-align:center}.hj-card.hj-rz{align-items:stretch;overflow-x:auto}.hj-card.hj-rz .hj-tb{margin:0 auto}.hj-top{padding:12px 14px;grid-template-columns:minmax(0,1fr)}.hj-top>*{min-width:0;max-width:100%;text-align:center}.hj-top .ln,.hj-top .r{flex-wrap:wrap;justify-content:center}.hj-top .pill{white-space:normal}.hj-kps{grid-template-columns:repeat(2,minmax(0,1fr))}.hj-kp{min-width:0}.hj-kp .pill{white-space:normal;text-align:center}}
 `; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.254 (Rafael, 15/12 06:17) · Salvar Novo Modelo de Rotação
+   "Adicione a opção Salvar Novo Modelo de Rotação, substituindo o atual, de forma que ao finalizar um modelo, ele
+   seja a sugestão pelo Modelo." Na Escala Vigente, o botão grava a semana que está na tela como o Modelo de Rotação:
+   cada escala (A, B, C… e o Turno N fixo) com os horários do motorista que está nela, por período. O Sugerir passa
+   a usar o modelo novo. O modelo anterior fica guardado e volta pelo botão "Voltar ao Modelo Anterior".
+   ===================================================================== */
+function escModLinhaDe(id, P) {   /* os períodos de um motorista no formato do modelo */
+  return P.map(p => { const k = ESC_PK[p.q], r = escPerDe(id, p.dias), st = escSt(id, r.ref), its = escItens(id, r.ref);
+    const tk = x => { if (x.esc) return `ESC ${x.para === "Macaé" ? "I" : "V"}`; const t = x.x || {}, ida = t.fret ? t.de !== "Macaé" : t.para === "Macaé", ln = escLinN(t);
+      return `${x.h} ${ida ? "I" : "V"}${t.fret ? " F" : ln && ln !== "1000" ? " " + ln : ""}`; };
+    return `${k === "ss" ? "SEG-SEX" : k === "sab" ? "SAB" : "DOM"}: ${its.length ? its.map(tk).join(", ") : st === "F" ? "FOLGA" : "DISPONIVEL"}`; }).join(" | "); }
+function escModDaVigente() {   /* a semana na tela, escala por escala, com os nomes do modelo atual */
+  const M = escMod(), fila = escFilaMod(), P = escPeriodos(), L = [], usados = new Set(), sem = [], nomes = new Set();
+  if (M.length && fila) M.forEach((sc, i) => { const id = fila[i]; nomes.add(sc.n);
+    if (!id) { L.push(escModTxt().split(/\r?\n/).find(l => (l.trim().match(/^(\S{1,4})/) || [])[1] === sc.n) || `${sc.n}${sc.fixo ? " FIXO" : ""} | SEG-SEX: DISPONIVEL | SAB: DISPONIVEL | DOM: DISPONIVEL`); sem.push(sc.n); return; }
+    usados.add(id); L.push(`${sc.n}${sc.fixo ? " FIXO" : ""} | ${escModLinhaDe(id, P)}`); });
+  const fixo = (escD().fixo || []).map(String), letra = () => { for (let i = 0; i < 26; i++) { const c = String.fromCharCode(65 + i); if (c !== "K" && !nomes.has(c)) { nomes.add(c); return c; } } return String(nomes.size + 1); };
+  const extra = escMots().map(m => m.id).filter(id => !usados.has(id) && escDias().some(iso => escDoMot(id, iso).length));
+  extra.forEach(id => { L.push(`${letra()}${fixo.includes(id) ? " FIXO" : ""} | ${escModLinhaDe(id, P)}`); });
+  return { t: L.join("\n"), sem, extra }; }
+async function escModGravarTxt(t, msg) {
+  const it = (ESC._itens || []).find(x => x.Title === "modelo"), ant = escModTxt(), f = { Dados: JSON.stringify({ t: String(t || "").trim(), ant, em: new Date().toISOString(), por: (session.me && (session.me.displayName || session.me.mail)) || "" }), Situacao: "Rascunho" };
+  if (it) { await SP.update(ESC.site.id, ESC.list.id, it._id, f); Object.assign(it, f); } else { const r = await SP.create(ESC.site.id, ESC.list.id, Object.assign({ Title: "modelo" }, f)); (ESC._itens = ESC._itens || []).push(Object.assign({ _id: String(r.id), Title: "modelo" }, f)); }
+  ESC._modT = null; toast(msg, 9000); }
+function escModAnt() { const it = (ESC._itens || []).find(x => x.Title === "modelo"); if (!it) return ""; try { return String((JSON.parse(it.Dados || "{}") || {}).ant || ""); } catch (e) { return ""; } }
+window.escModSalvarSemana = async () => {
+  if (!escEdita()) return; const D = escModDaVigente(), R = escModParse(D.t);
+  if (!R.M.length) { toast("Esta semana ainda não tem motorista em nenhuma escala: monte a escala antes de salvar como modelo."); return; }
+  const v = await erpConfirmar({ titulo: "Salvar Novo Modelo de Rotação", sim: "Salvar e Substituir", html: `<p>A escala da semana de <b>${esc(escSemRot())}</b> passa a ser o <b>Modelo de Rotação</b>: cada escala fica com os horários, as folgas e os escoteiros do motorista que está nela. O <b>Sugerir pelo Modelo</b> passa a usar este modelo nas próximas semanas.</p>
+    <p class="sup">O modelo atual é substituído e fica guardado: em Modelo de Rotação, "Voltar ao Modelo Anterior" o traz de volta. Em cada período vale o primeiro dia (por exemplo, a segunda-feira para Segunda a Sexta); um horário que existe só em um dia não entra.${D.sem.length ? ` Escala(s) sem motorista nesta semana ficam como estão no modelo atual: ${esc(D.sem.join(", "))}.` : ""}${D.extra.length ? ` Motorista(s) com saídas fora das escalas ganham uma escala nova no fim (${D.extra.length}).` : ""}</p>
+    <div class="form-grid"><div class="field full"><label>Novo Modelo (${R.M.length} Escala${R.M.length === 1 ? "" : "s"}) · Dá para Corrigir Antes de Salvar</label><textarea class="lanc-in esc-mdt" data-cf="t" rows="15" spellcheck="false">${esc(D.t)}</textarea></div></div>`,
+    validar: c => { const r = escModParse(c.t); return r.err.length ? r.err.slice(0, 3).join(" ") : r.M.length ? "" : "O modelo ficou vazio."; } });
+  if (!v || typeof v !== "object") return;
+  try { await escModGravarTxt(v.t, `Novo Modelo de Rotação salvo: ${escModParse(v.t).M.length} escala(s). O Sugerir pelo Modelo já usa este modelo.`); } catch (e) { toast("Não foi possível salvar o modelo: " + e.message, 9000); }
+  paintGar(); };
+window.escModVoltarAnt = async () => {
+  if (!escEdita()) return; const a = escModAnt(); if (!a) { toast("Não há modelo anterior guardado."); return; }
+  const v = await erpConfirmar({ titulo: "Voltar ao Modelo Anterior", sim: "Voltar", html: `<p>O modelo anterior volta a ser o Modelo de Rotação, e o atual fica guardado no lugar dele (dá para alternar de novo).</p><div class="form-grid"><div class="field full"><label>Modelo Anterior (${escModParse(a).M.length} Escalas)</label><textarea class="lanc-in esc-mdt" rows="12" readonly spellcheck="false">${esc(a)}</textarea></div></div>` });
+  if (!v) return; try { await escModGravarTxt(a, "O modelo anterior voltou a ser o Modelo de Rotação."); } catch (e) { toast("Não foi possível voltar o modelo: " + e.message, 9000); } paintGar(); };
+/* botão na Escala Vigente e, no diálogo do modelo, o caminho de volta */
+{ const p0 = escPerHtml; escPerHtml = function () { const h = p0.apply(this, arguments); if (!escEdita()) return h;
+    return h.replace(`<button class="btn sm" onclick="escModAbrir()">Modelo de Rotação</button>`, `<button class="btn sm" onclick="escModAbrir()">Modelo de Rotação</button><button class="btn sm primary" data-modsv onclick="escModSalvarSemana()">Salvar Novo Modelo de Rotação</button>`); }; window.escPerHtml = escPerHtml; }
+{ const c0 = erpConfirmar; erpConfirmar = function (o) { if (o && o.titulo === "Modelo de Rotação" && typeof o.html === "string" && escModAnt()) o = Object.assign({}, o, { html: o.html.replace(/(<div class="esc-cbl">)/, `$1<button type="button" class="btn sm" onclick="document.querySelector('#modal [data-cf=t]').value = escModAnt()">Voltar ao Modelo Anterior</button>`) }); return c0.apply(this, arguments.length > 1 ? [o].concat([].slice.call(arguments, 1)) : [o]); }; window.erpConfirmar = erpConfirmar; }
+escModDaSemana = function () { return escModDaVigente().t; };
+{ const st = document.createElement("style"); st.textContent = ".modal textarea.esc-mdt{min-height:340px}"; document.head.appendChild(st); }   /* a regra geral .modal textarea (64 px) vencia a do modelo */   /* "Montar a Partir Desta Semana" no diálogo usa os mesmos nomes de escala */
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -69594,6 +69640,7 @@ CONFIG.version = "v0.14.250";   /* Escala dos Motoristas: nome inteiro e central
 CONFIG.version = "v0.14.251";   /* Escala Vigente: clicar no horário abre a lista de motoristas ao lado (busca por nome, Enter escolhe), vale para o período; sai o Alocar em Lista */
 CONFIG.version = "v0.14.252";   /* Escoteiro: uma lista só com os horários de todas as linhas do dia; na linha Macaé × Santa Maria Madalena dá para descer ou subir em Conceição de Macabu (Sugerir também usa); saem os trajetos diretos Conceição × Madalena */
 CONFIG.version = "v0.14.253";   /* Celular: cabeçalho da página não alarga mais a tela (subtítulo quebra em linhas) */
+CONFIG.version = "v0.14.254";   /* Escala Vigente: Salvar Novo Modelo de Rotação (a semana na tela vira o modelo do Sugerir; o anterior fica guardado) */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

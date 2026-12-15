@@ -68466,7 +68466,7 @@ function escLn(tab) {
   const pc = m => ((m - ini) / (fim - ini) * 100).toFixed(2), W = x => (x / (fim - ini) * 100).toFixed(2), hs = []; for (let h = ini / 60; h <= fim / 60; h++) hs.push(h);
   const grade = hs.slice(1, -1).map(h => `<i class="hr" style="left:${pc(h * 60)}%"></i>`).join(""), LH = 50, alt = n => 24 + LH * Math.max(1, n), regua = `<div class="esc-rg">${hs.map(h => `<span style="left:${pc(h * 60)}%">${String(h % 24).padStart(2, "0")}h</span>`).join("")}</div>`;   /* v0.14.263: régua em cada faixa */
   const hh = t => { const x = durO(t); return x ? `${t.h}–${escHM(escMin(t.h) + x.mn)}` : t.h; };
-  const bar = (t, l2, k) => `<button type="button" class="esc-bar ${(t.fret ? t.de !== "Macaé" : t.para === "Macaé") ? "ida" : "vol"}${t.fret ? " frt" : ""}" data-k="${esc(t.k)}"${ed ? ' draggable="true"' : ""} style="top:${20 + LH * k}px;left:${pc(escMin(t.h))}%;width:${W(dur(t))}%" title="${esc(`${t.h}${durO(t) ? ` · chegada prevista entre ${escHM(escMin(t.h) + durO(t).mn)} e ${escHM(escMin(t.h) + durO(t).mx)}` : ""} · ${t.fret ? "Fretamento de " + t.de : `${t.de} → ${t.para}`}${t.fret ? "" : " · " + t.lin}${l2 ? " · " + l2 : ""}`)}"><b>${esc(hh(t))}</b><small>${escLtTag(t)}${(t.fret ? t.de !== "Macaé" : t.para === "Macaé") ? "→ Macaé" : "Macaé →"}</small><small>${esc(l2)}</small>${ed ? `<s class="esc-x" title="Tirar desta faixa">×</s>` : ""}</button>`;
+  const bar = (t, l2, k) => `<button type="button" class="esc-bar ${(t.fret ? t.de !== "Macaé" : t.para === "Macaé") ? "ida" : "vol"}${t.fret ? " frt" : ""}" data-k="${esc(t.k)}"${ed ? ' draggable="true"' : ""} style="top:${20 + LH * k}px;left:${pc(escMin(t.h))}%;width:${W(dur(t))}%" title="${esc(`${t.h}${durO(t) ? ` · chegada prevista entre ${escHM(escMin(t.h) + durO(t).mn)} e ${escHM(escMin(t.h) + durO(t).mx)}` : ""} · ${t.fret ? "Fretamento de " + t.de : `${t.de} → ${t.para}`}${t.fret ? "" : " · " + t.lin}${l2 ? " · " + l2 : ""}`)}"><b><span class="h0">${esc(t.h)}</span><span class="h1">${esc(hh(t).slice(t.h.length))}</span></b><small>${escLtTag(t)}<span class="dr">${(t.fret ? t.de !== "Macaé" : t.para === "Macaé") ? "→ Macaé" : "Macaé →"}</span></small><small class="l2">${esc(l2)}</small>${ed ? `<s class="esc-x" title="Tirar desta faixa">×</s>` : ""}</button>`;
   const empilha = its => { const lanes = [], mn = Math.ceil((fim - ini) * 124 / Math.max(600, (window.innerWidth || 1400) - 420)); return { pos: its.map(x => { let k = lanes.findIndex(f => f <= x.i); if (k < 0) { lanes.push(0); k = lanes.length - 1; } lanes[k] = x.i + Math.max(x.d, mn); return k; }), n: lanes.length }; };
   const als = al => al.length ? `<div class="esc-lal">${al.map(x => `<span class="${x.g === 2 ? "g2" : "g1"}" title="${esc(x.t)}">${esc(x.t)}</span>`).join("")}</div>` : "";
   const faixa = (r, cls, n, dentro, al) => `<div class="esc-ln"><div class="esc-tl${cls}" data-tlr="${esc(r)}" style="min-height:${alt(n)}px">${grade}${regua}${dentro}</div>${als(al || [])}</div>`;
@@ -69625,6 +69625,56 @@ function escVagaVazias() {
   if (fora) g.insertAdjacentHTML("beforebegin", `<p id="escVgNota" class="esc-vgn">${fora} Vaga(s) sem saída neste dia ficam fora da Linha do Tempo. Na Escala Vigente aparecem todas.</p>`); }
 { const p0 = paintGar; paintGar = function () { const r = p0.apply(this, arguments); const f = () => { try { escVagaVazias(); } catch (e) {} }; f(); setTimeout(f, 0); setTimeout(f, 120); return r; }; }
 { const st = document.createElement("style"); st.textContent = ".esc-vgn{text-align:center;font-size:12.5px;color:var(--muted,#5B6475);margin:6px 0 10px}"; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.267 (Rafael, 15/12 11:15) · Sugerir sem pergunta repetida; saída do modelo na linha certa
+   1. "Tenho que preencher a opção Apenas Motoristas duas vezes?" Não: escolhendo "Sem Modelo (Encaixe Automático)"
+      no Sugerir, o encaixe já usa o que foi escolhido ali (Carros e Escoteiros, a semana inteira) e não abre o
+      segundo diálogo. O encaixe também não usa as Vagas: elas ficam para o que o modelo não cobre.
+   3. "Sugestão que não aloca todos os horários? Por quê?" O modelo cobre as saídas que ele conhece; o que o Painel
+      tem a mais (por exemplo, dois carros no mesmo horário) ou o que ficou sem motorista (férias, atestado) ficava em
+      Faltam Alocar. Agora, ao aplicar o modelo, cada saída que sobrou vai para uma Vaga em que não bate com outra saída
+      dela, a que fica mais coerente (cidade, escoteiro) e mais livre primeiro. Só fica em Faltam o que não cabe em nenhuma Vaga.
+   4. "O texto não cabe dentro das caixas": a barra volta a cortar o que passa da borda, com letra um pouco menor, e
+      quando a barra é estreita o texto encolhe por etapas: primeiro sai "Macaé" (a cor já diz Ida ou Volta), depois a
+      hora de chegada e o carro, por último a etiqueta da linha. Tudo continua no balão ao passar o mouse.
+   2. Linha do Tempo do Rafael: a volta das 08:30 do modelo caiu na saída de Macaé para Santa Maria Madalena (2000) e
+      o motorista "terminou em Madalena". Um horário do modelo sem linha escrita agora fica sempre com a saída de
+      Conceição de Macabu (e o "2000" com a de Madalena), mesmo que a Linha da saída esteja vazia no Painel.
+   ===================================================================== */
+{ const a1 = escModAcha; escModAcha = function (it, iso, usados) {
+    if (it && !it.esc && it.h && !it.f) { const mad = t => t.de === "Santa Maria Madalena" || t.para === "Santa Maria Madalena", dir = t => it.s === "I" ? t.para === "Macaé" : t.de === "Macaé";
+      const c = escViagens(iso).filter(t => t.h === it.h && !t.fret && dir(t) && !(usados && usados.has(t.k))), q2 = it.lin === "2000";
+      const ok = c.filter(t => q2 ? mad(t) : !mad(t) && (!it.lin || !escLinN(t) || escLinN(t) === it.lin)).sort((a, b) => (it.lin && escLinN(a) === it.lin ? 0 : 1) - (it.lin && escLinN(b) === it.lin ? 0 : 1) || escLinN(a).localeCompare(escLinN(b), "pt-BR", { numeric: true }));
+      if (ok.length) return ok[0]; if (c.length) return null; }
+    return a1.apply(this, arguments); }; window.escModAcha = escModAcha; }
+function escBarFit() {   /* o texto fica dentro da barra: sem caber, tira "Macaé", depois a chegada e o carro */
+  document.querySelectorAll(".esc-ln .esc-bar").forEach(b => { b.classList.remove("cp1", "cp2", "cp3"); const cabe = () => [...b.children].every(c => c.scrollWidth <= c.clientWidth + 1) && b.scrollWidth <= b.clientWidth + 1;
+    if (cabe()) return; b.classList.add("cp1"); if (cabe()) return; b.classList.add("cp2"); if (cabe()) return; b.classList.add("cp3"); }); }
+{ const p0 = paintGar; paintGar = function () { const r = p0.apply(this, arguments); const f = () => { try { escBarFit(); } catch (e) {} }; f(); setTimeout(f, 0); setTimeout(f, 150); return r; }; }
+window.addEventListener("resize", () => { clearTimeout(ESC._fitT); ESC._fitT = setTimeout(() => { try { escBarFit(); } catch (e) {} }, 150); });
+{ const st = document.createElement("style"); st.textContent = `
+.esc-ln .esc-bar{overflow:hidden;padding-left:3px;padding-right:2px}
+.esc-ln .esc-bar>b,.esc-ln .esc-bar>small{overflow:hidden;max-width:100%;white-space:nowrap;text-overflow:clip}
+.esc-ln .esc-bar>b{font-size:10px;letter-spacing:-.01em}.esc-ln .esc-bar>small{font-size:9px;letter-spacing:-.01em}
+.esc-ln .esc-bar .esc-lt{font-size:8.5px;padding:0 2px;margin-right:2px}
+.esc-ln .esc-bar.cp1 .dr{display:none}
+.esc-ln .esc-bar.cp2 .h1,.esc-ln .esc-bar.cp2 .l2{display:none}
+.esc-ln .esc-bar.cp3 .esc-lt{display:none}.esc-ln .esc-bar.cp3>b{font-size:9px}
+.esc-ln .esc-bar.es.cp1>small:last-of-type{display:none}.esc-ln .esc-bar.es.cp2>small{display:none}.esc-ln .esc-bar.es.cp2>b::after{content:" · Esc.";font-weight:700}
+`; document.head.appendChild(st); }
+function escVagaCompletar(dias) {   /* o que o modelo não cobriu (saída extra no Painel, motorista de férias…) vai para a Vaga onde cabe */
+  const vs = escMots().filter(m => escEhVaga(m.id)); if (!vs.length) return 0; let n = 0;
+  (dias || escDias()).forEach(iso => escViagens(iso).slice().sort((a, b) => a.h.localeCompare(b.h)).forEach(t => { const a = escAl(iso, t.k, true); if (a.m) return;
+    let best = null; vs.forEach(m => { if (escSt(m.id, iso) === "F") return; const r = escTesteM(m.id, iso, t.k) || {}; if (escChoque(m.id, iso, t.k) || /^Pode não haver tempo/.test(r.t || "")) return;   /* na Vaga, só não pode bater no horário; cidade e escoteiro a diretoria resolve */
+      const q = (r.c || 0) * 10 + (r.p || 0) + escDoMot(m.id, iso).length * 5; if (!best || q < best.q) best = { id: m.id, q }; });
+    if (best) { a.m = best.id; n++; } })); return n; }
+{ const m0 = escModAplicar; escModAplicar = function () { const R = m0.apply(this, arguments); try { const n = escVagaCompletar(); if (n) { R.nm += n; R.vx = n; escEnxugar(); } } catch (e) { console.error(e); } return R; }; window.escModAplicar = escModAplicar; }
+{ const e0 = escEncDlg; escEncDlg = async function () { const pre = ESC._encPre; ESC._encPre = null; ESC._semVaga = true; const c0 = erpConfirmar;
+    if (pre) erpConfirmar = async function (o) { erpConfirmar = c0; if (o && o.titulo === "Sugerir Motoristas e Carros") return { q: pre.q, d: "", e: pre.e }; return c0.apply(this, arguments); };
+    try { return await e0.apply(this, arguments); } finally { ESC._semVaga = false; if (erpConfirmar !== c0) erpConfirmar = c0; } }; window.escEncDlg = escEncDlg; }
+{ const s0 = window.escSugerir; window.escSugerir = async function () { const c0 = erpConfirmar;
+    erpConfirmar = async function (o) { erpConfirmar = c0; const v = await c0.apply(this, arguments); if (o && o.titulo === "Sugerir a Escala" && v && typeof v === "object" && v.c === "enc") ESC._encPre = { q: v.v === "0" ? "m" : "mv", e: v.e === "0" ? "0" : "1" }; return v; };
+    try { return await s0.apply(this, arguments); } finally { if (erpConfirmar !== c0) erpConfirmar = c0; } }; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -70015,6 +70065,7 @@ CONFIG.version = "v0.14.263";   /* Escala: modelo 5x2 com 13 motoristas e Vagas;
 CONFIG.version = "v0.14.264";   /* Escala: rótulo da Vaga sem Fixo */
 CONFIG.version = "v0.14.265";   /* Escala: Sugerir num campo só, com o Modelo Sugerido; volta com a seta Macaé → */
 CONFIG.version = "v0.14.266";   /* Escala: Linha do Tempo sem a faixa da Vaga livre no dia */
+CONFIG.version = "v0.14.267";   /* Escala: Sugerir sem pergunta repetida; saída do modelo na linha certa */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

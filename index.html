@@ -69194,15 +69194,18 @@ escEscAcha = function (iso, de, para, min, max) { const du = escDurDe(de, para),
 escEscPor = function (id, iso, h, de, para, lin) { const d = escD(), t = `${de} → ${para}`, l = ((d.e[iso] = d.e[iso] || {})[id] = d.e[iso][id] || []); if (l.some(x => x.t === t && Math.abs(escMin(x.h) - escMin(h)) < 30)) return 0;
   const c = lin ? escEscCands(iso).find(x => x.h === h && x.de === de && x.para === para && x.lin === lin) : null, o = lin ? { h, t, l: lin } : { h, t }; if (c && c.hs !== h) o.hs = c.hs; l.push(o); return 1; };
 function escEscRot(c, iso, mots) { const m = (escAl(iso, c.k) || {}).m; return `${c.para === "Macaé" ? "Ida" : "Volta"} · ${c.h}${c.seg === "sobe" ? " (estimado)" : ""} · ${c.lin} · ${c.de} → ${c.para}${c.seg === "desce" ? " · desce no caminho" : c.seg === "sobe" ? " · sobe no caminho, saída das " + c.hs : ""} · ${m && mots.has(String(m)) ? "com " + escNomeCurto(escMotNome(m)) : "sem motorista"}`; }
-window.escEscAdd = async () => { const s = ESC.sel; if (!s || s.r === ESC_SEM || !escEdita()) return; const troca = ESC._escTroca, sel = { r: s.r, d: s.d }, T = ["Macaé → Conceição de Macabu", "Conceição de Macabu → Macaé", "Macaé → Santa Maria Madalena", "Santa Maria Madalena → Macaé"];
-  const cs = escEscCands(s.d), cx = escEscCtx(s.r, s.d), mots = new Set(escMots().map(m => m.id)), sug = cx ? cs.map((c, i) => ({ c, i })).filter(o => (cx.t ? `${o.c.de} → ${o.c.para}` === cx.t : o.c.de === cx.de) && escMin(o.c.h) >= cx.apos && escMin(o.c.h) <= cx.ate).slice(0, 6) : [];
-  const sd = cx ? (String(cx.t || cx.de || "").startsWith("Macaé") ? "v" : "i") : "", sn = c => c.para === "Macaé" ? "i" : "v"; let pri = sug.length ? -1 : cs.findIndex(c => !sd || sn(c) === sd);
-  const op = (c, i) => `<option value="${i}" data-s="${sn(c)}"${sd && sn(c) !== sd ? " hidden" : ""}${i === pri ? " selected" : ""}>${esc(escEscRot(c, s.d, mots))}</option>`;
-  const v = await erpConfirmar({ titulo: troca != null ? "Trocar o Horário do Escoteiro" : "Adicionar Escoteiro", sim: troca != null ? "Trocar" : "Adicionar", html: `<p>Deslocamento sem passageiros de ${esc(escMotNome(s.r))} em ${esc(escDiaRot(s.d))}. A lista traz os horários de todas as linhas do dia. Na linha Macaé × Santa Maria Madalena dá para descer ou subir em Conceição de Macabu.</p><div class="form-grid"><div class="field full"><label>Sentido</label><select class="lanc-in lanc-sel" data-cf="s" onchange="escEscFiltro(this.value)"><option value="v"${sd === "v" ? " selected" : ""}>Volta · Saindo de Macaé</option><option value="i"${sd === "i" ? " selected" : ""}>Ida · Indo para Macaé</option><option value=""${sd ? "" : " selected"}>Todos os Horários</option></select></div><div class="field full"><label>Horário do Painel</label><select class="lanc-in lanc-sel" data-cf="c">${sug.length ? `<optgroup label="Servem para Este Motorista${cx.t ? " (" + esc(cx.t) + ")" : ""}">${sug.map(o => op(o.c, o.i)).join("")}</optgroup>` : ""}<optgroup label="Todos os Horários do Dia">${cs.map(op).join("")}</optgroup><option value="outro">Outro Horário (Fora do Painel)</option></select></div><div class="field"><label>Fora do Painel: Trajeto</label><select class="lanc-in lanc-sel" data-cf="t">${T.map(x => `<option>${esc(x)}</option>`).join("")}</select></div><div class="field"><label>Fora do Painel: Horário</label><input class="lanc-in" type="time" data-cf="h"></div></div>`,
-    validar: c => /^\d\d:\d\d$/.test(c.h || "") ? "" : c.c !== "outro" ? (cs[Number(c.c)] ? "" : "Escolha um horário.") : "Digite o horário do deslocamento fora do Painel." });
-  if (!v || typeof v !== "object") return; const d = escD(); let novo; if (v.c === "outro" || /^\d\d:\d\d$/.test(v.h || "")) novo = { h: v.h, t: v.t }; else { const c = cs[Number(v.c)]; novo = { h: c.h, t: `${c.de} → ${c.para}`, l: c.lin }; if (c.hs !== c.h) novo.hs = c.hs; }
+window.escEscAdd = async () => { const s = ESC.sel; if (!s || s.r === ESC_SEM || !escEdita()) return; const troca = ESC._escTroca, sel = { r: s.r, d: s.d };   /* v0.14.260: só horários do Painel, filtrados pelo Sentido */
+  const cs = escEscCands(s.d), cx = escEscCtx(s.r, s.d), mots = new Set(escMots().map(m => m.id)), sn = c => c.para === "Macaé" ? "i" : "v";
+  const sug = cx ? cs.map((c, i) => ({ c, i })).filter(o => (cx.t ? `${o.c.de} → ${o.c.para}` === cx.t : o.c.de === cx.de) && escMin(o.c.h) >= cx.apos && escMin(o.c.h) <= cx.ate).slice(0, 6) : [];
+  const sd = cx ? (String(cx.t || cx.de || "").startsWith("Macaé") ? "v" : "i") : "v";
+  ESC._escOps = sv => { const op = (c, i) => `<option value="${i}">${esc(escEscRot(c, s.d, mots))}</option>`, su = sug.filter(o => !sv || sn(o.c) === sv), to = cs.map((c, i) => ({ c, i })).filter(o => !sv || sn(o.c) === sv);
+    return (su.length ? `<optgroup label="Servem para Este Motorista${cx && cx.t ? " (" + esc(cx.t) + ")" : ""}">${su.map(o => op(o.c, o.i)).join("")}</optgroup>` : "") + (to.length ? `<optgroup label="${sv === "i" ? "Todas as Idas do Dia" : sv === "v" ? "Todas as Voltas do Dia" : "Todos os Horários do Dia"}">${to.map(o => op(o.c, o.i)).join("")}</optgroup>` : `<option value="">Nenhum horário neste sentido</option>`); };
+  const v = await erpConfirmar({ titulo: troca != null ? "Trocar o Horário do Escoteiro" : "Adicionar Escoteiro", sim: troca != null ? "Trocar" : "Adicionar", html: `<p>Deslocamento sem passageiros de ${esc(escMotNome(s.r))} em ${esc(escDiaRot(s.d))}, num horário do Painel de Horários. Na linha Macaé × Santa Maria Madalena dá para descer ou subir em Conceição de Macabu.</p><div class="form-grid"><div class="field full"><label>Sentido</label><select class="lanc-in lanc-sel" data-cf="s" onchange="escEscFiltro(this.value)"><option value="v"${sd === "v" ? " selected" : ""}>Volta · Saindo de Macaé</option><option value="i"${sd === "i" ? " selected" : ""}>Ida · Indo para Macaé</option><option value="">Todos os Horários</option></select></div><div class="field full"><label>Horário do Painel</label><select class="lanc-in lanc-sel" data-cf="c">${ESC._escOps(sd)}</select></div></div>`,
+    validar: c => cs[Number(c.c)] && c.c !== "" ? "" : "Escolha um horário do Painel." });
+  ESC._escOps = null; if (!v || typeof v !== "object" || v.c === "" || !cs[Number(v.c)]) return; const d = escD(), c = cs[Number(v.c)], novo = { h: c.h, t: `${c.de} → ${c.para}`, l: c.lin }; if (c.hs !== c.h) novo.hs = c.hs;
   const L0 = ((d.e[sel.d] = d.e[sel.d] || {})[sel.r] = d.e[sel.d][sel.r] || []); if (troca != null && L0[troca]) L0[troca] = novo; else L0.push(novo);
   await escGravar(`escoteiro de ${escMotNome(sel.r)} em ${fmtDate(sel.d)} às ${novo.h} (${novo.t})`); paintGar(); };
+window.escEscFiltro = sv => { const sel = document.querySelector("#modal [data-cf=c]"); if (!sel || typeof ESC._escOps !== "function") return; sel.innerHTML = ESC._escOps(sv); sel.selectedIndex = 0; };
 window.escEscOpc = () => {};
 { const i0 = escItens; escItens = function (id, iso) { const l = i0.apply(this, arguments), e = id === ESC_SEM ? [] : ((escD().e[iso] || {})[id] || []); l.forEach(x => { if (x.esc && e[x.i] && e[x.i].hs) x.hs = e[x.i].hs; }); return l; }; window.escItens = escItens; }
 { const d0 = escDetHtml; escDetHtml = function () { const h = d0.apply(this, arguments), s = ESC.sel; if (!s || s.t !== "mot" || s.k) return h; const j = escJornada(s.r, s.d); if (!j || !j.it.some(x => x.esc && x.hs)) return h; const t = document.createElement("template"); t.innerHTML = h;
@@ -69403,9 +69406,7 @@ function escCopFonte(dAnt, para, i) { const q = escQuadro(para), mesmo = dAnt[i]
       que o motorista precisa; cada horário diz "Ida" ou "Volta". Antes a lista misturava os dois e era fácil escolher
       uma ida (12:00 Conceição → Macaé) achando que era volta.
    ===================================================================== */
-window.escEscFiltro = sv => { const sel = document.querySelector("#modal [data-cf=c]"); if (!sel) return; let pri = null;
-  [...sel.querySelectorAll("option[data-s]")].forEach(o => { o.hidden = !!sv && o.dataset.s !== sv; if (!o.hidden && !pri) pri = o; });
-  const at = sel.selectedOptions[0]; if (!at || at.hidden) { if (pri) sel.value = pri.value; } };
+/* v0.14.260: o filtro do Sentido passou a remontar a lista (escEscFiltro, junto do Adicionar Escoteiro) */
 function escEscMoverPer(ek, de, para, col) { const P = escPeriodos()[col], d = escD(); if (!P || !de || !para || de === para) return { n: 0, pul: 0 }; const [h, t] = ek.split("|"); let n = 0, pul = 0;
   P.dias.forEach(iso => { const L = (d.e[iso] || {})[de] || [], i = L.findIndex(x => x.h === h && x.t === t); if (i < 0) return; if (escSt(para, iso).charAt(0) === "X" || escFerDe(para, iso, true)) { pul++; return; }
     const x = L.splice(i, 1)[0]; ((d.e[iso] = d.e[iso] || {})[para] = d.e[iso][para] || []).push(x); if ((d.s[iso] || {})[para] === "F") delete d.s[iso][para]; n++; });
@@ -69426,6 +69427,16 @@ window.escEscMot = async (i, para) => { const s = ESC.sel; if (!s || !escEdita()
       b.parentElement.insertAdjacentHTML("afterbegin", `<select class="lanc-in lanc-sel esc-esm" aria-label="Motorista do escoteiro" onchange="escEscMot(${i}, this.value)">${escMots().map(m => `<option value="${esc(m.id)}"${m.id === s.r ? " selected" : ""}>${esc(m.nome)}</option>`).join("")}</select> `); });
     return t.innerHTML; }; window.escDetHtml = escDetHtml; }
 { const st = document.createElement("style"); st.textContent = `.esc-esm{min-width:220px;margin-right:6px}.esc-sp.es[draggable]{cursor:grab}`; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.260 (Rafael, 15/12 08:04) · Adicionar Escoteiro: só o sentido escolhido; sem "Fora do Painel"
+   "Se estamos selecionando o sentido, não conseguimos, como nos demais módulos, selecionar apenas os horários do sentido
+   selecionado? Além disso, para que temos Fora do Painel - Trajeto, se isso significa que não há veículos para o
+   transbordo do motorista ao local indicado?"
+   1. A lista de horários é remontada pelo Sentido (antes as outras opções só ficavam ocultas, e em alguns navegadores
+      continuavam aparecendo).
+   2. Saíram "Fora do Painel: Trajeto", "Fora do Painel: Horário" e "Outro Horário": o escoteiro vai sempre num horário
+      do Painel de Horários.
+   ===================================================================== */
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -69809,6 +69820,7 @@ CONFIG.version = "v0.14.256";   /* Escala: tempo do fretamento em todas as conta
 CONFIG.version = "v0.14.257";   /* Escala: Limpar Escala tira também escoteiros e folgas; célula vazia mostra só Livre */
 CONFIG.version = "v0.14.258";   /* Escala, conferência de ponta a ponta: fretamento com origem e destino na sequência do motorista; Copiar Semana respeita feriados e leva as escalas do modelo; cores de Folga, Livre e Afastado */
 CONFIG.version = "v0.14.259";   /* Escala: alerta 'Pode não haver tempo'; o que o Painel não tem não aparece; escoteiro arrastável e com troca de motorista no Quadro; Adicionar Escoteiro com Sentido (Ida ou Volta) */
+CONFIG.version = "v0.14.260";   /* Adicionar Escoteiro: lista só com o sentido escolhido; sem Fora do Painel */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

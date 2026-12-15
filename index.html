@@ -69317,6 +69317,35 @@ escReligar = function () {
       const v = await erpConfirmar({ titulo: "Não Cabe neste Horário", sim: "Alocar Mesmo Assim", html: `<p><b>${esc(nome)}</b>: ${esc(mot)}</p><p class="sup">Se alocar, o horário fica marcado em vermelho até ser resolvido. Duas saídas no mesmo horário nunca são aceitas.</p>` });
       if (v) escPerMover(k, de, b.dataset.id, col); }, true); }; window.escMnAbrir = escMnAbrir; }
 { const st = document.createElement("style"); st.textContent = `.esc-mn .esc-mnh{font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:#8f1f17;text-align:center;padding:8px 0 4px;border-top:1px solid var(--linha);margin-top:4px}`; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.257 (Rafael, 15/12 06:45) · Limpar Escala tira os escoteiros; célula vazia é só "Livre"
+   "Limpar a Escala não remove Esc? No modelo limpo já menciona o que o modelo base pede? Não deveria ser apenas Livre?"
+   1. Limpar Escala tira também os escoteiros e as folgas quando limpa os motoristas ("Folga também fica fixo na
+      tabela? Que limpeza é essa?"). Ficam só os afastamentos, o turno fixo e as manutenções dos carros.
+   2. A nota do modelo só aparece quando o motorista já tem saída no período: célula vazia mostra só "Livre". E o que
+      está sem motorista não é mais chamado de "está com outro": vira "O modelo pede e está em Faltam Alocar".
+   3. Faltam Alocar: um horário por linha em cada coluna ("por que 15:10 não ficou abaixo de 11:30?").
+   ===================================================================== */
+escModNota = function (i, p, id, iso) {
+  const sc = escMod()[i], k = ESC_PK[p.q]; if (!sc || !id || sc.f[k] || escSt(id, iso).charAt(0) === "X" || !escItens(id, iso).length) return ""; const falta = [], outro = [], sem = [];
+  sc.p[k].forEach(it => { if (it.esc) return; const c = escModCands(it, iso), rot = `${it.h} ${it.s === "I" ? "Ida" : "Volta"}`; if (!c.length) { falta.push(rot); return; } if (c.some(t => String(escOk(iso, t).m || "") === id)) return; const m = escOk(iso, c[0]).m; if (m) outro.push(`${rot} (${escNomeCurto(escMotNome(m))})`); else sem.push(rot); });
+  return (falta.length ? `<small class="df mn">O modelo pede e o Painel de Horários não tem: ${esc(falta.join(", "))}</small>` : "") + (outro.length ? `<small class="df mn">O modelo pede e está com outro: ${esc(outro.join(", "))}</small>` : "") + (sem.length ? `<small class="df mn">O modelo pede e está em Faltam Alocar: ${esc(sem.join(", "))}</small>` : ""); };
+/* 3. Faltam Alocar: um horário por linha em cada coluna (antes, dois horários estreitos dividiam a mesma linha, como 11:30 e 15:10) */
+{ const st = document.createElement("style"); st.textContent = ".esc-fg>div{flex-direction:column;flex-wrap:nowrap}"; document.head.appendChild(st); }
+window.escLimpar = async () => {
+  if (!escEdita()) return; const dias = escDias();
+  const v = await erpConfirmar({ titulo: "Limpar Escala", perigo: true, sim: "Limpar", html: `<p>Tira os motoristas e os carros das saídas da semana de <b>${esc(escSemRot())}</b>, para montar de novo. Com os motoristas saem também os <b>escoteiros</b> e as <b>folgas</b>: a semana volta a ficar em branco. Ficam só os afastamentos, o turno fixo e as manutenções dos carros.</p>
+    <div class="form-grid"><div class="field"><label>O Que Limpar</label><select class="lanc-in lanc-sel" data-cf="q"><option value="mv">Motoristas e Carros</option><option value="m">Só os Motoristas</option><option value="v">Só os Carros</option></select></div><div class="field"><label>Quando</label><select class="lanc-in lanc-sel" data-cf="d"><option value="">A Semana Inteira</option>${dias.map(iso => `<option value="${iso}">${esc(escDiaRot(iso))}</option>`).join("")}</select></div>
+</div>` });
+  if (!v || typeof v !== "object") return; const d = escD(), alvo = v.d && dias.includes(v.d) ? [v.d] : dias; let n = 0, ne = 0, nf = 0;
+  alvo.forEach(iso => { Object.values(d.a[iso] || {}).forEach(a => { if (!a) return; if (v.q !== "v" && a.m) { a.m = ""; n++; } if (v.q !== "m" && a.v) { a.v = ""; n++; } });
+    if (v.q !== "v" && d.e[iso]) { Object.keys(d.e[iso]).forEach(id => { ne += (d.e[iso][id] || []).length; }); d.e[iso] = {}; }
+    if (v.q !== "v" && d.s[iso]) Object.keys(d.s[iso]).forEach(id => { if (d.s[iso][id] === "F") { delete d.s[iso][id]; nf++; } }); });
+  if (!n && !ne && !nf) { toast("Não havia nada para limpar."); return; }
+  const partes = [n ? `${n} alocação(ões)` : "", ne ? `${ne} escoteiro(s)` : "", nf ? `${nf} folga(s)` : ""].filter(Boolean).join(", ");
+  if (await escGravar(`limpeza ${alvo.length === 1 ? "de " + fmtDate(alvo[0]) : "da semana"}: ${partes}`)) toast(`Removido(s): ${partes}.`, 5000);
+  paintGar();
+};
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -69697,6 +69726,7 @@ CONFIG.version = "v0.14.253";   /* Celular: cabeçalho da página não alarga ma
 CONFIG.version = "v0.14.254";   /* Escala Vigente: Salvar Novo Modelo de Rotação (a semana na tela vira o modelo do Sugerir; o anterior fica guardado) */
 CONFIG.version = "v0.14.255";   /* Escala: fretamento dos dias já guardados mostra a linha (1001-F), como os dias do Painel */
 CONFIG.version = "v0.14.256";   /* Escala: tempo do fretamento em todas as contas (Parâmetros, linha ou 60 min); nenhum caminho de alocação aceita duas saídas que se sobrepõem; lista de motoristas com quem não cabe no fim */
+CONFIG.version = "v0.14.257";   /* Escala: Limpar Escala tira também escoteiros e folgas; célula vazia mostra só Livre */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

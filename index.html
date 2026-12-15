@@ -70652,6 +70652,32 @@ async function escEVAplicarSemana() {
       if (d.e[iso] && d.e[iso][id]) { delete d.e[iso][id]; } }); });
   try { escEscAuto(dias); } catch (e) {} try { escEscEnxugar(null); } catch (e) {}
   d.fila = fila.slice(); escEnxugar(); if (n || op) await escGravar(`escalas reaplicadas à semana (${n} alteração(ões))`); }
+/* =====================================================================
+   v0.14.289 (Rafael, 15/12 19:48) · Madalena é a mesma viagem da 1000 marcada
+   "A linha 2000 saindo de Macaé é o mesmo horário da saída de Macaé; só precisamos dos horários na linha 2000, não um
+   para cada; o horário que sai de Madalena é apenas um horário mais cedo do que temos em Conceição, pois chega de
+   Madalena a Conceição na mesma viagem."
+   Na Escala, cada viagem de Madalena passa a ser uma só:
+   · "Ponto Final Madalena" (Macaé 08:30 e 16:00; domingo 19:00): sai de Macaé, passa em Conceição e termina em Madalena.
+   · "Saída de Madalena" (Conceição 08:45 e 17:30): a viagem começa em Madalena (06:30 e 15:30, o horário do bloco
+     Madalena do Painel; sem ele, o de Conceição menos o tempo Madalena ↔ Conceição), passa em Conceição e termina em Macaé.
+   · As linhas do bloco "Madalena" do Painel que repetem essas viagens são ignoradas na Escala (ficam na Tabela de
+     Horários até serem desativadas lá). A chave da saída continua a da linha marcada, então nada do que já está
+     alocado se perde.
+   Tempos médios: Madalena ↔ Macaé 3h35 (06:30 → 10:05) e Madalena ↔ Conceição 2h15, pelos horários do Painel.
+   ===================================================================== */
+{ Object.assign(ESC_MED0, { "2000": 215, MC: 135 }); }
+{ const v0 = escViagens, memo = new WeakMap();
+  const bloco = t => String(t.k || "").split("|")[0], tagDe = t => { const x = (HOR_STATE.itens || []).find(y => y.Horario === t.h && [y.Bloco || "", y.Origem || "", y.Horario, y.Servico || ""].join("|") === t.k.split("|").slice(0, 4).join("|")); return x ? String(x.Madalena || "") : ""; };
+  const junta = L => { const mad = L.filter(t => bloco(t) === "Madalena"), out = [], usadas = new Set(), sai = mad.filter(t => t.de === "Santa Maria Madalena").sort((a, b) => a.h.localeCompare(b.h)); let ns = 0; const MC = escMedP().MC || 135;
+    L.forEach(t => { if (bloco(t) === "Madalena") return;
+      if (!t.fret && t.de === "Conceição de Macabu" && (/sa[ií]da de madalena/i.test(t.obs || "") || /sa[ií]da de madalena/i.test(tagDe(t)))) { const m = sai[ns++]; const h = m ? m.h : escHM(escMin(t.h) - MC); if (m) usadas.add(m.k); out.push(Object.assign({}, t, { h, de: "Santa Maria Madalena", hc: t.h, lin: "Linha 2000" })); return; }
+      if (!t.fret && t.de === "Macaé" && t.para === "Santa Maria Madalena") { const m = mad.find(y => y.de === "Macaé" && y.h === t.h); if (m) usadas.add(m.k); out.push(Object.assign({}, t, { lin: "Linha 2000" })); return; }
+      out.push(t); });
+    mad.forEach(m => { if (!usadas.has(m.k) && !out.some(t => t.h === m.h && t.de === m.de && t.para === m.para)) out.push(m); });
+    return out.sort((a, b) => a.h.localeCompare(b.h)); };
+  escViagens = function (iso) { const raw = v0.apply(this, arguments); if (!raw || !raw.length) return raw; let r = memo.get(raw); if (!r) { r = junta(raw); memo.set(raw, r); } return r; }; window.escViagens = escViagens; }
+{ const t0 = escTrechoTxt; escTrechoTxt = function (t) { if (t && t.hc) return `Santa Maria Madalena ${t.h} → Conceição de Macabu ${t.hc} → Macaé`; if (t && !t.fret && t.de === "Macaé" && t.para === "Santa Maria Madalena") return "Macaé → Conceição de Macabu → Santa Maria Madalena"; return t0.apply(this, arguments); }; window.escTrechoTxt = escTrechoTxt; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -71064,6 +71090,7 @@ CONFIG.version = "v0.14.285";   /* Alocação do Recurso: faixa para cada escala
 CONFIG.version = "v0.14.286";   /* Escala: Ctrl + Shift + clique tira o horário; excluir escala renumera as letras */
 CONFIG.version = "v0.14.287";   /* Escala Vigente: cabeçalho fixo na rolagem; arrastar entre escalas corrigido */
 CONFIG.version = "v0.14.288";   /* Escala Vigente e Alocação do Recurso integradas: o modelo gravado reaplica a semana */
+CONFIG.version = "v0.14.289";   /* Escala: viagem de Madalena é uma só (a 1000 marcada); bloco Madalena ignorado */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

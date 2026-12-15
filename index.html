@@ -70073,7 +70073,7 @@ window.escEVAbrir = async n => {   /* a escala dia a dia: trabalha, folga ou dis
     <div class="form-grid">${ESC_EVD.map((k, i) => `<div class="field"><label>${ESC_EVN[i]}</label><select class="lanc-in lanc-sel" data-cf="s${k}"><option value="T" ${e.d[k].st === "T" ? "selected" : ""}>Trabalha</option><option value="F" ${e.d[k].st === "F" ? "selected" : ""}>Folga</option><option value="D" ${e.d[k].st === "D" ? "selected" : ""}>Disponível</option></select></div><div class="field"><label>Horários de ${ESC_EVN[i]}</label><input class="lanc-in" data-cf="h${k}" value="${esc(e.d[k].its.map(escEVTok).join(", "))}"></div>`).join("")}
     <div class="field full"><label>Rodízio</label><select class="lanc-in lanc-sel" data-cf="fx"><option value="0" ${e.fixo ? "" : "selected"}>Gira com as demais (Avançar A → B)</option><option value="1" ${e.fixo ? "selected" : ""}>Fixa (não gira)</option><option value="x">Excluir esta escala</option></select></div></div>`,
     validar: c => { for (const k of ESC_EVD) { if (c["s" + k] !== "T" || !String(c["h" + k] || "").trim()) continue; const r = escModParse(`${n} | SEG-SEX: ${c["h" + k]}`); if (r.err.length) return `${k}: ${r.err[0]}`; } return ""; } });
-  if (!v || typeof v !== "object") return; if (v.fx === "x") { const ok = await erpConfirmar({ titulo: `Excluir a Escala ${n}`, sim: "Excluir", html: `<p>Os horários da Escala ${n} voltam para Faltam Alocar. O Desfazer da Escala Vigente traz de volta.</p>` }); if (!ok) return; return escEVGravar(EV.filter(x => x.n !== n), `Escala ${n} excluída.`); }
+  if (!v || typeof v !== "object") return; if (v.fx === "x") { const ok = await erpConfirmar({ titulo: `Excluir a Escala ${n}`, sim: "Excluir", html: `<p>Os horários da Escala ${n} voltam para Faltam Alocar. O Desfazer da Escala Vigente traz de volta.</p>` }); if (!ok) return; return escEVGravar(escEVRenum(EV.filter(x => x.n !== n)), `Escala ${n} excluída; as seguintes renumeradas.`); }
   ESC_EVD.forEach(k => { const st = v["s" + k], txt = String(v["h" + k] || "").trim(); const its = st === "T" && txt ? ((escModParse(`${n} | SEG-SEX: ${txt}`).M[0] || { p: { ss: [] } }).p.ss) : []; e.d[k] = { st: st === "F" ? "F" : its.length ? "T" : "D", its: st === "F" ? [] : its }; });
   e.fixo = v.fx === "1"; await escEVGravar(EV, `Escala ${n} gravada.`); };
 function escEVHtml() {
@@ -70551,7 +70551,7 @@ window.escEVAbrir = async n => {
     <div class="eve-g">${ESC_EVD.map((k, j) => `<div class="eve-d" data-eved="${k}"><div class="eve-dn"><b>${ESC_EVN[j]}</b><span class="sup">${esc(escDiaRot(escEVIso(j)))}</span><select class="lanc-in lanc-sel" onchange="escEVEdSt('${k}', this.value)"><option value="T">Trabalha</option><option value="F">Folga</option><option value="D">Disponível</option></select></div><div class="eve-h"></div><div class="eve-j"></div></div>`).join("")}</div><input type="hidden" data-cf="ok" value="1">`;
   window._evDel = 0; const p = erpConfirmar({ titulo: `Escala ${n}`, sim: "Gravar", html }); setTimeout(escEVEdPinta, 30); const v = await p; const del = window._evDel; window._evDel = 0; ESC._evEd = null;
   if (!v || typeof v !== "object") return;
-  if (del) { const ok = await erpConfirmar({ titulo: `Excluir a Escala ${n}`, sim: "Excluir", html: `<p>Os horários da Escala ${n} voltam para Faltam Alocar. O Desfazer da Escala Vigente traz de volta.</p>` }); if (!ok) return; return escEVGravar(EV.filter(x => x.n !== n), `Escala ${n} excluída.`); }
+  if (del) { const ok = await erpConfirmar({ titulo: `Excluir a Escala ${n}`, sim: "Excluir", html: `<p>Os horários da Escala ${n} voltam para Faltam Alocar. O Desfazer da Escala Vigente traz de volta.</p>` }); if (!ok) return; return escEVGravar(escEVRenum(EV.filter(x => x.n !== n)), `Escala ${n} excluída; as seguintes renumeradas.`); }
   ESC._evEd = E; const EV2 = escEVEdLer(); ESC._evEd = null;
   EV2.forEach(o => { if (o.n === n) return; ESC_EVD.forEach((k, j) => { const iso = escEVIso(j), mine = new Set((E.d[k].ks || [])); if (o.d[k].st !== "T") return; const us = new Set(); o.d[k].its = o.d[k].its.filter(it => { if (it.esc) return true; const t = escModAcha(it, iso, us); if (t) us.add(t.k); return !(t && mine.has(t.k)); }); if (!o.d[k].its.length) o.d[k].st = "D"; }); });   /* o horário trazido sai da outra escala */
   await escEVGravar(EV2, `Escala ${n} gravada.`); };
@@ -70595,6 +70595,25 @@ document.addEventListener("keydown", e => { if (e.key !== "Escape") return; let 
    clique no nome abre a escolha do motorista; os horários continuam sem motorista (e em "Sem Motorista") até alguém
    ser escolhido, e podem ser clicados ou arrastados para um motorista como os demais.
    ===================================================================== */
+/* =====================================================================
+   v0.14.286 (Rafael, 15/12 19:30) · Ctrl + Shift + clique tira o horário; excluir escala renumera
+   1. "Para remover horários alocados tenho que fazer um a um... podemos adicionar um atalho Ctrl + Shift + clique
+      para remover": na Escala Vigente, Ctrl + Shift + clique num horário de uma escala manda ele para Faltam Alocar
+      na hora (nos 5 dias, na coluna de segunda a sexta); com vários marcados por Ctrl + clique, Ctrl + Shift + clique
+      tira todos. Na Alocação do Recurso, Ctrl + Shift + clique numa saída tira do motorista (vira Sem Motorista);
+      com várias marcadas, tira todas.
+   2. "Deletar uma escala não reordena a sequência: a Escala A some da lista": ao excluir, as escalas seguintes
+      passam uma letra para trás (B vira A…), sem K; as Vagas (V1…) ficam como estão. Quem está nas escalas continua
+      na mesma posição (a ordem é a do rodízio), e os "=X" de dia útil acompanham a letra nova.
+   ===================================================================== */
+function escEVRenum(EV) { const mapa = {}; let i = 0; const letra = () => { for (;;) { const c = String.fromCharCode(65 + i++); if (c !== "K") return c; } };
+  EV.forEach(e => { if (e.vaga) { mapa[e.n] = e.n; return; } const n = letra(); mapa[e.n] = n; }); EV.forEach(e => { e.n = mapa[e.n] || e.n; }); return EV; }
+{ const c0 = window.escEVCliqueM; window.escEVCliqueM = (ev, n, col, i, tk) => { if (ev && (ev.ctrlKey || ev.metaKey) && ev.shiftKey) { const M = (ESC._evMul || []).filter(x => x.col === col && x.n && !x.tk); ESC._evMul = [];
+      if (M.length) return escEVMoverLote(M, "", col); if (n && i != null) return escEVMover(n, "", col, i); return paintGar(); } return c0(ev, n, col, i, tk); }; }
+{ const c0 = window.escAlClicaM; window.escAlClicaM = async (ev, k, dono, ei) => { if (ev && (ev.ctrlKey || ev.metaKey) && ev.shiftKey && ei == null) { const S = escAlS(), iso = escDias()[S.dia], d = escD(), ks = (S.mul || []).length ? S.mul.slice() : [k]; S.mul = []; let n = 0, de = "";
+      ks.forEach(kk => { const a = escAl(iso, kk); if (a && a.m) { de = a.m; a.m = ""; n++; } }); if (!n) return paintGar();
+      if (await escGravar(`${n} saída(s) de ${ks.length === 1 ? escNomeDe(de) : "motoristas"} para Sem Motorista em ${fmtDate(iso)}`)) toast(`${n} saída(s) sem motorista.`); return paintGar(); } return c0(ev, k, dono, ei); }; }
+{ const h0 = escEVHtml; escEVHtml = function () { return h0.apply(this, arguments).replace("Clique no nome da escala para acertar um dia diferente.", "Clique no nome da escala para acertar um dia diferente. Ctrl + clique marca vários; Ctrl + Shift + clique tira do horário da escala."); }; window.escEVHtml = escEVHtml; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -71004,6 +71023,7 @@ CONFIG.version = "v0.14.282";   /* Tabela de Horários: Linha do Tempo e Quadro 
 CONFIG.version = "v0.14.283";   /* Escala Vigente: editor da escala com os horários do Painel; Excluir Escala; nome e escala em duas linhas; seta da volta à esquerda */
 CONFIG.version = "v0.14.284";   /* Escala: seleção múltipla com Ctrl + clique na Escala Vigente e na Alocação do Recurso */
 CONFIG.version = "v0.14.285";   /* Alocação do Recurso: faixa para cada escala sem motorista */
+CONFIG.version = "v0.14.286";   /* Escala: Ctrl + Shift + clique tira o horário; excluir escala renumera as letras */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

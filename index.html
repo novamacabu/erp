@@ -67388,7 +67388,7 @@ escViagens = function (iso) { return ESC._vc[iso] || (ESC._vc[iso] = escViagensB
 function escSnapLer() { ESC.snapP = {}; ESC._vc = {}; const it = (ESC._itens || []).find(x => x.Title === ESC.seg + "|painel"); if (it) { try { const v = JSON.parse(it.Dados || "{}"); if (v && typeof v === "object") ESC.snapP = v; } catch (e) {} } }
 async function escCongelar() {   /* os dias que já passaram guardam os horários como estavam */
   if (!escEdita() || !HOR_STATE.itens || !HOR_STATE.itens.length || ESC._cong) return; const hoje = todayISO(), falta = escDias().filter(iso => iso < hoje && !Array.isArray(ESC.snapP[iso])); if (!falta.length) return;
-  ESC._cong = true; falta.forEach(iso => { ESC.snapP[iso] = escViagensBase(iso, true).map(t => [t.k, t.h, t.de, t.para, t.lin, t.fret ? 1 : 0, t.serv, t.obs]); });
+  ESC._cong = true; falta.forEach(iso => { ESC.snapP[iso] = escViagensBase(iso, true).map(t => [t.k, t.h, t.de, t.para, t.lin, t.fret ? 1 : 0, t.serv, t.obs, t.ln || ""]); });
   const t = ESC.seg + "|painel", f = { Dados: JSON.stringify(ESC.snapP), Situacao: "Rascunho" }, it = (ESC._itens || []).find(x => x.Title === t);
   try { if (it) { await SP.update(ESC.site.id, ESC.list.id, it._id, f); Object.assign(it, f); } else { const r = await SP.create(ESC.site.id, ESC.list.id, Object.assign({ Title: t }, f)); (ESC._itens = ESC._itens || []).push(Object.assign({ _id: String(r.id), Title: t }, f)); } } catch (e) { console.warn("escCongelar", e); falta.forEach(iso => delete ESC.snapP[iso]); }
   ESC._cong = false; ESC._vc = {};
@@ -69263,6 +69263,18 @@ window.escModVoltarAnt = async () => {
 { const c0 = erpConfirmar; erpConfirmar = function (o) { if (o && o.titulo === "Modelo de Rotação" && typeof o.html === "string" && escModAnt()) o = Object.assign({}, o, { html: o.html.replace(/(<div class="esc-cbl">)/, `$1<button type="button" class="btn sm" onclick="document.querySelector('#modal [data-cf=t]').value = escModAnt()">Voltar ao Modelo Anterior</button>`) }); return c0.apply(this, arguments.length > 1 ? [o].concat([].slice.call(arguments, 1)) : [o]); }; window.erpConfirmar = erpConfirmar; }
 escModDaSemana = function () { return escModDaVigente().t; };
 { const st = document.createElement("style"); st.textContent = ".modal textarea.esc-mdt{min-height:340px}"; document.head.appendChild(st); }   /* a regra geral .modal textarea (64 px) vencia a do modelo */   /* "Montar a Partir Desta Semana" no diálogo usa os mesmos nomes de escala */
+/* =====================================================================
+   v0.14.255 (Rafael, 15/12 06:31) · Fretamento com "F" e "1001-F" na mesma semana
+   Os dias que já passaram guardam uma cópia dos horários (para a escala do passado não mudar se o Painel mudar).
+   A cópia não guardava a linha do fretamento; por isso o fretamento da segunda-feira (dia já guardado, e o dia que
+   a Escala Vigente mostra para Segunda a Sexta) saía como "F", e o da sexta, lido do Painel, como "1001-F".
+   Agora a cópia guarda a linha; nas cópias antigas, a linha vem do horário do Painel com a mesma chave.
+   ===================================================================== */
+{ const b0 = escViagensBase; escViagensBase = function (iso, aoVivo) { const l = b0.apply(this, arguments); if (aoVivo || !l.length || !l[0].snap) return l;
+    const sp = (ESC.snapP || {})[iso] || []; let viv = null;
+    l.forEach((t, i) => { if (!t.fret) return; const r = sp[i]; if (r && r[0] === t.k && r[8] != null) { t.ln = r[8]; return; }
+      if (!viv) { try { viv = new Map(b0.call(this, iso, true).map(x => [x.k, x])); } catch (e) { viv = new Map(); } } const v = viv.get(t.k); t.ln = v ? v.ln || "" : ""; });
+    return l; }; window.escViagensBase = escViagensBase; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -69641,6 +69653,7 @@ CONFIG.version = "v0.14.251";   /* Escala Vigente: clicar no horário abre a lis
 CONFIG.version = "v0.14.252";   /* Escoteiro: uma lista só com os horários de todas as linhas do dia; na linha Macaé × Santa Maria Madalena dá para descer ou subir em Conceição de Macabu (Sugerir também usa); saem os trajetos diretos Conceição × Madalena */
 CONFIG.version = "v0.14.253";   /* Celular: cabeçalho da página não alarga mais a tela (subtítulo quebra em linhas) */
 CONFIG.version = "v0.14.254";   /* Escala Vigente: Salvar Novo Modelo de Rotação (a semana na tela vira o modelo do Sugerir; o anterior fica guardado) */
+CONFIG.version = "v0.14.255";   /* Escala: fretamento dos dias já guardados mostra a linha (1001-F), como os dias do Painel */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

@@ -69730,7 +69730,7 @@ function escEscChave(e) { return `${e.h}|${e.t}`; }
 function escEscEnxugarDia(iso, antes) {   /* escoteiro automático só entre as saídas e na volta para casa; o do início do turno é manual */
   const d = escD(), E = d.e[iso] || {}; let n = 0;
   Object.keys(E).forEach(id => { const its = escItens(id, iso), tr = its.map((x, i) => x.esc ? -1 : i).filter(i => i >= 0), f = tr.length ? tr[0] : -1, l = tr.length ? tr[tr.length - 1] : -1, ja = (antes && antes[iso] && antes[iso][id]) || new Set(), tira = new Set();
-    its.forEach((x, i) => { if (!x.esc) return; const e = (E[id] || [])[x.i]; if (!e || ja.has(escEscChave(e))) return; if (f < 0 || i < f) tira.add(x.i); });   /* o da volta para casa, depois da última saída, fica */
+    its.forEach((x, i) => { if (!x.esc) return; const e = (E[id] || [])[x.i]; if (!e || ja.has(escEscChave(e))) return; const ant = i > 0 ? its[i - 1] : null, cedo = ant && ant.dur && escMin(x.h) < escMin(ant.h) + ant.dur.mn; if (f < 0 || i < f || cedo || (i > l && !e.l)) tira.add(x.i); });   /* v0.14.273: nunca antes de o motorista chegar; a volta para casa só numa saída do Painel */
     if (tira.size) { E[id] = (E[id] || []).filter((e, k) => !tira.has(k)); n += tira.size; if (!E[id].length) delete E[id]; } });
   return n; }
 function escEscFoto() { const d = escD(), o = {}; escDias().forEach(iso => { o[iso] = {}; Object.entries(d.e[iso] || {}).forEach(([id, l]) => { o[iso][id] = new Set((l || []).map(escEscChave)); }); }); return o; }
@@ -69822,6 +69822,37 @@ function escPeriodosDia(P0) { return function () { const P = P0.apply(this, argu
    e Grafite azulado na linha 1000". Vale no Painel de Horários e na Escala (etiquetas, pílulas, barras e legenda).
    ===================================================================== */
 { const st = document.createElement("style"); st.textContent = ".esc-lt.n0,.esc-lt.l1000,.hor-linha.l1000{background:#1E3A5F!important;color:#fff!important;border-color:#1E3A5F!important}.esc-lt.n1,.esc-lt.l1001,.hor-linha.l1001{background:#C2410C!important;color:#fff!important;border-color:#C2410C!important}"; document.head.appendChild(st); }
+/* =====================================================================
+   v0.14.273 (Rafael, 15/12 13:26) · "Por que um escoteiro nessa alocação?"
+   Um motorista com só o fretamento das 05:30 ganhou um "escoteiro de volta para casa" às 06:20, fora do Painel e antes
+   de o fretamento chegar (as voltas da rota dele, 08:30 e 16:00, estavam com as Vagas na semana gravada). A regra do
+   Rafael ("escoteiro apenas entre horários") passa a valer ao pé da letra: ao aplicar o modelo, o escoteiro automático
+   nunca sai antes de o motorista chegar, e o da volta para casa (depois da última saída) só fica se for numa saída
+   que existe no Painel; o do início do turno segue manual. Os escoteiros postos à mão continuam onde estão.
+   2. "Ainda ficam horários pendentes, por quê? Não combinamos de alocar 4 viagens por motorista, ou o mais próximo,
+      e os demais nos motoristas fantasmas?": a sobra passa por três degraus antes de ficar em Faltam Alocar:
+      a) o dono da saída no modelo (a rota que pede aquele horário), se está trabalhando no dia, sem bater horário,
+         sem quebrar regra e com menos de 4 saídas;
+      b) outro motorista real que trabalha no dia, nas mesmas condições (menos saídas primeiro);
+      c) a Vaga que trabalha no dia e cabe; se nenhuma cabe, a Vaga com menos saídas no dia, mesmo na folga dela
+         (a Vaga é proposta de contratação: a diretoria vê que aquele dia precisa de mais gente).
+   ===================================================================== */
+function escDonoMod(iso, t) {   /* o motorista cuja rota no modelo pede esta saída */
+  const M = escMod(), fila = escFilaMod() || [], P = escPeriodos().find(p => p.dias.includes(iso)); if (!P) return ""; const k = ESC_PK[P.q];
+  for (let i = 0; i < M.length; i++) { const id = fila[i]; if (!id || escEhVaga(id)) continue; if ((escModIts(M[i], k, iso, M) || []).some(it => { if (it.esc || it.h !== t.h) return false; const q = escModAcha(it, iso, new Set()); return q && q.k === t.k; })) return id; }
+  return ""; }
+function escReaisCompletar(dias) {   /* degraus a) e b): motoristas reais, até 4 saídas no dia; o escoteiro que faltar entra junto, e nada pode ficar vermelho */
+  let n = 0; const reais = escMots().filter(m => !escEhVaga(m.id)).map(m => m.id), d = escD(), verm = (id, iso) => { const j = escJornada(id, iso); return j ? j.al.filter(x => x.g === 2).length : 0; };
+  (dias || escDias()).forEach(iso => { escViagens(iso).slice().sort((a, b) => a.h.localeCompare(b.h)).forEach(t => { const a = escAl(iso, t.k, true); if (a.m) return; const dono = escDonoMod(iso, t), cand = [];
+      reais.forEach(id => { if (escSt(id, iso)) return; const ts = escDoMot(id, iso); if (!ts.length || ts.length >= 4) return;   /* só quem já trabalha no dia (a folga e o dia livre ficam como estão) */
+        if (escChoque(id, iso, t.k)) return; const r = escTesteM(id, iso, t.k) || {}; if (r.c && !(r.c === 3 && /falta o Escoteiro/.test(r.t || ""))) return; cand.push({ id, q: (id === dono ? -100 : 0) + ts.length * 5 + (r.p || 0) + (r.c ? 3 : 0) }); });
+      cand.sort((x, y) => x.q - y.q).some(c => { const v0 = verm(c.id, iso), E = d.e[iso] = d.e[iso] || {}, e0 = (E[c.id] || []).slice(); a.m = c.id; try { escEscAuto([iso]); } catch (e) {}
+        if (verm(c.id, iso) <= v0) { n++; return true; } a.m = ""; if (e0.length) E[c.id] = e0; else delete E[c.id]; return false; }); }); }); return n; }
+{ const v0 = escVagaCompletar; escVagaCompletar = function (dias) { let n = 0; try { n += escReaisCompletar(dias); } catch (e) { console.error(e); } n += v0.apply(this, arguments);
+    const vs = escMots().filter(m => escEhVaga(m.id)); if (!vs.length) return n; const d = escD();   /* degrau c): sem Vaga livre que caiba, a de menos saídas, mesmo na folga */
+    (dias || escDias()).forEach(iso => escViagens(iso).slice().sort((a, b) => a.h.localeCompare(b.h)).forEach(t => { const a = escAl(iso, t.k, true); if (a.m) return; let best = null;
+      vs.forEach(m => { if (escChoque(m.id, iso, t.k)) return; const r = escTesteM(m.id, iso, t.k) || {}; if (/^Pode não haver tempo/.test(r.t || "") || r.c === 9) return; const q = escDoMot(m.id, iso).length * 10 + (escSt(m.id, iso) === "F" ? 5 : 0); if (!best || q < best.q) best = { id: m.id, q }; });
+      if (best) { a.m = best.id; if ((d.s[iso] || {})[best.id] === "F") delete d.s[iso][best.id]; n++; } })); return n; }; window.escVagaCompletar = escVagaCompletar; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -70218,6 +70249,7 @@ CONFIG.version = "v0.14.269";   /* Escala: M e N só na 2000; 1 h de refeição;
 CONFIG.version = "v0.14.270";   /* Escala: rotas fixas da 2000 passam a ser A e B */
 CONFIG.version = "v0.14.271";   /* Escala Vigente: uma coluna por dia e a Jornada por último */
 CONFIG.version = "v0.14.272";   /* Cores das linhas: 1001 laranja escuro, 1000 grafite azulado */
+CONFIG.version = "v0.14.273";   /* Escala: escoteiro automático só entre duas saídas e numa saída do Painel */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

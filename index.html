@@ -70963,6 +70963,114 @@ function escParHerda(iso, so) { const d = ESC.dados; if (!d || !d.a) return 0; c
         const madDe = id => escDoMot(String(id), iso).some(x => x.de === "Santa Maria Madalena" || x.para === "Santa Maria Madalena");   /* só quem já faz Madalena no dia leva o ônibus inteiro */
         if (ma && !mb && madDe(a.m)) { escAl(iso, t.par, true).m = a.m; R.nm++; } else if (mb && !ma && madDe(b.m)) { escAl(iso, t.k, true).m = b.m; R.nm++; } }); }); } catch (e) { console.error(e); }
     return R; }; window.escModAplicar = escModAplicar; }
+/* =====================================================================
+   v0.14.298 (Rafael, 16/12 15:03) · Alocação do Recurso como o quadro do PDF (estilo Microsoft Project)
+   "Eu preciso ver e editar exatamente como vejo no PDF, sem erros, como um Microsoft Project. Por mim não se faz
+   necessária a aba Aderência da Escala, pois alocaríamos motorista e veículo ali."
+   · A Alocação do Recurso ganha duas visões: Por Motorista (uma linha por motorista; a linha de resumo acima das
+     viagens é a jornada da escala, com início e fim; a seta liga as viagens quando o carro passa de um motorista
+     para outro, com o número do carro) e Por Carro (uma linha por veículo da Frota; a linha de resumo, na cor da
+     escala, é o motorista que dirige; a seta mostra o motorista passando para outro carro, com a escala).
+   · As linhas ficam na ordem que deixa as setas mais curtas. As viagens mostram hora, linha, destino e carro (ou
+     motorista). Refeição, pausa e intervalo em casa aparecem entre as viagens; a jornada do dia fica à direita.
+   · Edição igual à de antes, nas duas visões: clique na saída e depois no nome (motorista ou carro), ou arraste a
+     saída para a linha; Ctrl + clique marca várias; Ctrl + Shift + clique tira. Na visão Por Carro, soltar a saída
+     numa linha troca o carro dela (os dois trechos da 2000 vão juntos); "Sem Carro" tira o carro.
+   · A aba Aderência da Escala sai do topo (o código fica).
+   ===================================================================== */
+{ const st = document.createElement("style"); st.textContent = `
+.gt{position:relative;overflow:auto;border:1px solid var(--line,#e3e6ea);border-radius:8px;background:#fff}
+.gt-ro{display:grid;grid-template-columns:184px 1fr 112px;align-items:stretch;border-bottom:1px solid #eef1f5;min-height:64px}
+.gt-ro.hd{min-height:26px;position:sticky;top:0;z-index:12;background:#f7f8fa}.gt-ro.pool{background:#fff8f4;border-bottom:1px solid #f0c9b8;position:sticky;top:26px;z-index:11}
+.gt-ro.on{background:#eef4ff}.gt-ro.dz{background:#e8f6ec}.gt-ro.off{opacity:.75;min-height:34px}
+.gt-nm{display:flex;flex-direction:column;justify-content:center;gap:1px;padding:4px 8px;border-right:1px solid #eef1f5;text-align:left;background:none;border-top:0;border-bottom:0;border-left:0;font:inherit;cursor:pointer}
+.gt-nm span{font-weight:800;color:var(--navy);line-height:1.15}.gt-nm em{font-style:normal;font-weight:600;color:var(--ink-2);font-size:11.5px}.gt-nm small{font-size:11px;color:var(--ink-2)}
+.gt-tr{position:relative;min-height:62px}.gt-tr i.gl{position:absolute;top:0;bottom:0;border-left:1px solid #eef1f5}
+.gt-hd span{position:absolute;top:5px;transform:translateX(-50%);font-size:11.5px;color:var(--ink-2);font-variant-numeric:tabular-nums}
+.gt-sum{position:absolute;top:13px;height:4px;background:var(--c,#1B2433)}.gt-sum:before,.gt-sum:after{content:"";position:absolute;top:4px;border-left:4px solid transparent;border-right:4px solid transparent;border-top:5px solid var(--c,#1B2433)}.gt-sum:before{left:-4px}.gt-sum:after{right:-4px}
+.gt-sl{position:absolute;top:0;font-size:11px;font-weight:800;color:var(--c,#1B2433);white-space:nowrap;line-height:13px}
+.gt-tr .al-v{top:22px;height:38px;line-height:11.5px;font-size:10.5px}.gt-tr .al-v b{font-size:12.5px}.gt-tr .al-v.pk{outline:2px solid var(--navy);outline-offset:1px}.gt-tr .al-v.E{border-style:dashed;background:#fff;color:#5B6472}
+.gt-w{position:absolute;top:40px;border-top:1px dashed #c5ccd6;font-size:10px;color:#8A93A0;text-align:center;line-height:11px;white-space:nowrap;overflow:hidden}
+.gt-j{display:flex;flex-direction:column;justify-content:center;align-items:center;padding:2px 6px;border-left:1px solid #eef1f5;font-size:11.5px;color:var(--ink-2);text-align:center;line-height:1.2}.gt-j b{font-size:13px;color:var(--navy)}.gt-j.r b{color:#b3271e}
+.gt-ar{position:absolute;left:0;top:0;pointer-events:none;overflow:visible;z-index:5}.gt-ar text{font-size:10.5px;font-weight:800;paint-order:stroke;stroke:#fff;stroke-width:3px}
+.al-vis{display:inline-flex;border:1px solid var(--line,#d5dbe4);border-radius:8px;overflow:hidden}.al-vis button{border:0;background:#fff;padding:5px 12px;font:inherit;font-weight:700;color:var(--ink-2);cursor:pointer}.al-vis button[aria-pressed=true]{background:var(--navy);color:#fff}
+`; document.head.appendChild(st); }
+const GT_PAL = ["#1F6FB2", "#C0392B", "#2E8B57", "#7D3C98", "#B9770E", "#17A2B8", "#D35400", "#5D6D7E", "#AF7AC5", "#196F3D", "#E74C3C", "#2874A6", "#A04000", "#148F77", "#6C3483", "#1ABC9C", "#922B21", "#1F618D", "#7E5109", "#4A235A", "#0E6655", "#B03A2E", "#2E4053", "#9A7D0A", "#76448A", "#148F77"];
+function gtCor(i) { return GT_PAL[((i % GT_PAL.length) + GT_PAL.length) % GT_PAL.length]; }
+function gtOrdena(n, links) {   /* a ordem das linhas que deixa as setas mais curtas */
+  const o = Array.from({ length: n }, (z, i) => i); if (!links.length || n > 40) return o; const pos = new Array(n); const custo = () => { o.forEach((r, i) => { pos[r] = i; }); let c = 0; links.forEach(([a, b]) => { c += Math.pow(Math.abs(pos[a] - pos[b]), 1.5); }); return c; };
+  let best = custo(), mudou = true, it = 0; while (mudou && it++ < 30) { mudou = false; for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) { [o[i], o[j]] = [o[j], o[i]]; const c = custo(); if (c < best - 1e-9) { best = c; mudou = true; } else [o[i], o[j]] = [o[j], o[i]]; } } return o; }
+function gtNomeCurto(id) { const n = escNomeDe(id) || ""; if (escEhVaga(id)) return escNomeCurto(n); const p = n.trim().split(/\s+/); return p.length > 1 ? p[0] + " " + p[p.length - 1].charAt(0) + "." : p[0]; }
+function escGanttHtml(iso, L, mots) {
+  const S = escAlS(), ed = escEdita(), d = escD(), M = escMod(), fila = escFilaMod() || [], vis = S.vis === "car" ? "car" : "mot";
+  const letra = id => { const i = fila.indexOf(String(id)); return i >= 0 && M[i] ? M[i].n : ""; }, idxEsc = id => { const i = fila.indexOf(String(id)); return i >= 0 ? i : 99; };
+  const ts = L.map(x => x.h).concat(L.map(x => x.z)), T0 = Math.max(0, Math.floor(((ts.length ? Math.min(...ts) : 300) - 45) / 60) * 60), T1 = Math.min(1500, Math.ceil(((ts.length ? Math.max(...ts) : 1320) + 45) / 60) * 60), W = T1 - T0, px = m => ((m - T0) / W * 100).toFixed(3), wd = (a, b) => ((b - a) / W * 100).toFixed(3);
+  const veics = escVeics().map(v => v.n), iv = v => veics.indexOf(String(v)), val = new Set(mots.map(m => m.id));
+  const car = k => { const a = escAl(iso, k); return a && a.v ? String(a.v) : ""; }, mot = k => { const a = escAl(iso, k); return a && a.m && val.has(String(a.m)) ? String(a.m) : ""; };
+  let gl = "", hd = ""; for (let k = T0 / 60; k * 60 <= T1; k++) { gl += `<i class="gl" style="left:${px(k * 60)}%"></i>`; if (k * 60 > T0 && k * 60 < T1) hd += `<span style="left:${px(k * 60)}%">${String(k % 24).padStart(2, "0")}h</span>`; }
+  const caixa = (x, o) => { const c = ["al-v", x.esc ? "E" : x.c, o.c || "", S.lin && S.lin !== x.l ? "dim" : "", S.pego === x.k && !x.esc ? "pk" : "", (S.mul || []).includes(x.k) ? "pk on" : ""].join(" "), terc = x.esc ? "Escoteiro" : vis === "mot" ? (car(x.k) ? "Carro " + esc(car(x.k)) : "Sem Carro") : (mot(x.k) ? esc(gtNomeCurto(mot(x.k))) : "Sem Motorista");
+    const onc = vis === "car" && !x.esc ? `escAlClicaC(event, ${jsArg(x.k)})` : `escAlClicaM(event, ${jsArg(x.k)}, ${jsArg(o.m || "")}, ${x.esc ? x.ei : "null"})`;
+    return `<button type="button" class="${c}" ${ed ? `draggable="true"` : ""} data-alk="${esc(x.k)}" data-alm="${esc(o.m || "")}" ${x.esc ? `data-ale="${x.ei}"` : ""} style="left:${px(x.h)}%;width:${wd(x.h, x.z)}%" onclick="${onc}" title="${esc(`${x.s} ${x.l} · ${x.o} ${escHM(x.h)} → ${x.f} ${escHM(x.z)}${x.tg ? " · " + x.tg : ""}`)}"><b>${escHM(x.h)}</b><br>${esc(x.l)} → ${esc(x.f.replace("Conceição de Macabu", "Conceição").replace("Santa Maria Madalena", "Madalena"))}<br>${terc}</button>`; };
+  const gaps = (r, fret, carro) => { let w = ""; for (let k = 1; k < r.length; k++) { const p = r[k - 1], q = r[k], g = q.h - p.z; if (g < 35) continue; const bad = !carro && p.f !== q.o; const tx = bad ? "falta viagem" : carro ? "Parado " + (g < 60 ? Math.round(g) + " min" : escHh(g)) : g > 120 ? (fret ? "Intervalo em casa" : "Espera") + " " + escHh(g) : (g >= 60 ? "Refeição " : "Espera ") + (g < 60 ? Math.round(g) + " min" : escHh(g)); w += `<div class="gt-w" style="left:${px(p.z)}%;width:${wd(p.z, q.h)}%;${bad ? "color:#b3271e;border-color:#b3271e" : ""}">${tx}</div>`; } return w; };
+  let rows = [], links = [], pool;
+  if (vis === "mot") {
+    const sem = L.filter(x => !mot(x.k)); pool = { tipo: "pool", rot: "Sem Motorista", n: sem.length, its: sem, alr: "" };
+    mots.forEach(m => { const r = escAlRota(iso, m.id, L), j = escJornada(m.id, iso), le = letra(m.id), fo = escSt(m.id, iso) === "F", fx = escSt(m.id, iso).charAt(0) === "X" || !!escFerDe(m.id, iso, true);
+      const partes = j && j.partes ? j.partes : (j && j.sai != null ? [[j.ent, j.sai]] : []), peg = j && j.peg != null ? j.peg : (typeof escPeg === "function" ? escPeg() : 0);
+      rows.push({ tipo: "mot", id: m.id, rot: escNomeDe(m.id) || m.nome, sub: (le ? "Escala " + le : "") + (r.length ? "" : (le ? " · " : "") + (fx ? "Férias ou Afastado" : fo ? "Folga" : "Livre")), its: r, j, fo, fx, ie: idxEsc(m.id), alr: m.id,
+        sums: partes.map(p => ({ a: p[0] - peg, b: p[1] + peg, t: `${le ? "Escala " + le + " · " : ""}${escHM(p[0] - peg)} às ${escHM(p[1] + peg)}`, c: "#1B2433" })), fret: r.some(x => x.t && x.t.fret) }); });
+    /* setas: o carro passa de um motorista para outro */
+    const porCar = {}; L.filter(x => car(x.k) && mot(x.k)).forEach(x => { (porCar[car(x.k)] = porCar[car(x.k)] || []).push(x); });
+    Object.entries(porCar).forEach(([v, l]) => { l.sort((a, b) => a.h - b.h); for (let k = 1; k < l.length; k++) if (mot(l[k - 1].k) !== mot(l[k].k)) links.push({ a: l[k - 1].k, b: l[k].k, t: "Carro " + v, c: gtCor(iv(v)), ra: rows.findIndex(r => r.id === mot(l[k - 1].k)), rb: rows.findIndex(r => r.id === mot(l[k].k)) }); });
+  } else {
+    const sem = L.filter(x => !car(x.k)); pool = { tipo: "pool", rot: "Sem Carro", n: sem.length, its: sem, alc: "" };
+    const porCar = {}; L.filter(x => car(x.k)).forEach(x => { (porCar[car(x.k)] = porCar[car(x.k)] || []).push(x); });
+    const usados = Object.keys(porCar).sort((a, b) => iv(a) - iv(b));
+    usados.forEach(v => { const l = porCar[v].sort((a, b) => a.h - b.h), st = []; l.forEach(x => { const m = mot(x.k); if (st.length && st[st.length - 1].m === m) st[st.length - 1].l.push(x); else st.push({ m, l: [x] }); });
+      rows.push({ tipo: "car", id: v, rot: "Carro " + v, sub: `${st.filter(s => s.m).length} motorista(s) · à noite: ${(l[l.length - 1].f || "").replace("Conceição de Macabu", "Conceição").replace("Santa Maria Madalena", "Madalena")}`, its: l, alc: v,
+        sums: st.map(s => ({ a: s.l[0].h, b: s.l[s.l.length - 1].z, t: s.m ? (letra(s.m) ? "Escala " + letra(s.m) + " · " : "") + gtNomeCurto(s.m) : "Sem Motorista", c: s.m ? gtCor(idxEsc(s.m)) : "#9AA3AF" })) }); });
+    /* setas: o motorista passa de um carro para outro */
+    mots.forEach(m => { const l = L.filter(x => mot(x.k) === m.id && car(x.k)).sort((a, b) => a.h - b.h); for (let k = 1; k < l.length; k++) if (car(l[k - 1].k) !== car(l[k].k)) links.push({ a: l[k - 1].k, b: l[k].k, t: (letra(m.id) ? "Escala " + letra(m.id) : gtNomeCurto(m.id)), c: gtCor(idxEsc(m.id)), ra: rows.findIndex(r => r.id === car(l[k - 1].k)), rb: rows.findIndex(r => r.id === car(l[k].k)) }); }); }
+  const com = rows.map((r, i) => i).filter(i => rows[i].its.length), semI = rows.map((r, i) => i).filter(i => !rows[i].its.length), pos = {}; com.forEach((r, i) => { pos[r] = i; });
+  const ord = gtOrdena(com.length, links.filter(l => l.ra >= 0 && l.rb >= 0).map(l => [pos[l.ra], pos[l.rb]])).map(i => com[i]).concat(semI);
+  const linha = r => { const sums = (r.sums || []).map(s => `<div class="gt-sum" style="--c:${s.c};left:${px(s.a)}%;width:${wd(s.a, s.b)}%"></div><div class="gt-sl" style="--c:${s.c};left:${px(s.a)}%">${esc(s.t)}</div>`).join("");
+    const jor = r.j && r.j.ef != null ? r.j.ef : 0, a0 = r.j && r.its.length ? r.j.al.slice().sort((a, b) => b.g - a.g)[0] : null, dir = r.tipo === "mot" ? `<div class="gt-j ${jor > 480 ? "r" : ""}">${r.its.length ? `<b>${escHh(jor)}</b><span>${r.j && r.j.div ? "jornada dividida" : "de trabalho"}</span>` : `<span>${r.fx ? "Férias ou Afastado" : r.fo ? "Folga" : "Livre"}</span>`}${a0 ? `<small style="color:${a0.g > 1 ? "#b3271e" : "#7a5400"}">${esc(a0.t.slice(0, 60))}</small>` : ""}</div>` : `<div class="gt-j"><b>${r.its.length}</b><span>viagem(ns)</span></div>`;
+    const onc = r.tipo === "mot" ? `escAlIr('mot', ${jsArg(r.id)})` : `escAlCarRow(${jsArg(r.id)})`, attr = r.tipo === "mot" ? `data-alr="${esc(r.id)}"` : `data-alc="${esc(r.id)}"`;
+    const its = r.its.slice().sort((a, b) => a.h - b.h), nv = []; its.forEach(x => { let n = nv.findIndex(z => z <= x.h + .6); if (n < 0) n = nv.push(0) - 1; nv[n] = x.z; x._n = n; }); const H = 26 + Math.max(1, nv.length) * 41;
+    return `<div class="gt-ro ${r.tipo === "mot" && S.mot === r.id ? "on" : ""} ${r.its.length ? "" : "off"}" ${attr}><button type="button" class="gt-nm" onclick="${onc}"><span>${esc(r.rot)}</span>${r.sub ? `<em>${esc(r.sub)}</em>` : ""}</button><div class="gt-tr" style="min-height:${r.its.length ? H : 34}px">${gl}${sums}${gaps(its, r.fret, r.tipo === "car")}${its.map(x => `<div style="position:absolute;left:0;right:0;top:${x._n * 41}px;height:0">${caixa(x, { m: r.tipo === "mot" ? r.id : mot(x.k), c: r.tipo === "mot" ? escAlCabe(iso, x, S.mot) : "" })}</div>`).join("")}</div>${dir}</div>`; };
+  const niv = []; pool.its.forEach(x => { let n = niv.findIndex(z => z <= x.h + .6); if (n < 0) n = niv.push(0) - 1; niv[n] = x.z; x._n = n; });
+  const hP = Math.max(1, niv.length) * 42 + 6, poolH = `<div class="gt-ro pool" ${vis === "mot" ? 'data-alr=""' : 'data-alc=""'}><button type="button" class="gt-nm" onclick="${vis === "mot" ? "" : "escAlCarRow('')"}"><span>${pool.rot} · ${pool.n}</span><small>${pool.n ? "Clique ou arraste para uma linha" : "Tudo coberto"}</small></button><div class="gt-tr" style="min-height:${hP}px">${gl}${pool.its.map(x => `<div style="position:absolute;left:0;right:0;top:${x._n * 42 - 18}px;height:0">${caixa(x, { m: vis === "mot" ? "" : mot(x.k), c: vis === "mot" ? escAlCabe(iso, x, S.mot) : "" })}</div>`).join("")}</div><div class="gt-j"></div></div>`;
+  ESC._gtLinks = links; ESC._gtW = { T0, T1 };
+  return `<div class="gt" id="escGantt"><div class="gt-ro hd"><div class="gt-nm" style="cursor:default"><span>${esc(escDiaRot(iso))}</span></div><div class="gt-tr gt-hd" style="min-height:24px">${hd}</div><div class="gt-j"></div></div>${poolH}${ord.map(i => linha(rows[i])).join("")}<svg class="gt-ar" id="escGanttAr"></svg></div>`; }
+function escGanttSetas() {   /* desenha as setas depois de a tela existir */
+  const g = document.getElementById("escGantt"), svg = document.getElementById("escGanttAr"); if (!g || !svg) return; const L = ESC._gtLinks || [], R = g.getBoundingClientRect(), sx = g.scrollLeft, sy = g.scrollTop;
+  svg.setAttribute("width", g.scrollWidth); svg.setAttribute("height", g.scrollHeight); svg.style.width = g.scrollWidth + "px"; svg.style.height = g.scrollHeight + "px"; let o = "", defs = "", cores = new Set();
+  const box = k => { const b = [...g.querySelectorAll(`.gt-ro:not(.pool) .al-v[data-alk]`)].find(x => x.dataset.alk === k); if (!b) return null; const r = b.getBoundingClientRect(); return { x1: r.left - R.left + sx, x2: r.right - R.left + sx, y: r.top - R.top + sy + r.height / 2, row: b.closest(".gt-ro") }; };
+  L.forEach(l => { const a = box(l.a), b = box(l.b); if (!a || !b || a.row === b.row) return; const id = l.c.replace("#", ""); if (!cores.has(id)) { cores.add(id); defs += `<marker id="gtar${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${l.c}"/></marker>`; }
+    const xv = a.x2 + 6; let d, lx, ly; if (b.x1 - 6 >= xv) { d = `M${a.x2},${a.y} L${xv},${a.y} L${xv},${b.y} L${b.x1},${b.y}`; lx = xv + 3; ly = (a.y + b.y) / 2 - 3; }
+    else { const ra = a.row.getBoundingClientRect(), rb = b.row.getBoundingClientRect(), ym = (b.y > a.y ? rb.top : ra.top) - R.top + sy - 1; d = `M${a.x2},${a.y} L${xv},${a.y} L${xv},${ym} L${b.x1 - 6},${ym} L${b.x1 - 6},${b.y} L${b.x1},${b.y}`; lx = xv + 3; ly = ym - 3; }
+    o += `<path d="${d}" fill="none" stroke="${l.c}" stroke-width="1.6" marker-end="url(#gtar${id})"/><text x="${lx}" y="${ly}" fill="${l.c}">${esc(l.t)}</text>`; });
+  svg.innerHTML = `<defs>${defs}</defs>${o}`; }
+window.escAlClicaC = (ev, k) => { const S = escAlS(); if (!escEdita()) return; if (ev && (ev.ctrlKey || ev.metaKey) && ev.shiftKey) return escAlCarPoe(k, ""); S.pego = S.pego === k ? "" : k; if (S.pego) toast("Agora clique no carro (ou arraste a saída para a linha dele)."); paintGar(); };
+window.escAlCarRow = async v => { const S = escAlS(); if (!escEdita()) return; if (!S.pego) { toast("Clique numa saída primeiro, depois no carro."); return; } const k = S.pego; S.pego = ""; return escAlCarPoe(k, v); };
+async function escAlCarPoe(k, v) { const S = escAlS(), iso = escDias()[S.dia], L = escAlTrips(iso), x = L.find(y => y.k === k); if (!x || !escEdita()) return; const a = escAl(iso, k, true), de = a.v || "", m = a.m || "";
+  const uso = v ? escAlCarUso(iso, v, x, m, L) : ""; a.v = v; const t = x.t; if (t && t.perna && t.par) escAl(iso, t.par, true).v = v;
+  if (await escGravar(`carro ${v ? v : "retirado"} na saída ${escHM(x.h)} em ${fmtDate(iso)}`)) toast(uso ? `Atenção: o carro ${v} também está com ${uso}.` : v ? `${escHM(x.h)} no carro ${v}.` : `${escHM(x.h)} ficou sem carro.`, uso ? 8000 : 3000); paintGar(); }
+{ const h0 = escAlHtml; escAlHtml = function () { const h = h0.apply(this, arguments), S = escAlS(), iso = escDias()[S.dia], L = escAlTrips(iso), mots = escMots(); if (!mots.length) return h;
+    const t = document.createElement("template"); t.innerHTML = h; const q = t.content.querySelector(".al-qd"); if (!q) return h; q.outerHTML = escGanttHtml(iso, L, mots);
+    const vis = S.vis === "car" ? "car" : "mot", sw = `<span class="al-rt" style="width:auto;margin-left:12px">Visão</span><span class="al-vis"><button type="button" aria-pressed="${vis === "mot"}" onclick="escAlIr('vis', 'mot')">Por Motorista</button><button type="button" aria-pressed="${vis === "car"}" onclick="escAlIr('vis', 'car')">Por Carro</button></span>`;
+    const modo = t.content.querySelector(".al-hd .al-l:nth-child(2)"); if (modo) modo.insertAdjacentHTML("beforeend", sw); return t.innerHTML; }; window.escAlHtml = escAlHtml; }
+{ const i0 = window.escAlIr; window.escAlIr = (k, v) => { if (k === "vis") { const S = escAlS(); S.vis = v; S.pego = ""; S.mul = []; return paintGar(); } return i0(k, v); }; }
+{ const l0 = escLigar; escLigar = function (body) { l0.apply(this, arguments); try { if (escGrp() !== "alo") return; requestAnimationFrame(escGanttSetas); setTimeout(escGanttSetas, 150); const g = body.querySelector("#escGantt"); if (g) g.addEventListener("scroll", escGanttSetas);
+    if (!escEdita()) return; let arr = null;
+    body.querySelectorAll("#escGantt .al-v[draggable]").forEach(b => b.addEventListener("dragstart", () => { arr = b.dataset.alk; }));
+    body.querySelectorAll("#escGantt [data-alc]").forEach(r => { r.addEventListener("dragover", ev => { if (arr) { ev.preventDefault(); r.classList.add("dz"); } }); r.addEventListener("dragleave", () => r.classList.remove("dz"));
+      r.addEventListener("drop", ev => { r.classList.remove("dz"); if (!arr) return; ev.preventDefault(); ev.stopPropagation(); const k = arr; arr = null; escAlCarPoe(k, r.dataset.alc); }); });
+    body.addEventListener("dragend", () => { arr = null; }); } catch (e) { console.error(e); } }; window.escLigar = escLigar; }
+window.addEventListener("resize", () => { try { escGanttSetas(); } catch (e) {} });
+/* a aba Aderência da Escala sai do topo */
+{ const t0 = escTopoHtml; escTopoHtml = function () { const h = t0.apply(this, arguments); if (!h) return h; const t = document.createElement("template"); t.innerHTML = h; const b = [...t.content.querySelectorAll(".seg-tabs button")].find(x => /escIr\('mon'\)/.test(x.getAttribute("onclick") || "")); if (b) b.remove(); return t.innerHTML; }; window.escTopoHtml = escTopoHtml; }
+{ const i0 = window.escIr; window.escIr = g => { if (g === "mon") g = "alo"; return i0(g); }; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -71384,6 +71492,7 @@ CONFIG.version = "v0.14.294";   /* Escala: 2000 em dois trechos com troca de mot
 CONFIG.version = "v0.14.295";   /* Escala: fantasmas nas escalas sem motorista; escalas numeradas; Madalena gira à parte */
 CONFIG.version = "v0.14.296";   /* Escala: carros do modelo ligados à Frota › Veículos */
 CONFIG.version = "v0.14.297";   /* Escala: Modelo Sugerido com todas as saídas do Painel (26 escalas, fantasmas, carros) */
+CONFIG.version = "v0.14.298";   /* Alocação do Recurso como o quadro do PDF: Por Motorista e Por Carro, linhas de resumo e setas; Aderência sai */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

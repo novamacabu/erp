@@ -71160,6 +71160,85 @@ function escFixRestaura(antes, quer) { const d = escD(), FM = escFilaMod() || []
       o = Object.assign({}, o, { html: o.html.replace(/<\/div><\/div>\s*$/, `</div>${campo}</div>`) });
       return c0.call(this, o).then(v => { if (v && typeof v === "object" && v.fx != null) { ESC._fxQuer = v.fx; if (String(v.m || "") === at && at && (v.fx === "1") !== !!on) { const d = escD(); d.fixo = v.fx === "1" ? (d.fixo || []).concat(at) : (d.fixo || []).filter(x => String(x) !== at); ESC._fxQuer = null; escGravar(v.fx === "1" ? `${escMotNome(at)} fixo na Escala ${n}` : `${escMotNome(at)} volta ao rodízio`).then(() => paintGar()); return null; } } return v; }); }
     return c0.apply(this, arguments); }; }
+/* =====================================================================
+   v0.14.301 (Rafael, 17/12 15:17) · Aba Acordo Coletivo
+   "Tudo que passar das regras deve ser apontado para adição em acordo coletivo; crie uma aba Acordo Coletivo, lista dos
+   itens que devem estar dentro do Acordo."
+   · Nova aba depois da Alocação do Recurso. Confere a semana aberta (todas as escalas, fantasmas inclusive) contra as
+     regras e lista, por regra: o que a escala faz, quantas vezes, a situação (Dentro da Regra, Precisa do Acordo,
+     Passa do Limite da Empresa, Não Vale Nem com Acordo), a cláusula sugerida e a base legal. Cada regra abre a lista
+     de ocorrências (dia, escala e motorista). "Copiar Itens do Acordo" copia o texto das cláusulas.
+   · Regras: jornada diária (8 h; até 10 h acordo, até 12 h convenção da Lei 13.103, acima disso não vale); intervalo
+     acima de 2 h (CLT art. 71); limite da empresa de 3 h para o intervalo (Rafael, 17/12); refeição de 1 h acima de
+     6 h (30 min por acordo, art. 611-A, III); horas na semana (escReg().horas); dias de trabalho na semana
+     (escReg().dias; 7 dias não vale, art. 67); descanso de 11 h entre jornadas (não vale nem com acordo: CLT art. 66,
+     STF ADI 5.322).
+   ===================================================================== */
+function escAcoEsc(id) { const F = escFilaMod() || [], i = F.map(String).indexOf(String(id)), M = escMod(); return i >= 0 && M[i] ? `Escala ${M[i].n}` : ""; }
+function escAcoQuem(id) { const e = escAcoEsc(id), n = escNomeCurto ? escNomeCurto(escMotNome(id)) : escMotNome(id); return e ? `${e} · ${n}` : n; }
+function escAcoGaps(j) { const L = (j.it || []).slice().sort((a, b) => escMin(a.h) - escMin(b.h)), o = []; for (let i = 0; i + 1 < L.length; i++) { const a = L[i], b = L[i + 1], fa = escMin(a.h) + (a.dur ? a.dur.md : 0); o.push({ de: fa, ate: escMin(b.h), g: escMin(b.h) - fa, h1: a.h, h2: b.h }); } return o; }
+function escAcoDados() {
+  const P = escParD(), R = escReg(), jm = (Number(P.jorMax) || 8) * 60, emp = (Number(P.intMaxEmp) || 3) * 60, peg = escPeg(), dias = escDias(), mots = escMots().filter(m => dias.some(iso => escDoMot(m.id, iso).length));
+  const it = k => ({ k, oc: [], mx: 0 }), I = { jor: it("jor"), int2: it("int2"), int3: it("int3"), ref: it("ref"), sem: it("sem"), dias: it("dias"), desc: it("desc") };
+  let ref30 = true, jor12 = false, jor10 = false, d7 = false;
+  mots.forEach(m => { let ef = 0, nd = 0, ant = null; dias.forEach((iso, di) => { const j = escJornada(m.id, iso), dr = escDiaRot(iso).split(" ")[0] + " " + iso.slice(8) + "/" + iso.slice(5, 7);
+      if (!j || j.ent == null) { ant = null; return; } nd++; ef += j.ef || 0;
+      if ((j.ef || 0) > jm) { I.jor.oc.push({ d: dr, q: escAcoQuem(m.id), t: escHh(j.ef) }); I.jor.mx = Math.max(I.jor.mx, j.ef); if (j.ef > 720) jor12 = true; else if (j.ef > 600) jor10 = true; }
+      const G = escAcoGaps(j); G.filter(g => g.g > 120).forEach(g => { I.int2.oc.push({ d: dr, q: escAcoQuem(m.id), t: `${escHh(g.g)} (${g.h1} → ${g.h2})` }); I.int2.mx = Math.max(I.int2.mx, g.g); if (g.g > emp) { I.int3.oc.push({ d: dr, q: escAcoQuem(m.id), t: `${escHh(g.g)} (${g.h1} → ${g.h2})` }); I.int3.mx = Math.max(I.int3.mx, g.g); } });
+      const partes = []; let p0 = j.ent; G.forEach(g => { if (escConv() && g.g > 120) { partes.push([p0, g.de + peg]); p0 = g.ate - peg; } }); partes.push([p0, j.sai]);
+      partes.forEach(([a, b]) => { if (b - a <= 360) return; const st = G.filter(g => g.de >= a && g.ate <= b).reduce((x, g) => Math.max(x, g.g), 0); if (st < 60) { I.ref.oc.push({ d: dr, q: escAcoQuem(m.id), t: `${escHh(b - a)} com parada máxima de ${st} min` }); I.ref.mx = Math.max(I.ref.mx, b - a); if (st < 30) ref30 = false; } });
+      if (ant && di > 0 && ant.di === di - 1) { const r = j.ent + 1440 - ant.sai; if (r < (Number(R.inter) || 11) * 60) { I.desc.oc.push({ d: dr, q: escAcoQuem(m.id), t: `${escHh(r)} (saiu ${escHm(ant.sai)}, voltou ${escHm(j.ent)})` }); I.desc.mx = Math.max(I.desc.mx, (Number(R.inter) || 11) * 60 - r); } }
+      ant = { di, sai: j.sai }; });
+    if (ef > (Number(R.horas) || 42) * 60) { I.sem.oc.push({ d: "Semana", q: escAcoQuem(m.id), t: escHh(ef) }); I.sem.mx = Math.max(I.sem.mx, ef); }
+    if (nd > (Number(R.dias) || 5)) { I.dias.oc.push({ d: "Semana", q: escAcoQuem(m.id), t: `${nd} dias de trabalho` }); I.dias.mx = Math.max(I.dias.mx, nd); if (nd >= 7) d7 = true; } });
+  const S = { ok: "Dentro da Regra", ac: "Precisa do Acordo", emp: "Passa do Limite da Empresa", nao: "Não Vale Nem com Acordo" };
+  return [
+    Object.assign(I.jor, { nome: "Jornada Diária", regra: `Até ${jm / 60} h por dia, com ${peg} min de pegada e ${peg} de largada`, st: !I.jor.oc.length ? S.ok : jor12 ? S.nao : S.ac, faz: I.jor.oc.length ? `Chega a ${escHh(I.jor.mx)}` : "",
+      cl: `Prorrogação da jornada diária de motorista em até ${escHh(Math.max(0, I.jor.mx - jm))} além das ${jm / 60} h, paga como hora extra ou compensada em banco de horas.`, base: jor10 || jor12 ? "Lei 13.103/2015 (CLT, art. 235-C): até 4 h extras por convenção ou acordo coletivo. Acima de 12 h não vale." : "CLT, art. 59: até 2 h extras por dia, por acordo." }),
+    Object.assign(I.int2, { nome: "Intervalo Acima de 2 h", regra: "Intervalo de 1 h a 2 h; acima disso só com acordo", st: I.int2.oc.length ? S.ac : S.ok, faz: I.int2.oc.length ? `Chega a ${escHh(I.int2.mx)}` : "",
+      cl: `Intervalo intrajornada de até ${escHh(I.int2.mx)}, não computado na jornada (jornada em duas partes), inclusive fora do fretamento.`, base: "CLT, art. 71, caput: intervalo acima de 2 h só por acordo escrito ou contrato coletivo." }),
+    Object.assign(I.int3, { nome: "Intervalo Acima do Limite da Empresa", regra: `Nenhum intervalo acima de ${emp / 60} h`, st: I.int3.oc.length ? S.emp : S.ok, faz: I.int3.oc.length ? `Chega a ${escHh(I.int3.mx)}` : "",
+      cl: `Se for mantido na escala: intervalo intrajornada de até ${escHh(I.int3.mx)} (mesma cláusula do intervalo acima de 2 h, com esse teto).`, base: "Limite combinado pela empresa (17/12/2026). Ajustar a escala ou prever o teto no acordo." }),
+    Object.assign(I.ref, { nome: "Parada para Refeição", regra: "Jornada acima de 6 h com parada de 1 h", st: !I.ref.oc.length ? S.ok : ref30 ? S.ac : S.nao, faz: I.ref.oc.length ? (ref30 ? "Parada de 30 a 59 min" : "Parada menor que 30 min") : "",
+      cl: "Redução do intervalo para refeição e descanso para 30 min nas jornadas acima de 6 h.", base: "CLT, art. 611-A, III: o acordo pode reduzir para no mínimo 30 min. Menos que isso não vale." }),
+    Object.assign(I.sem, { nome: "Horas na Semana", regra: `Até ${Number(R.horas) || 42} h por semana`, st: I.sem.oc.length ? S.ac : S.ok, faz: I.sem.oc.length ? `Chega a ${escHh(I.sem.mx)}` : "",
+      cl: `Banco de horas para compensar as horas acima de ${Number(R.horas) || 42} h semanais, ou pagamento como hora extra.`, base: "CLT, art. 59, §§ 2º e 5º." }),
+    Object.assign(I.dias, { nome: "Dias de Trabalho na Semana", regra: `Até ${Number(R.dias) || 5} dias (escala 5x2)`, st: !I.dias.oc.length ? S.ok : d7 ? S.nao : S.ac, faz: I.dias.oc.length ? `Chega a ${I.dias.mx} dias` : "",
+      cl: `Escala com até ${Math.min(6, I.dias.mx || 6)} dias de trabalho na semana para os motoristas indicados, com folga compensatória.`, base: "Regra da empresa (5x2). CLT, art. 67: ao menos um descanso semanal de 24 h; 7 dias seguidos não vale." }),
+    Object.assign(I.desc, { nome: "Descanso Entre Jornadas", regra: `${Number(R.inter) || 11} h seguidas entre uma jornada e a outra`, st: I.desc.oc.length ? S.nao : S.ok, faz: I.desc.oc.length ? `Falta até ${escHh(I.desc.mx)}` : "",
+      cl: "", base: "CLT, art. 66. O fracionamento da Lei 13.103 foi derrubado pelo STF (ADI 5.322): não dá para pôr no acordo. Ajustar a escala." })
+  ];
+}
+function escHm(m) { m = ((Math.round(m) % 1440) + 1440) % 1440; return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`; }
+function escAcoHtml() {
+  let L; try { L = escAcoDados(); } catch (e) { console.error(e); return `<div class="esc-aco"><p class="esc-dica c">Não foi possível conferir a semana: ${esc(e.message)}</p></div>`; }
+  const cor = { "Dentro da Regra": "ok", "Precisa do Acordo": "ac", "Passa do Limite da Empresa": "emp", "Não Vale Nem com Acordo": "nao" };
+  const n = st => L.filter(x => x.st === st).length, dias = escDias();
+  const rows = L.map((x, i) => `<tr class="aco-${cor[x.st]}"><td><b>${esc(x.nome)}</b></td><td>${esc(x.regra)}</td><td>${esc(x.faz || "—")}</td><td>${x.oc.length}</td><td><span class="aco-st aco-${cor[x.st]}">${esc(x.st)}</span></td><td>${x.oc.length ? `<button type="button" class="btn sm" onclick="escAcoVer(${i})">Ver Ocorrências</button>` : ""}</td></tr>`).join("");
+  const itens = L.filter(x => x.oc.length && x.cl && x.st !== "Não Vale Nem com Acordo");
+  const cls = itens.map((x, i) => `<li><b>${esc(x.nome)}.</b> ${esc(x.cl)}<br><span class="sup">${esc(x.base)}</span></li>`).join("");
+  const nao = L.filter(x => x.oc.length && x.st === "Não Vale Nem com Acordo").map(x => `<li><b>${esc(x.nome)}:</b> ${x.oc.length} ocorrência(s). ${esc(x.base)}</li>`).join("");
+  return `<div class="esc-aco">
+    <p class="esc-dica c">Semana de ${esc(escDiaRot(dias[0]).split(" ")[0])} ${dias[0].slice(8)}/${dias[0].slice(5, 7)} a ${esc(escDiaRot(dias[6]).split(" ")[0])} ${dias[6].slice(8)}/${dias[6].slice(5, 7)}. Tudo o que a escala faz além das regras aparece aqui, com a cláusula que precisa estar no acordo coletivo. Convenção Coletiva nos Parâmetros: <b>${escConv() ? "ligada" : "desligada"}</b>.</p>
+    <div class="aco-kpis"><div><b>${n("Precisa do Acordo")}</b><span>Precisam do Acordo</span></div><div><b>${n("Passa do Limite da Empresa")}</b><span>Passam do Limite da Empresa</span></div><div><b>${n("Não Vale Nem com Acordo")}</b><span>Não Valem Nem com Acordo</span></div><div><b>${n("Dentro da Regra")}</b><span>Dentro da Regra</span></div></div>
+    <div class="table-wrap"><table class="esc-tb aco-tb"><thead><tr><th>Regra</th><th>Limite</th><th>O Que a Escala Faz</th><th>Ocorrências</th><th>Situação</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+    <h3 class="aco-h">Itens do Acordo Coletivo</h3>
+    ${cls ? `<ol class="aco-cl">${cls}</ol><div class="esc-cbl"><button type="button" class="btn sm" onclick="escAcoCopiar()">Copiar Itens do Acordo</button></div>` : `<p class="esc-dica c">Nesta semana, nada precisa do acordo.</p>`}
+    ${nao ? `<h3 class="aco-h">Não Dá Para Resolver no Acordo: Ajustar a Escala</h3><ul class="aco-cl">${nao}</ul>` : ""}
+    <p class="esc-dica c">Lista de apoio para a negociação: confirme o texto com o jurídico e o sindicato antes de assinar.</p></div>`;
+}
+window.escAcoVer = i => { const x = escAcoDados()[i]; if (!x) return; erpConfirmar({ titulo: x.nome, sim: "Fechar", html: `<p>${esc(x.regra)}. ${esc(x.base)}</p><div class="table-wrap"><table class="esc-tb"><thead><tr><th>Dia</th><th>Escala e Motorista</th><th>O Que Acontece</th></tr></thead><tbody>${x.oc.map(o => `<tr><td>${esc(o.d)}</td><td>${esc(o.q)}</td><td>${esc(o.t)}</td></tr>`).join("")}</tbody></table></div>` }); };
+window.escAcoCopiar = async () => { const L = escAcoDados().filter(x => x.oc.length && x.cl && x.st !== "Não Vale Nem com Acordo"), d = escDias();
+  const t = `Itens para o acordo coletivo · escala dos motoristas, semana de ${d[0].slice(8)}/${d[0].slice(5, 7)} a ${d[6].slice(8)}/${d[6].slice(5, 7)}\n\n` + L.map((x, i) => `${i + 1}. ${x.nome}: ${x.cl}\n   Base: ${x.base}`).join("\n\n");
+  try { await navigator.clipboard.writeText(t); toast("Itens do acordo copiados."); } catch (e) { toast("Não foi possível copiar: " + e.message, 7000); } };
+{ const st = document.createElement("style"); st.textContent = `.esc-aco{display:flex;flex-direction:column;gap:12px;align-items:stretch}.esc-aco .aco-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.esc-aco .aco-kpis div{border:1px solid var(--line,#e5e7eb);border-radius:10px;padding:10px;text-align:center;background:#fff}.esc-aco .aco-kpis b{display:block;font-size:22px}.esc-aco .aco-kpis span{font-size:12px;color:#64748b;white-space:nowrap}.aco-tb th,.aco-tb td{text-align:center;white-space:nowrap}.aco-st{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}.aco-st.aco-ok{background:#dcfce7;color:#166534}.aco-st.aco-ac{background:#fef3c7;color:#92400e}.aco-st.aco-emp{background:#e0e7ff;color:#3730a3}.aco-st.aco-nao{background:#fee2e2;color:#991b1b}.aco-h{text-align:center;margin:8px 0 0}.aco-cl{margin:0 auto;max-width:980px;display:flex;flex-direction:column;gap:8px}.aco-cl .sup{color:#64748b;font-size:12px}`; document.head.appendChild(st); }
+{ const g0 = escGrp; escGrp = function () { if (ESC.tab === "mot" && ESC.vmot === "aco") return "aco"; return g0.apply(this, arguments); }; window.escGrp = escGrp; }
+{ const i0 = window.escIr; window.escIr = g => { if (g === "aco") { ESC.sel = null; ESC.vmot = "aco"; return escTab("mot"); } return i0(g); }; }
+{ const v0 = escVm; escVm = function (tab) { if (tab === "mot" && ESC.vmot === "aco") return "per"; return v0.apply(this, arguments); }; window.escVm = escVm; }
+{ const p0 = escPerHtml; escPerHtml = function () { if (ESC.vmot === "aco") return escAcoHtml(); return p0.apply(this, arguments); }; window.escPerHtml = escPerHtml; }
+{ const t0 = escTopoHtml; escTopoHtml = function () { const h = t0.apply(this, arguments), t = document.createElement("template"); t.innerHTML = h; const tabs = t.content.querySelector(".seg-tabs"); if (!tabs) return h;
+    const alo = [...tabs.querySelectorAll("button")].find(b => /escIr\('alo'\)/.test(b.getAttribute("onclick") || "")); if (!alo) return h; const b = document.createElement("button"); b.setAttribute("role", "tab"); b.setAttribute("onclick", "escIr('aco')"); b.textContent = "Acordo Coletivo";
+    if (escGrp() === "aco") { tabs.querySelectorAll("button").forEach(x => x.className = ""); b.className = "on"; } alo.after(b); return t.innerHTML; }; window.escTopoHtml = escTopoHtml; }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -71584,6 +71663,7 @@ CONFIG.version = "v0.14.297";   /* Escala: Modelo Sugerido com todas as saídas 
 CONFIG.version = "v0.14.298";   /* Alocação do Recurso como o quadro do PDF: Por Motorista e Por Carro, linhas de resumo e setas; Aderência sai */
 CONFIG.version = "v0.14.299";   /* Escala: segundo Modelo Sugerido com convenção coletiva (19 escalas); parâmetro da convenção */
 CONFIG.version = "v0.14.300";   /* Escala: Fixar na Rota respeitado no giro por grupos, na troca de motorista e na semana nova */
+CONFIG.version = "v0.14.301";   /* Escala: aba Acordo Coletivo com os itens que passam das regras */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

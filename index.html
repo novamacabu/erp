@@ -71311,6 +71311,53 @@ function escCM(t) { return !!t && !t.fret && escLinN(t) === "2000" && ![t.de, t.
       const DN = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"];
       const rod = `<div class="ev-rod">Dias de trabalho que as escalas pedem: <b>${tot}</b> (${DN.map((n, j) => `${n} ${pd[j]}`).join(", ")})${nd ? ` · mais ${nd} dia(s) Disponível` : ""} · <b>${EV.length}</b> escalas, uma por motorista${seis ? ` (${seis} com 6 dias: folga trabalhada)` : ""} · ${reais} motoristas cadastrados${falta ? ` · faltam <b class="r">${falta}</b> motorista(s)` : ""}</div>`;
       return String(h).replace(/<div class="ev-rod">[\s\S]*?<\/div>/, rod); } catch (e) { return h; } }; window.escEVHtml = escEVHtml; }
+/* =====================================================================
+   v0.14.304 (Rafael, 17/12 19:23) · Destaque do fluxo na Alocação do Recurso; horário de origem nos trechos da 2000
+   "Ao clicar no motorista, conseguimos isolar mais as linhas e caixas do fluxo para vermos em destaque apenas a linha
+   selecionada? Consegue aplicar o mesmo conceito para um horário selecionado para vermos o fluxo todo dele, do ponto de
+   origem ao destino final? Conseguimos identificar também os horários de origem para não confundir com os horários de
+   operação?"
+   · Motorista selecionado (clique no nome ou no filtro Motoristas): ficam em destaque as caixas dele, as setas que
+     saem ou chegam nelas e as caixas na outra ponta dessas setas (quem entrega ou recebe o carro); o resto esmaece.
+     Vale na visão Por Motorista e Por Carro.
+   · Horário selecionado (clique na caixa): fica em destaque a viagem inteira, da origem ao destino final: os dois
+     trechos da 2000 (com os escoteiros que vão nela) e a seta do carro entre eles. Uma faixa acima do quadro diz o que
+     está em destaque (origem, trechos, escala e motorista de cada trecho) e tem "Ver Tudo".
+   · O segundo trecho da 2000 mostra "orig. HH:MM" (o horário do Painel em que o ônibus saiu da origem): Conceição →
+     Madalena 09:50 = orig. 08:30 de Macaé; Conceição → Macaé 08:45 = orig. 06:30 de Madalena. Nas caixas da Alocação
+     e nas pílulas da Escala Vigente e do editor.
+   ===================================================================== */
+function escGtMapa() { const m = {}; escDias().forEach(iso => (escViagens(iso) || []).forEach(t => { if (!m[t.k]) m[t.k] = t; })); return m; }
+function escGtOrig(t, M) { if (!t || t.perna !== 2 || !t.par) return null; const p = (M || escGtMapa())[t.par]; return p ? { h: p.h, de: p.de } : null; }
+function escGtCurto(x) { return String(x || "").replace("Conceição de Macabu", "Conceição").replace("Santa Maria Madalena", "Madalena"); }
+escGanttSetas = function () { const g = document.getElementById("escGantt"), svg = document.getElementById("escGanttAr"); if (!g || !svg) return; const L = ESC._gtLinks || [], R = g.getBoundingClientRect(), sx = g.scrollLeft, sy = g.scrollTop; svg.setAttribute("width", g.scrollWidth); svg.setAttribute("height", g.scrollHeight); svg.style.width = g.scrollWidth + "px"; svg.style.height = g.scrollHeight + "px"; let o = "", defs = "", cores = new Set();
+  const box = k => { const b = [...g.querySelectorAll(`.gt-ro:not(.pool) .al-v[data-alk]`)].find(x => x.dataset.alk === k && !x.dataset.ale); if (!b) return null; const r = b.getBoundingClientRect(); return { x1: r.left - R.left + sx, x2: r.right - R.left + sx, y: r.top - R.top + sy + r.height / 2, row: b.closest(".gt-ro") }; };
+  L.forEach(l => { const a = box(l.a), b = box(l.b); if (!a || !b || a.row === b.row) return; const id = l.c.replace("#", ""); if (!cores.has(id)) { cores.add(id); defs += `<marker id="gtar${id}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="${l.c}"/></marker>`; } const xv = a.x2 + 6; let d, lx, ly; if (b.x1 - 6 >= xv) { d = `M${a.x2},${a.y} L${xv},${a.y} L${xv},${b.y} L${b.x1},${b.y}`; lx = xv + 3; ly = (a.y + b.y) / 2 - 3; } else { const ra = a.row.getBoundingClientRect(), rb = b.row.getBoundingClientRect(), ym = (b.y > a.y ? rb.top : ra.top) - R.top + sy - 1; d = `M${a.x2},${a.y} L${xv},${a.y} L${xv},${ym} L${b.x1 - 6},${ym} L${b.x1 - 6},${b.y} L${b.x1},${b.y}`; lx = xv + 3; ly = ym - 3; }
+    const da = `data-a="${esc(l.a)}" data-b="${esc(l.b)}"`; o += `<path ${da} d="${d}" fill="none" stroke="${l.c}" stroke-width="1.6" marker-end="url(#gtar${id})"/><text ${da} x="${lx}" y="${ly}" fill="${l.c}">${esc(l.t)}</text>`; });
+  svg.innerHTML = `<defs>${defs}</defs>${o}`; try { escGtFoco(); } catch (e) { console.error(e); } };
+window.escGanttSetas = escGanttSetas;
+function escGtFoco() {
+  const g = document.getElementById("escGantt"), svg = document.getElementById("escGanttAr"); if (!g) return; const S = escAlS(), iso = escDias()[S.dia];
+  g.classList.remove("foco"); if (svg) svg.classList.remove("foco"); g.querySelectorAll(".fz,.fzr").forEach(x => x.classList.remove("fz", "fzr")); if (svg) svg.querySelectorAll(".fz").forEach(x => x.classList.remove("fz")); const par = g.parentElement; if (par) par.querySelectorAll(":scope > .gt-foco").forEach(x => x.remove());
+  const caixas = [...g.querySelectorAll(".al-v[data-alk]")], M = escGtMapa(), quem = k => { const a = escAl(iso, k); return a && a.m ? `${escAcoEsc(a.m) ? escAcoEsc(a.m) + " · " : ""}${escNomeCurto(escMotNome(a.m))}` : "sem motorista"; };
+  let K = new Set(), amplia = false, txt = "";
+  if (S.pego) { const t = M[S.pego]; if (!t) return; K.add(t.k); if (t.par) K.add(t.par); const legs = [...K].map(k => M[k]).filter(Boolean).sort((a, b) => escMin(a.h) - escMin(b.h)), o = legs[0], f = legs[legs.length - 1], fim = f.fret ? (escFretFim(f) || "Macaé") : f.para;
+    txt = `Viagem em destaque: <b>${esc(o.h)} ${esc(escGtCurto(o.de))} → ${esc(escGtCurto(fim))}</b>${legs.length > 1 ? " · " + legs.map(x => `${esc(x.h)} ${esc(escGtCurto(x.de))} → ${esc(escGtCurto(x.para))} (${esc(quem(x.k))})`).join(" · ") : " · " + esc(quem(t.k))}`; }
+  else if (S.mot) { caixas.filter(b => b.dataset.alm === String(S.mot)).forEach(b => K.add(b.dataset.alk)); amplia = true; txt = `Motorista em destaque: <b>${esc(escAcoEsc(S.mot) ? escAcoEsc(S.mot) + " · " : "")}${esc(escNomeCurto(escMotNome(S.mot)))}</b> · com quem entrega ou recebe o carro`; }
+  if (!txt) return;
+  const L = ESC._gtLinks || [], K2 = new Set(K), lig = L.filter(l => amplia ? (K.has(l.a) || K.has(l.b)) : (K.has(l.a) && K.has(l.b))); lig.forEach(l => { K2.add(l.a); K2.add(l.b); });
+  g.classList.add("foco"); caixas.forEach(b => { const meu = S.mot && !S.pego ? b.dataset.alm === String(S.mot) : K.has(b.dataset.alk); if (meu || (amplia && K2.has(b.dataset.alk) && !b.dataset.ale)) { b.classList.add("fz"); const r = b.closest(".gt-ro"); if (r) r.classList.add("fzr"); } });
+  if (svg) { svg.classList.add("foco"); svg.querySelectorAll("path[data-a],text[data-a]").forEach(p => { if (lig.some(l => l.a === p.dataset.a && l.b === p.dataset.b)) p.classList.add("fz"); }); }
+  if (par) g.insertAdjacentHTML("beforebegin", `<div class="gt-foco">${txt}<button type="button" class="btn sm" onclick="escGtVerTudo()">Ver Tudo</button></div>`);
+}
+window.escGtVerTudo = () => { const S = escAlS(); S.pego = ""; S.mot = ""; S.mul = []; paintGar(); };
+function escGtOrigens(root) { if (!root) return; const M = escGtMapa();
+  root.querySelectorAll(".esc-sp[data-k]").forEach(p => { if (p.querySelector(".og")) return; const t = M[p.dataset.k], o = escGtOrig(t, M); if (o) p.insertAdjacentHTML("beforeend", `<small class="og" title="${esc(`Horário de origem no Painel: o ônibus sai de ${o.de} às ${o.h}. ${t.h} é a saída de ${t.de}.`)}">orig. ${esc(o.h)}</small>`); });
+  const p2 = Object.values(M).filter(t => t.perna === 2 && t.par);
+  root.querySelectorAll(".esc-sp.ev-p:not(.es):not([data-k])").forEach(p => { if (p.querySelector(".og")) return; const m = String(p.title || "").match(/^(\d\d:\d\d) · (.+?) \d\d:\d\d → /); if (!m) return; const t = p2.find(x => x.h === m[1] && x.de === m[2]), o = escGtOrig(t, M); if (o) p.insertAdjacentHTML("beforeend", `<small class="og" title="${esc(`Horário de origem no Painel: o ônibus sai de ${o.de} às ${o.h}. ${t.h} é a saída de ${t.de}.`)}">orig. ${esc(o.h)}</small>`); });
+  root.querySelectorAll("#escGantt .al-v[data-alk]").forEach(b => { if (b.querySelector(".og") || b.dataset.ale) return; const t = M[b.dataset.alk], o = escGtOrig(t, M); if (!o) return; const bb = b.querySelector("b"); if (bb) bb.insertAdjacentHTML("afterend", `<small class="og">orig. ${esc(o.h)}</small>`); b.title = `${b.title} · Origem: ${o.de} ${o.h} (horário do Painel)`; }); }
+{ const l0 = escLigar; escLigar = function () { const r = l0.apply(this, arguments); try { const body = document.querySelector(".page-body,.main,#app") || document.body; escGtOrigens(body); escGtFoco(); } catch (e) { console.error(e); } return r; }; window.escLigar = escLigar; }
+{ const st = document.createElement("style"); st.id = "erp-v014304"; st.textContent = `#escGantt.foco .al-v:not(.fz){opacity:.13}#escGantt.foco .gt-ro:not(.fzr):not(.hd) .gt-sum,#escGantt.foco .gt-ro:not(.fzr):not(.hd) .gt-sl,#escGantt.foco .gt-ro:not(.fzr):not(.hd) .gt-w,#escGantt.foco .gt-ro:not(.fzr):not(.hd) .gt-j{opacity:.22}#escGantt.foco .gt-ro.fzr .gt-nm{background:#fff6e8}#escGantt.foco .al-v.fz{box-shadow:0 0 0 2px #1B2433;z-index:6}#escGantt.foco .al-v.Zm.fz{box-shadow:inset 4px 0 0 #2F8F80,0 0 0 2px #1B2433}#escGanttAr.foco path:not(.fz),#escGanttAr.foco text:not(.fz){opacity:.07}#escGanttAr.foco path.fz{stroke-width:2.6}#escGanttAr.foco text.fz{font-weight:800}.gt-foco{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap;margin:0 0 8px;padding:8px 12px;border:1px solid #f0c9b8;background:#fff8f4;border-radius:8px;font-size:13px;text-align:center}.esc-sp .og,.al-v .og{display:inline-block;margin-left:4px;font-size:9.5px;font-weight:700;color:#7a5400;background:#fff3d6;border:1px solid #ecd39a;border-radius:3px;padding:0 3px;line-height:13px;vertical-align:1px}`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -71738,6 +71785,7 @@ CONFIG.version = "v0.14.300";   /* Escala: Fixar na Rota respeitado no giro por 
 CONFIG.version = "v0.14.301";   /* Escala: aba Acordo Coletivo com os itens que passam das regras */
 CONFIG.version = "v0.14.302";   /* Escala: Modelo Sugerido de 17 escalas com esperas de até 4 h */
 CONFIG.version = "v0.14.303";   /* Escala: 2000 entre Conceição e Macaé na cor da 1000 com faixa verde; rodapé das escalas com folga trabalhada */
+CONFIG.version = "v0.14.304";   /* Escala: destaque do fluxo do motorista e da viagem na Alocação; horário de origem nos trechos da 2000 */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

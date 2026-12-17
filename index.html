@@ -71345,7 +71345,7 @@ function escGtFoco() {
   else if (S.mot) { caixas.filter(b => b.dataset.alm === String(S.mot)).forEach(b => K.add(b.dataset.alk)); amplia = true; txt = `Motorista em destaque: <b>${esc(escAcoEsc(S.mot) ? escAcoEsc(S.mot) + " · " : "")}${esc(escNomeCurto(escMotNome(S.mot)))}</b> · com quem entrega ou recebe o carro`; }
   if (!txt) return;
   const L = ESC._gtLinks || [], K2 = new Set(K), lig = L.filter(l => amplia ? (K.has(l.a) || K.has(l.b)) : (K.has(l.a) && K.has(l.b))); lig.forEach(l => { K2.add(l.a); K2.add(l.b); });
-  g.classList.add("foco"); caixas.forEach(b => { const meu = S.mot && !S.pego ? b.dataset.alm === String(S.mot) : K.has(b.dataset.alk); if (meu || (amplia && K2.has(b.dataset.alk) && !b.dataset.ale)) { b.classList.add("fz"); const r = b.closest(".gt-ro"); if (r) r.classList.add("fzr"); } });
+  g.classList.add("foco"); caixas.forEach(b => { const meu = S.mot && !S.pego ? b.dataset.alm === String(S.mot) : K.has(b.dataset.alk); if (meu || (amplia && K2.has(b.dataset.alk) && !b.dataset.ale)) { b.classList.add("fz"); const r = b.closest(".gt-ro"); if (r && (meu && !amplia || (amplia && r.dataset.alr === String(S.mot)))) r.classList.add("fzr"); } });
   if (svg) { svg.classList.add("foco"); svg.querySelectorAll("path[data-a],text[data-a]").forEach(p => { if (lig.some(l => l.a === p.dataset.a && l.b === p.dataset.b)) p.classList.add("fz"); }); }
   if (par) g.insertAdjacentHTML("beforebegin", `<div class="gt-foco">${txt}<button type="button" class="btn sm" onclick="escGtVerTudo()">Ver Tudo</button></div>`);
 }
@@ -71380,6 +71380,42 @@ function escGtOrigens(root) { if (!root) return; const M = escGtMapa();
      inclusive na virada da semana. Com 13 motoristas, 3 fantasmas. Os carros do modelo (ESC_MOD3_CAR) não mudam.
    · Sugerir: "Modelo Sugerido · 16 Escalas (Esperas de Até 4 h)". Quem já aplicou o de 17 escolhe de novo.
    ===================================================================== */
+/* =====================================================================
+   v0.14.307 (Rafael, 17/12 19:41) · Alocação: destaque mais leve, clique não move horário, Esc limpa
+   "1. Clicar no nome do motorista está selecionando várias linhas; 2. Selecionar um horário está isolando todo o
+   fluxo, não consigo ver mais a escala, a intenção era mostrar o fluxo; 3. Remova o comando de clicar no horário e
+   clicar no motorista para mover um horário, muitos cliques acidentais estão modificando a escala; adicione Esc para
+   desfazer a seleção ou filtro de destaque aplicado. 4. Depois pode publicar tudo."
+   · Motorista em destaque: só a linha dele fica marcada; as caixas de quem entrega ou recebe o carro continuam
+     visíveis, mas a linha delas não se marca. O resto esmaece menos (25%).
+   · Horário em destaque: a escala continua legível (o resto fica a 55%); os trechos da viagem ganham contorno e a seta
+     do carro fica mais grossa; as linhas dos trechos ficam marcadas.
+   · Clique não move mais nada: clicar no horário só destaca a viagem; clicar no nome do motorista só destaca o
+     motorista; no Por Carro, clicar no carro destaca o carro. Para mover, arraste o horário para a linha do motorista
+     ou do carro. O único clique que ainda grava é o de escoteiro: com "Clique no Horário: Põe Escoteiro" e um motorista
+     selecionado, e mesmo assim pede confirmação. Ctrl + Shift + clique continua tirando o horário do motorista.
+   · Rafael (19:43): "um simples clique no horário está removendo ele" (era o escoteiro: com um motorista selecionado,
+     o clique no escoteiro dele o removia). Agora o clique no escoteiro só destaca; tirar ou pôr escoteiro só no modo
+     "Põe Escoteiro", com confirmação; ao abrir a Alocação o modo volta para "Destaca a Viagem".
+   · Rafael (19:44): o selo "orig." (horário de origem) passa de amarelo para cinza claro.
+   · Esc limpa o destaque (horário, motorista, carro), o filtro de linha e a seleção múltipla.
+   ===================================================================== */
+{ const c0 = window.escAlClica; window.escAlClica = async (k, dono, ei) => { const S = escAlS(); if (S.modo === "E" && S.mot && escEdita()) { const iso = escDias()[S.dia], x = (escAlTrips(iso) || []).find(y => y.k === k), tira = ei != null, hm = x ? escHM(x.h) : "";
+      const ok = await erpConfirmar({ titulo: tira ? "Tirar o Escoteiro" : "Escoteiro", sim: "Confirmar", html: `<p>${tira ? "Tirar" : "Pôr ou tirar"} <b>${esc(escNomeCurto(escMotNome(S.mot)))}</b> como escoteiro${hm ? ` na saída das <b>${esc(hm)}</b>` : ""}?</p>` }); if (!ok) return; return c0(k, dono, ei); }
+    if (ei != null) { S.pego = S.pego === k ? "" : k; S.carF = ""; return paintGar(); } S.pego = S.pego === k ? "" : k; S.carF = ""; return paintGar(); }; }
+{ const i1 = window.escIr; window.escIr = g => { if (g === "alo") { try { escAlS().modo = "D"; } catch (e) {} } return i1(g); }; }
+{ const i0 = window.escAlIr; window.escAlIr = (k, v) => { const S = escAlS(); if (k === "mot") { S.pego = ""; S.carF = ""; } if (k === "vis") { S.carF = ""; } return i0(k, v); }; }
+window.escAlClicaC = (ev, k) => { const S = escAlS(); if (escEdita() && ev && (ev.ctrlKey || ev.metaKey) && ev.shiftKey) return escAlCarPoe(k, ""); S.pego = S.pego === k ? "" : k; S.carF = ""; paintGar(); };
+window.escAlCarRow = v => { const S = escAlS(); if (!v) return; S.pego = ""; S.mot = ""; S.carF = S.carF === v ? "" : v; paintGar(); };
+{ const f0 = escGtFoco; escGtFoco = function () { const S = escAlS(), g = document.getElementById("escGantt"); if (g) g.classList.remove("fv", "fm");
+    if (S.carF && !S.pego && g) { const r0 = f0.apply(this, arguments); const svg = document.getElementById("escGanttAr"), row = g.querySelector(`.gt-ro[data-alc="${CSS.escape(S.carF)}"]`); if (!row) return r0; const K = new Set([...row.querySelectorAll(".al-v[data-alk]")].map(b => b.dataset.alk));
+      g.classList.add("foco", "fm"); g.querySelectorAll(".al-v[data-alk]").forEach(b => { if (K.has(b.dataset.alk)) b.classList.add("fz"); }); row.classList.add("fzr"); if (svg) { svg.classList.add("foco"); svg.querySelectorAll("path[data-a],text[data-a]").forEach(p => { if (K.has(p.dataset.a) || K.has(p.dataset.b)) p.classList.add("fz"); }); }
+      const par = g.parentElement; if (par && !par.querySelector(":scope > .gt-foco")) g.insertAdjacentHTML("beforebegin", `<div class="gt-foco">Carro em destaque: <b>${esc(S.carF)}</b> · ${K.size} viagem(ns)<button type="button" class="btn sm" onclick="escGtVerTudo()">Ver Tudo</button><small>Esc limpa o destaque</small></div>`); return r0; }
+    const r = f0.apply(this, arguments); if (g && g.classList.contains("foco")) { g.classList.add(S.pego ? "fv" : "fm"); const fx = g.parentElement && g.parentElement.querySelector(":scope > .gt-foco"); if (fx && !fx.querySelector("small")) fx.insertAdjacentHTML("beforeend", "<small>Esc limpa o destaque</small>"); } return r; }; }
+window.escGtVerTudo = () => { const S = escAlS(); S.pego = ""; S.mot = ""; S.mul = []; S.carF = ""; paintGar(); };
+document.addEventListener("keydown", e => { if (e.key !== "Escape") return; const mb = document.getElementById("modalBack"); if (mb && mb.classList.contains("on")) return; if (!document.getElementById("escGantt")) return; const S = ESC._al; if (!S) return; if (S.pego || S.mot || S.carF || S.lin || (S.mul && S.mul.length)) { S.pego = ""; S.mot = ""; S.carF = ""; S.lin = ""; S.mul = []; paintGar(); } });
+{ const h0 = escAlHtml; escAlHtml = function () { let h = h0.apply(this, arguments); h = String(h).replace(">O Clique Põe Como<", ">Clique no Horário<").replace(`onclick="escAlIr('modo', 'D')">Motorista<`, `onclick="escAlIr('modo', 'D')">Destaca a Viagem<`).replace(`onclick="escAlIr('modo', 'E')">Escoteiro (Passageiro)<`, `onclick="escAlIr('modo', 'E')" title="Com um motorista selecionado, o clique no horário põe ou tira esse motorista como escoteiro">Põe Escoteiro no Motorista Selecionado<`).replace(/Clique ou arraste para uma linha/g, "Arraste para uma linha"); return h; }; window.escAlHtml = escAlHtml; }
+{ const st = document.createElement("style"); st.id = "erp-v014307"; st.textContent = `#escGantt.foco.fm .al-v:not(.fz){opacity:.25}#escGantt.foco.fv .al-v:not(.fz){opacity:.55}#escGantt.foco.fv .gt-ro:not(.fzr):not(.hd) .gt-sum,#escGantt.foco.fv .gt-ro:not(.fzr):not(.hd) .gt-sl,#escGantt.foco.fv .gt-ro:not(.fzr):not(.hd) .gt-w,#escGantt.foco.fv .gt-ro:not(.fzr):not(.hd) .gt-j{opacity:.7}#escGantt.foco.fv .al-v.fz{box-shadow:0 0 0 3px #e8590c;z-index:7}#escGantt.foco.fv .al-v.Zm.fz{box-shadow:inset 4px 0 0 #2F8F80,0 0 0 3px #e8590c}#escGanttAr.foco path:not(.fz),#escGanttAr.foco text:not(.fz){opacity:.18}.gt-foco small{color:#7a5400}.esc-sp .og,.al-v .og{color:#5B6472!important;background:#F1F3F5!important;border-color:#D5DAE0!important}`; document.head.appendChild(st); }
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -71810,6 +71846,7 @@ CONFIG.version = "v0.14.303";   /* Escala: 2000 entre Conceição e Macaé na co
 CONFIG.version = "v0.14.304";   /* Escala: destaque do fluxo do motorista e da viagem na Alocação; horário de origem nos trechos da 2000 */
 CONFIG.version = "v0.14.305";   /* Escala: uma refeição por parte da jornada no quadro da Alocação */
 CONFIG.version = "v0.14.306";   /* Escala: Madalena com 2 motoristas (jornada de manhã e à tarde); Modelo Sugerido de 16 escalas */
+CONFIG.version = "v0.14.307";   /* Escala: Alocação com destaque mais leve, clique sem mover horário e Esc para limpar */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

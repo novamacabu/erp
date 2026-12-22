@@ -15446,8 +15446,8 @@ window.permForm = (id) => {
     const nivel = $("pNivel").value, k = NIVEL_DE_TEXTO[nivel] || "sem", ativo = $("pAtivo").value === "1", nome = $("pNome").value.trim();
     const perm = {};
     if (k === "membro" || k === "visitante") areas.forEach(({ mods }) => mods.forEach(([mid]) => { const v = (document.querySelector(`input[name="perm-${mid}"]:checked`) || {}).value || "nenhum"; if (v !== "nenhum") perm[mid] = v; }));
-    if (k === "membro" || k === "visitante") document.querySelectorAll("#pMatriz tr.perm-pg.sob[data-pg]").forEach(tr => { const i = tr.querySelector("input[type=radio]:checked"), mid = tr.dataset.pai; if (i && i.value !== (perm[mid] || "nenhum")) perm[`${mid}.${tr.dataset.pg}`] = i.value; });   /* v0.12.58: só a página que difere do módulo */
-    if ((k === "membro" || k === "visitante") && ativo && !Object.keys(perm).length && !confirm("Nenhum módulo marcado: a pessoa entra no ERP, mas não vê nenhum módulo. Salvar assim?")) return false;
+    if (k === "membro" || k === "visitante") document.querySelectorAll("#pMatriz tr.perm-pg.sob[data-pg]").forEach(tr => { const i = tr.querySelector("input[type=radio]:checked"), mid = tr.dataset.pai; if (i && (PERM_SEGUE[`${mid}.${tr.dataset.pg}`] || i.value !== (perm[mid] || "nenhum"))) perm[`${mid}.${tr.dataset.pg}`] = i.value; });   /* v0.12.58: só a página que difere do módulo · v0.14.311: a que segue outra linha grava sempre */
+    if ((k === "membro" || k === "visitante") && ativo && !Object.values(perm).some(v => v !== "nenhum") && !confirm("Nenhum módulo marcado: a pessoa entra no ERP, mas não vê nenhum módulo. Salvar assim?")) return false;
     const eraAdm = !!(r && a.gravado === "n1" && r.Ativo !== false && a.valido);
     if (k === "n1" && ativo && !eraAdm && !confirm(`${nome || email} passa a ser Administrador: vê e faz tudo no ERP, inclusive dar e tirar acessos e tornar outras pessoas administradoras. Confirma?`)) return false;
     const fields = { Nome: nome || null, Nivel: nivel, Permissoes: JSON.stringify(perm), Ativo: ativo, AlteradoPor: eu || null };
@@ -44960,7 +44960,7 @@ permResumo = function (a) {
   const out = [];
   permAreas().forEach(({ area, mods: m0 }) => {
     const ids = new Set(m0.map(m => m[0]));
-    const mods = m0.filter(([id]) => !((MODULES.find(x => x.id === id) || {}).hub && m0.some(([c]) => permPaiDe(c, ids) === id)));
+    const mods = m0.filter(([id]) => !((MODULES.find(x => x.id === id) || {}).hub && m0.some(([c]) => permPaiDe(c, ids) === id)) && !(PERM_SAIU.has(id) && permEfetiva(a, id) === "nenhum"));
     const on = mods.filter(([id]) => permEfetiva(a, id) !== "nenhum"); if (!on.length) return;
     const vals = new Set(on.map(([id]) => permEfetiva(a, id))), todos = on.length === mods.length && vals.size === 1;
     out.push(todos ? `${area}: ${PERM_ROT[permEfetiva(a, on[0][0])]} (todos)` : `${area}: ${on.map(([id, n]) => `${n} ${PERM_ROT[permEfetiva(a, id)]}`).join(", ")}`);
@@ -71948,6 +71948,7 @@ CONFIG.version = "v0.14.307";   /* Escala: Alocação com destaque mais leve, cl
 CONFIG.version = "v0.14.308";   /* Escala: clique no horário mostra a rota do carro e a da viagem com troca de motorista */
 CONFIG.version = "v0.14.309";   /* Escala: número do carro legível nas caixas; opção de ocultar as setas */
 CONFIG.version = "v0.14.310";   /* Financeiro › Estatística de Passageiros: espelho temporário com permissão própria */
+CONFIG.version = "v0.14.311";   /* Usuários e permissões: matriz coerente com os cartões; Conferência e Movimento de Caixa mostram e gravam o nível que vale */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL
@@ -73202,6 +73203,71 @@ body.adq-off #pMatriz tr[data-mod="adq"],body.adq-off #pMatriz tr[data-pai="adq"
 .adq-toast button{background:none;border:0;color:var(--orange-soft);font:inherit;font-weight:800;cursor:pointer}
 </style>`);
 /* ADQ:FIM ===================================================================== */
+
+/* =====================================================================
+   v0.14.311 (Rafael, 22/12 11:43) · Usuários e permissões coerente com os cartões do menu
+   1. Agentes Financeiros, Controle de Roletas e a página Arrecadação do Movimento Diário saíram do ERP: a linha fica escondida
+      enquanto estiver em Nenhum. Quem ainda tem o acesso gravado continua com ele, e a linha aparece para poder ser retirada.
+      "Definir todos…" não concede linha escondida.
+   2. Movimento de Caixa fica recuado sob Movimento Diário (é aba dele); módulo sem cartão leva a etiqueta "fora do menu".
+   3. Páginas que seguem outra linha (PERM_SEGUE) mostram o nível que realmente vale e de onde ele vem, e são gravadas mesmo
+      quando iguais ao módulo (antes a gravação descartava e a página continuava seguindo a outra linha).
+   Nenhuma permissão gravada muda; as regras de acesso (permPagValor, canSee) são as mesmas.
+   ===================================================================== */
+const PERM_SAIU = new Set(["agentes", "roletas"]), PERM_PG_SAIU = new Set(["pax.arrec"]);
+/* página → [linha, página] de onde vem o nível quando ela não tem permissão própria (espelha permPagValor) */
+const PERM_SEGUE = { "pax.conf": ["ag_conc", "ven"], "pax.caixa": ["ag_conc", "mov"], "pax.arrec": ["recebimento", null] };
+const PERM_VENCE = { "ag_conc.ven": ["pax", "conf"], "ag_conc.mov": ["pax", "caixa"] };   /* a permissão própria do Movimento Diário vale antes da antiga */
+PERM_SOB.ag_conc = "pax";
+{ const nm = { conf: "Conferência", caixa: "Movimento de Caixa", arrec: "Arrecadação" }; PAG_DEF.pax.forEach(p => { if (nm[p.k]) p.n = nm[p.k]; });
+  const v = PAG_DEF.ag_conc.find(p => p.k === "ven"); if (v) v.n = "Conferência"; }
+const perm311Mod = mid => document.querySelector(`#pMatriz tr.perm-mod[data-mod="${CSS.escape(mid)}"]`);
+const perm311Pg = (mid, k) => document.querySelector(`#pMatriz tr.perm-pg[data-pai="${CSS.escape(mid)}"][data-pg="${CSS.escape(k)}"]`);
+const perm311Val = tr => { const i = tr && tr.querySelector("input[type=radio]:checked"); return i ? i.value : null; };
+const perm311Nome = (mid, k) => { const m = MODULES.find(x => x.id === mid) || {}, p = k && permPaginas(mid).find(x => x.k === k); return (PERM_NOME[mid] || m.name || mid) + (p ? " › " + p.n : ""); };
+function perm311Pintar() {
+  if (!$("pMatriz")) return;
+  const por = (chave, valor, texto) => { const [mid, k] = chave.split("."), tr = perm311Pg(mid, k); if (!tr) return;
+    tr.querySelectorAll(".perm-dot").forEach(d => { d.classList.toggle("on", d.dataset.p === valor); d.title = `${texto} (${PERM_ROT[valor]})`; });
+    const st = tr.querySelector(".perm-pg-st"); if (st && st.textContent !== texto) st.textContent = texto; };
+  Object.entries(PERM_SEGUE).forEach(([chave, [mid, k]]) => {
+    if (perm311Val(perm311Pg(...chave.split("."))) != null) return;   /* permissão própria: já aparece */
+    por(chave, (k && perm311Val(perm311Pg(mid, k))) || perm311Val(perm311Mod(mid)) || "nenhum", `segue ${perm311Nome(mid, k)}`); });
+  Object.entries(PERM_VENCE).forEach(([chave, [mid, k]]) => {
+    const [m0, k0] = chave.split("."), tr = perm311Pg(m0, k0), dono = perm311Val(perm311Pg(mid, k)), propria = perm311Val(tr); if (!tr) return;
+    let nota = tr.querySelector(".perm-311");
+    if (dono != null && !nota) { nota = document.createElement("span"); nota.className = "perm-311 sup"; tr.cells[0].appendChild(nota); }
+    if (nota) nota.textContent = dono != null ? ` · vale ${perm311Nome(mid, k)}: ${PERM_ROT[dono]}` : "";
+    if (propria == null) por(chave, dono != null ? dono : perm311Val(perm311Mod(m0)) || "nenhum", dono != null ? "definida no Movimento Diário" : "segue o módulo"); });
+}
+/* linha que saiu do ERP: escondida em Nenhum; se vier com acesso (registro ou "Copiar de…"), aparece e fica até fechar a janela */
+function perm311Linhas() {
+  PERM_SAIU.forEach(id => { const tr = perm311Mod(id); if (tr) tr.classList.toggle("perm-saiu", (perm311Val(tr) || "nenhum") === "nenhum" && !tr.dataset.vista); if (tr && !tr.classList.contains("perm-saiu")) tr.dataset.vista = "1"; });
+  PERM_PG_SAIU.forEach(c => { const [mid, k] = c.split("."), tr = perm311Pg(mid, k); if (!tr) return;
+    const some = perm311Val(tr) == null && !tr.dataset.vista; tr.classList.toggle("perm-saiu", some); if (!some) tr.dataset.vista = "1";
+    const n = perm311Mod(mid) && perm311Mod(mid).querySelector(".perm-subs-n"), q = document.querySelectorAll(`#pMatriz tr.perm-pg[data-pai="${CSS.escape(mid)}"]:not(.perm-saiu)`).length; if (n) n.textContent = `${q} página${q > 1 ? "s" : ""}`; });
+}
+permMarcados = function (area) {
+  const vals = [...document.querySelectorAll(`#pMatriz tr.perm-mod:not(.perm-hub):not(.perm-saiu)[data-area="${CSS.escape(area)}"]`)].map(tr => perm311Val(tr) || "nenhum");
+  const on = vals.filter(v => v !== "nenhum"); return { n: on.length, total: vals.length, vals: on };
+};
+{ const f0 = permPgSync; permPgSync = function () { const r = f0.apply(this, arguments); perm311Pintar(); return r; }; }
+{ const f0 = permPgMarcar; permPgMarcar = function () { const r = f0.apply(this, arguments); perm311Pintar(); return r; }; }
+{ const f0 = window.permForm; window.permForm = function () {
+    const out = f0.apply(this, arguments), box = $("pMatriz"); if (!box) return out;
+    try {
+      box.querySelectorAll("tr.perm-mod").forEach(tr => { const m = MODULES.find(x => x.id === tr.dataset.mod); if (!m) return;
+        const t = m.id === "ag_conc" ? "aba do Movimento Diário" : m.id === "obr" ? "aba de Contas a Pagar" : m.menu === false && !m.hubDe ? "fora do menu" : "";
+        if (t) { const s = document.createElement("span"); s.className = "perm-311-tag"; s.textContent = t; const c = tr.cells[0], n = c.querySelector(".perm-subs-n"); c.insertBefore(s, n); if (n) c.insertBefore(document.createTextNode(" "), n); } });
+      perm311Linhas();
+      box.addEventListener("change", ev => {   /* depois do "definir todos…" do departamento: linha escondida volta a Nenhum */
+        if (!ev.target.closest("select.perm-area-sel")) return;
+        PERM_SAIU.forEach(id => { const tr = perm311Mod(id); if (!tr || !tr.classList.contains("perm-saiu")) return; const i = tr.querySelector('input[value="nenhum"]'); if (i) i.checked = true; permResumoArea(tr.dataset.area); }); });
+      const cp = $("pCopiar"); if (cp) cp.addEventListener("change", () => { box.querySelectorAll("tr[data-vista]").forEach(tr => { delete tr.dataset.vista; }); perm311Linhas(); box.querySelectorAll("tr.perm-area").forEach(tr => permResumoArea(tr.dataset.area)); });
+      box.querySelectorAll("tr.perm-area").forEach(tr => permResumoArea(tr.dataset.area));
+    } catch (e) { console.warn("perm311", e); }
+    return out; }; }
+{ const st = document.createElement("style"); st.id = "erp-v014311"; st.textContent = `.perm-table tr.perm-saiu{display:none!important}.perm-311-tag{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--line);border-radius:6px;font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap}`; document.head.appendChild(st); }
 
 /* v0.14.0: o rodapé do menu mostra sempre a versão do CONFIG (estava fixo desde a v0.13.4.3) */
 { const ev = document.getElementById("erpVer"); if (ev) { ev.textContent = CONFIG.version; ev.style.fontWeight = "inherit"; } }

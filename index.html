@@ -71457,6 +71457,63 @@ window.escGtSetas = v => { try { localStorage.setItem("erpEscSetas", v); } catch
 { const h0 = escAlHtml; escAlHtml = function () { const h = h0.apply(this, arguments), off = escGtSetasOff(); const sw = `<span class="al-rt" style="width:auto;margin-left:12px">Setas</span><span class="al-vis"><button type="button" aria-pressed="${!off}" onclick="escGtSetas('on')">Mostrar</button><button type="button" aria-pressed="${off}" onclick="escGtSetas('off')">Ocultar</button></span>`;
     const i = String(h).indexOf('<span class="al-vis">'); if (i < 0) return h; const j = h.indexOf("</span>", h.indexOf("Por Carro</button>", i)); if (j < 0) return h; return h.slice(0, j + 7) + sw + h.slice(j + 7); }; window.escAlHtml = escAlHtml; }
 { const st = document.createElement("style"); st.id = "erp-v014309"; st.textContent = `.al-v .gt-cn{font-weight:700;color:#1B2433}#escGantt .al-v{container-type:inline-size}@container (max-width: 92px){.al-v .gt-cw{display:none}}#escGanttAr.sem path:not(.fz),#escGanttAr.sem text:not(.fz){display:none}`; document.head.appendChild(st); }
+/* EST310:INICIO ==================================================================
+   v0.14.310 (Rafael, 22/12 10:20) · Financeiro › Estatística de Passageiros — ESPELHO TEMPORÁRIO E REMOVÍVEL
+   Mostra só "Movimento Diário › Indicadores › Estatística de Passageiros" (Banco de Dados e Estatística), com permissão própria
+   (módulo est_pax em Usuários e permissões), para dar edição a quem não abre o Movimento Diário.
+   - Não copia nada: é a mesma tela, as mesmas listas, travas do dia, rascunhos e registros. O que muda num lado aparece no outro.
+   - Dentro do espelho vale só o nível de est_pax; fora dele, as permissões do Movimento Diário não mudam.
+   - Tirar do ar: EST310_ON = false (some do menu e da rota) ou apagar este bloco. Nenhum dado depende dele.
+   ================================================================================= */
+const EST310_ON = true, EST310_ROTA = "#/financeiro/estatistica-passageiros", EST310 = { dentro: false, forca: 0, fora: false };
+if (EST310_ON) {
+  const i = MODULES.findIndex(m => m.id === "pax");
+  MODULES.splice(i + 1, 0, { id: "est_pax", path: EST310_ROTA, icon: "chart", name: "Estatística de Passageiros", area: "Financeiro", groups: ["financeiro", "operacional", "diretoria"], status: "ativo" });
+  AG_MOD_SITES.est_pax = AG_MOD_SITES.pax.slice();
+  PERM_NOME.est_pax = "Estatística de Passageiros (temporário · espelho do Movimento Diário)";
+}
+const est310Rota = () => EST310_ON && String(location.hash || "").split("?")[0] === EST310_ROTA;
+const est310Vale = () => !EST310.fora && (EST310.forca > 0 || (est310Rota() && session.modAtual === "pax"));
+const est310Nivel = () => session.n1 ? "proprietario" : (session.nivel && session.nivel !== "sem" ? window.permModuloSo("est_pax") : "nenhum");
+/* dentro do espelho, as páginas da Estatística respondem pelo nível de est_pax */
+{ const v0 = permPagValor; permPagValor = function (mid, k, perm) { if (!perm && mid === "pax" && MD167.estKeys.includes(k) && est310Vale()) return est310Nivel(); return v0.apply(this, arguments); }; }
+{ const p0 = permModulo; permModulo = function (id) { if (id === "pax" && est310Vale()) return est310Nivel(); return p0.apply(this, arguments); }; }
+/* menu, busca e cartões: quem só tem o espelho não vê o Movimento Diário, mesmo com o espelho aberto */
+{ const c0 = canSee; canSee = function () { const f = EST310.fora; EST310.fora = true; try { return c0.apply(this, arguments); } finally { EST310.fora = f; } }; window.canSee = canSee; }
+/* gravação que termina depois de a pessoa sair da página: continua valendo a permissão do espelho, só nas listas da Estatística */
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path) {
+    const p = String(path || ""), ids = [PAX_STATE.list, PXD.list].filter(Boolean).map(l => l.id);
+    if (EST310_ON && !session.n1 && !est310Vale() && !PX178.gravando && /^(POST|PATCH|PUT|DELETE)$/i.test(method || "") && ids.some(id => p.includes(`/lists/${id}/`))
+      && !["editar", "proprietario"].includes(pagNivel("pax", "lancar")) && ["editar", "proprietario"].includes(est310Nivel())) {
+      const m0 = session.modAtual, p0 = session.pagAtual; EST310.forca++; session.modAtual = "pax"; session.pagAtual = "pax.lancar";
+      try { return g0.apply(this, arguments); } finally { EST310.forca--; session.modAtual = m0; session.pagAtual = p0; }
+    }
+    return g0.apply(this, arguments); }; }
+/* a conciliação com os fechamentos lê a Conferência: no espelho, só para quem tem acesso a ela */
+{ const b0 = bd200Reconciliar; bd200Reconciliar = async function () { if (est310Rota() && !paxConfPode()) return 0; return b0.apply(this, arguments); }; }
+/* só as duas visões da Estatística */
+{ const b0 = md167Barra; md167Barra = function () {
+    if (!est310Vale()) return b0.apply(this, arguments);
+    const t = PAX_STATE.tab === "importar" ? "lancar" : PAX_STATE.tab;
+    return { top: `<div class="seg-tabs md167-top md200-pm" role="tablist" data-md167="1">${MD167.est.filter(([k]) => px151Pode(k)).map(([k, l]) => `<button role="tab" class="${t === k ? "on" : ""}" aria-selected="${t === k}" onclick="paxTab('${k}')">${l}</button>`).join("")}</div>`, sub: "" }; }; }
+{ const t0 = window.paxTab; window.paxTab = function (t) { if (est310Vale() && t !== "est" && !MD167.estKeys.includes(t)) { toast("Esta página mostra só a Estatística de Passageiros."); return; } return t0.apply(this, arguments); }; }
+{ const p0 = paintPax; paintPax = function () {
+    if (est310Vale() && !MD167.estKeys.includes(PAX_STATE.tab)) PAX_STATE.tab = px151Pode("lancar") ? "lancar" : "horario";
+    return p0.apply(this, arguments); }; window.paintPax = paintPax; }
+{ const p0 = pageModulePlaceholder; pageModulePlaceholder = function (mod) {
+    if (!mod || mod.id !== "est_pax") return p0.apply(this, arguments);
+    const tab = PAX_STATE.tab, h = pagePax();
+    PAX_STATE.tab = EST310.dentro && MD167.estKeys.includes(tab) ? tab : "";   /* "" = primeira visão que a pessoa pode abrir */
+    PX133.fora = true;   /* ao voltar para o Movimento Diário, ele abre na aba padrão dele */
+    return h.replace(`<h1>${PX133_NOME}</h1>`, "<h1>Estatística de Passageiros</h1>"); }; }
+MOD_RESET.est_pax = () => { EST310.dentro = false; };
+{ const r0 = route; route = function () {
+    if (!est310Rota()) EST310.dentro = false;
+    const r = r0.apply(this, arguments);
+    if (est310Rota() && session.modAtual === "est_pax" && $("paxBody")) { session.modAtual = "pax"; session.pagAtual = "pax.lancar"; EST310.dentro = true; renderPax(); }
+    return r; }; }
+/* EST310:FIM ===================================================================== */
+
 CONFIG.version = "v0.14.17";   /* leitura ponta a ponta: correções e ajustes */
 CONFIG.version = "v0.14.17.1";   /* decisões D1, D3, D4, D5 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.1" */
 CONFIG.version = "v0.14.17.2";   /* decisões D2, D6, D7 da leitura (25/10) — trocas no lugar, marcadas "v0.14.17.2" */
@@ -71890,6 +71947,7 @@ CONFIG.version = "v0.14.306";   /* Escala: Madalena com 2 motoristas (jornada de
 CONFIG.version = "v0.14.307";   /* Escala: Alocação com destaque mais leve, clique sem mover horário e Esc para limpar */
 CONFIG.version = "v0.14.308";   /* Escala: clique no horário mostra a rota do carro e a da viagem com troca de motorista */
 CONFIG.version = "v0.14.309";   /* Escala: número do carro legível nas caixas; opção de ocultar as setas */
+CONFIG.version = "v0.14.310";   /* Financeiro › Estatística de Passageiros: espelho temporário com permissão própria */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

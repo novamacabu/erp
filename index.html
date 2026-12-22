@@ -15214,6 +15214,8 @@ const PAG_DEF = {
 };
 const permPaginas = id => PAG_DEF[id] || [];
 function permSubpaginas(id) { return permPaginas(id).map(p => p.n); }
+/* o que está gravado para a página, sem herança (v0.14.312) */
+function permPagSo(mid, k) { const v = ((session.acesso && session.acesso.perm) || {})[`${mid}.${k}`]; return PERM_OPC.includes(v) ? (session.nivel === "visitante" && v !== "nenhum" ? "ver" : v) : null; }
 /* permissão própria da página (ou null = segue o módulo) */
 function permPagValor(mid, k, perm) {
   const v = (perm || (session.acesso && session.acesso.perm) || {})[`${mid}.${k}`];
@@ -64019,7 +64021,10 @@ LISTS.md_tal = {
 SETUP_ORDER.push("md_tal");
 SETUP_TEXT.md_tal = `Cria no site Agentes a lista "Movimento Diário — Talões" (vazia): controle dos talões de passagem (faixa de números, situação, motorista, datas e a situação de cada número). Usada em Movimento Diário › Relatório de Viagem › Controle de Talões.`;
 const TAL = { site: null, list: undefined, itens: [], ready: false, lendo: null, f: "", aberto: null };
-const talEdita = () => mrvEdita(), talAdm = () => mrvAdm();
+/* v0.14.312: Talões tem permissão própria (pax.tal); sem definir, segue o Relatório de Viagem, como sempre */
+const talProprio = () => { try { return session.n1 ? null : permPagSo("pax", "tal"); } catch (e) { return null; } };
+const talEdita = () => { const v = talProprio(); return v == null ? mrvEdita() : v === "editar" || v === "proprietario"; }, talAdm = () => { const v = talProprio(); if (v != null) return v === "proprietario"; const p = session.pagAtual; if (p !== "pax.tal") return mrvAdm(); session.pagAtual = ""; try { return mrvAdm(); } finally { session.pagAtual = p; } };
+const talPag = () => talProprio() != null && talEdita() ? "pax.tal" : "pax.rv";   /* a Conferência alimenta os talões pela permissão do Relatório de Viagem */
 async function talCarregar(force) {
   if (TAL.lendo) return TAL.lendo;
   TAL.lendo = (async () => {
@@ -64030,9 +64035,9 @@ async function talCarregar(force) {
   })().finally(() => { TAL.lendo = null; });
   return TAL.lendo;
 }
-async function talEscrever(fn) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "pax"; session.pagAtual = "pax.rv"; try { return await fn(); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+async function talEscrever(fn) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "pax"; session.pagAtual = talPag(); try { return await fn(); } finally { session.modAtual = m0; session.pagAtual = p0; } }
 { const g0 = guardaEscrita; guardaEscrita = function (method, path) {
-    if (TAL.list && String(path || "").includes(TAL.list.id)) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "pax"; session.pagAtual = "pax.rv"; try { return g0.apply(this, arguments); } finally { session.modAtual = m0; session.pagAtual = p0; } }
+    if (TAL.list && String(path || "").includes(TAL.list.id)) { const m0 = session.modAtual, p0 = session.pagAtual; session.modAtual = "pax"; session.pagAtual = talPag(); try { return g0.apply(this, arguments); } finally { session.modAtual = m0; session.pagAtual = p0; } }
     return g0.apply(this, arguments); }; }
 function talItens(x) { try { const v = JSON.parse(x.Itens || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; } }
 function talNums(x) { const a = Number(x.NumInicial), b = Number(x.NumFinal); if (!(a >= 0) || !(b >= a) || b - a > 2000) return []; return Array.from({ length: b - a + 1 }, (_, i) => a + i); }
@@ -64614,7 +64619,7 @@ function px189Pintar() { document.querySelectorAll("#paxLoteGrid .px2-row.px189-
 /* --- menu --- */
 MD167.top = [["conf", "Conferência"], ["rv", "Relatório de Viagem"], ["caixa", "Movimento de Caixa"], ["tal", "Controle de Talões"], ["rnc", "RNC"], ["ind", "Indicadores"], ["bd", "Banco de Dados"]];
 MD167.novas = ["rv", "caixa", "tal", "arrec", "bd", "rnc", "mdpainel", "ind_mot", "ind_rnc"];
-{ const p0 = md167Pode; md167Pode = function (k) { if (k === "tal") return p0.call(this, "rv"); if (k === "arrec") return false; return p0.apply(this, arguments); }; }   /* Arrecadação sem aba: o endereço antigo volta a abrir o módulo próprio */
+{ const p0 = md167Pode; md167Pode = function (k) { if (k === "tal") return pagNivel("pax", "tal") !== "nenhum"; if (k === "arrec") return false; return p0.apply(this, arguments); }; }   /* Arrecadação sem aba: o endereço antigo volta a abrir o módulo próprio */
 { const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments); try { if ((k === "agven" || k === "agmov") && session.modAtual === "pax") document.querySelectorAll(`#${LANC[k].actId} button, #paxBody .md176-acts button`).forEach(b => { if (b.textContent.trim() === "Opções") b.remove(); }); } catch (e) {} return r; }; window.lancPaint = lancPaint; }
 { const a0 = md176Arrumar; md176Arrumar = function (body) { const r = a0.apply(this, arguments); try { const desc = body.querySelector(".md176-desc"), topo = body.querySelector(":scope > .op-topo"); if (desc && topo) { if (topo.previousElementSibling !== desc) topo.before(desc); desc.classList.add("md190-desc"); } } catch (e) {} return r; }; }
 (() => { const st = document.createElement("style"); st.textContent = `.md176-desc.md190-desc{padding:0 0 12px;margin-top:-6px}.md176-desc.md190-desc .sup{font-size:13.5px;color:#3A3D45}`; document.head.appendChild(st); })();
@@ -64929,9 +64934,10 @@ function ind193TalHtml() {
   return `<div class="mdp-card mdp-c12"><h3 class="mdp-h">Por motorista</h3><p class="sup">Talões sob responsabilidade de cada motorista: o que está em operação, quantos números faltam usar e as ocorrências.</p>${Object.keys(por).length ? `<div class="table-wrap"><table class="cap-table ind193-t"><thead><tr><th>Motorista</th><th>Talões</th><th>Em operação</th><th>Em branco</th><th>Usados</th><th>Cancelados</th><th>Extraviados</th><th>Último nº usado</th><th>Ocorrências</th></tr></thead><tbody>${Object.entries(por).sort((a, b) => b[1].op - a[1].op || a[0].localeCompare(b[0], "pt-BR")).map(([k, m]) => `<tr><td><b>${esc(k)}</b></td><td>${m.n}</td><td>${m.op}</td><td>${m.b}</td><td>${m.u}</td><td>${m.c}</td><td class="${m.e ? "venc-txt" : ""}">${m.e}</td><td>${m.ult == null ? "—" : m.ult}</td><td>${m.oc}</td></tr>`).join("")}</tbody></table></div>` : `<p class="sup">Nenhum talão com estes filtros.</p>`}</div>
     <div class="mdp-card mdp-c12"><h3 class="mdp-h">Talões</h3>${its.length ? `<div class="table-wrap"><table class="cap-table ind193-t"><thead><tr><th>Motorista</th><th>ID da viagem</th><th>Talão</th><th>Linha</th><th>Nº inicial</th><th>Nº final</th><th>Situação</th><th>Em branco</th><th>Usados</th><th>Canc. · Extr.</th><th>Registro</th><th>Entrega</th><th>Retorno</th></tr></thead><tbody>${its.map(x => { const r = talResumo(x); return `<tr onclick="paxTab('tal'); setTimeout(() => tal190Abrir(${jsArg(x._id)}), 900)" title="Abrir no Controle de Talões"><td>${esc(x.Motorista || "—")}</td><td class="nw"><b>${esc(x.Viagem || "—")}</b></td><td class="nw"><b>${esc(x.Title || "")}</b></td><td>${esc(x.Linha || "—")}</td><td>${esc(String(x.NumInicial ?? ""))}</td><td>${esc(String(x.NumFinal ?? ""))}</td><td class="nw">${talPill(x.Situacao)}</td><td>${r.branco}</td><td>${r.usados}</td><td>${r.canc} · ${r.extr}</td><td class="nw">${dt(x.DataRegistro)}</td><td class="nw">${dt(x.DataEntrega)}</td><td class="nw">${dt(x.DataRetorno)}</td></tr>`; }).join("")}</tbody></table></div>` : `<p class="sup">Nenhum talão.</p>`}</div>`;
 }
-window.ind193Sub = k => { IND193.sub = k; indMotPintar(); };
+const motSub312 = () => { const f = talProprio() === "nenhum"; if (f && IND193.sub === "tal") IND193.sub = "painel"; return MD167.motSub.filter(([k]) => !(f && k === "tal")); };   /* v0.14.312: Talões em Nenhum some também daqui */
+window.ind193Sub = k => { IND193.sub = k; motSub312(); indMotPintar(); };
 { const p0 = window.indMotPintar; window.indMotPintar = function () {
-    const sub = IND193.sub, tabs = `<div class="seg-tabs ind193-tabs" role="tablist">${MD167.motSub.map(([k, l]) => `<button role="tab" class="${sub === k ? "on" : ""}" aria-selected="${sub === k}" onclick="ind193Sub('${k}')">${l}</button>`).join("")}</div>`;
+    motSub312(); const sub = IND193.sub, tabs = `<div class="seg-tabs ind193-tabs" role="tablist">${motSub312().map(([k, l]) => `<button role="tab" class="${sub === k ? "on" : ""}" aria-selected="${sub === k}" onclick="ind193Sub('${k}')">${l}</button>`).join("")}</div>`;
     if (sub === "painel") { const r = p0.apply(this, arguments); try { const b = $("mdpBody"); if (b) b.insertAdjacentHTML("afterbegin", tabs); } catch (e) {} return r; }
     const body = $("mdpBody"); if (!body) return; const a = $("mdpActions"); if (a) a.innerHTML = `<button class="btn" onclick="window.print()" title="Imprime a página">Imprimir</button><button class="btn ghost" onclick="Promise.all([loadAgVen(true), talCarregar(true).catch(() => {})]).then(() => indMotPintar())">Atualizar</button>`;
     const d = $("mdpDesc"); if (d) d.textContent = sub === "rol" ? "Controle de roletas: a vida toda do veículo, viagem a viagem (a roleta não diminui)" : sub === "odo" ? "Controle de odômetro: a vida toda do veículo, viagem a viagem" : "Controle de talões por motorista: o que está sob a responsabilidade de cada um";
@@ -65208,7 +65214,7 @@ function ass200(h) { return typeof h !== "string" ? h : h.replace(/<div>Conferid
   const r = b0.apply(this, arguments);
   if (r.sub) {
     r.sub = r.sub.replace(/(<div class="seg-tabs md167-sub3"[^>]*>[\s\S]*?<\/div>)<span class="grow"><\/span>/, (m, s3) => `<span class="grow"></span>${s3.replace('class="seg-tabs md167-sub3"', 'class="seg-tabs md167-sub3 md200-pm"')}`);
-    if (PAX_STATE.tab === "ind_mot" && typeof IND193 !== "undefined") r.sub = r.sub.replace(/<\/div>$/, `<div class="seg-tabs md200-pm ind200-tabs" role="tablist" data-md167="3">${MD167.motSub.map(([k, l]) => `<button role="tab" class="${IND193.sub === k ? "on" : ""}" aria-selected="${IND193.sub === k}" data-ind200="${k}" onclick="ind193Sub('${k}')">${l}</button>`).join("")}</div></div>`);
+    if (PAX_STATE.tab === "ind_mot" && typeof IND193 !== "undefined") r.sub = r.sub.replace(/<\/div>$/, `<div class="seg-tabs md200-pm ind200-tabs" role="tablist" data-md167="3">${motSub312().map(([k, l]) => `<button role="tab" class="${IND193.sub === k ? "on" : ""}" aria-selected="${IND193.sub === k}" data-ind200="${k}" onclick="ind193Sub('${k}')">${l}</button>`).join("")}</div></div>`);
   }
   return r; }; }
 { const p0 = window.indMotPintar; window.indMotPintar = function () {
@@ -71949,6 +71955,7 @@ CONFIG.version = "v0.14.308";   /* Escala: clique no horário mostra a rota do c
 CONFIG.version = "v0.14.309";   /* Escala: número do carro legível nas caixas; opção de ocultar as setas */
 CONFIG.version = "v0.14.310";   /* Financeiro › Estatística de Passageiros: espelho temporário com permissão própria */
 CONFIG.version = "v0.14.311";   /* Usuários e permissões: matriz coerente com os cartões; Conferência e Movimento de Caixa mostram e gravam o nível que vale */
+CONFIG.version = "v0.14.312";   /* Usuários e permissões: páginas do Movimento Diário iguais às abas, Talões com permissão própria e resumo das abas que a pessoa vê */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL
@@ -73214,19 +73221,42 @@ body.adq-off #pMatriz tr[data-mod="adq"],body.adq-off #pMatriz tr[data-pai="adq"
       quando iguais ao módulo (antes a gravação descartava e a página continuava seguindo a outra linha).
    Nenhuma permissão gravada muda; as regras de acesso (permPagValor, canSee) são as mesmas.
    ===================================================================== */
-const PERM_SAIU = new Set(["agentes", "roletas"]), PERM_PG_SAIU = new Set(["pax.arrec"]);
+const PERM_SAIU = new Set(["agentes", "roletas"]), PERM_PG_SAIU = new Set(["pax.arrec", "pax.banco"]);
 /* página → [linha, página] de onde vem o nível quando ela não tem permissão própria (espelha permPagValor) */
-const PERM_SEGUE = { "pax.conf": ["ag_conc", "ven"], "pax.caixa": ["ag_conc", "mov"], "pax.arrec": ["recebimento", null] };
+const PERM_SEGUE = { "pax.conf": ["ag_conc", "ven"], "pax.caixa": ["ag_conc", "mov"], "pax.arrec": ["recebimento", null], "pax.tal": ["pax", "rv"] };
 const PERM_VENCE = { "ag_conc.ven": ["pax", "conf"], "ag_conc.mov": ["pax", "caixa"] };   /* a permissão própria do Movimento Diário vale antes da antiga */
 PERM_SOB.ag_conc = "pax";
-{ const nm = { conf: "Conferência", caixa: "Movimento de Caixa", arrec: "Arrecadação" }; PAG_DEF.pax.forEach(p => { if (nm[p.k]) p.n = nm[p.k]; });
+/* v0.14.312 (Rafael, 22/12 11:52): páginas do Movimento Diário com o nome e a ordem das abas; Talões ganha linha própria */
+{ const nm = [["conf", "Conferência"], ["rv", "Relatório de Viagem"], ["caixa", "Movimento de Caixa"], ["tal", "Talões"], ["rnc", "RNC"], ["mdpainel", "Indicadores › Motoristas, Conferência e RNC"],
+    ["lancar", "Indicadores › Estatística de Passageiros › Banco de Dados (só aparece com Editar)"], ["horario", "Indicadores › Estatística de Passageiros › Estatística"], ["alertas", "Indicadores › Alertas"],
+    ["bd", "Banco de Dados"], ["arrec", "Arrecadação (aba extinta)"], ["banco", "Banco de Dados antigo (aba extinta)"]], P = PAG_DEF.pax;
+  P.push({ k: "tal", n: "Talões", aba: "paxTab('tal')" });
+  P.forEach(p => { const x = nm.find(y => y[0] === p.k); if (x) p.n = x[1]; }); P.sort((a, b) => nm.findIndex(x => x[0] === a.k) - nm.findIndex(x => x[0] === b.k));
+  const v0 = permPagValor; permPagValor = function (mid, k, perm) { if (!perm && mid === "pax" && k === "tal") { const v = v0("pax", "tal"); return v != null ? v : v0("pax", "rv"); } return v0.apply(this, arguments); };
   const v = PAG_DEF.ag_conc.find(p => p.k === "ven"); if (v) v.n = "Conferência"; }
 const perm311Mod = mid => document.querySelector(`#pMatriz tr.perm-mod[data-mod="${CSS.escape(mid)}"]`);
 const perm311Pg = (mid, k) => document.querySelector(`#pMatriz tr.perm-pg[data-pai="${CSS.escape(mid)}"][data-pg="${CSS.escape(k)}"]`);
 const perm311Val = tr => { const i = tr && tr.querySelector("input[type=radio]:checked"); return i ? i.value : null; };
 const perm311Nome = (mid, k) => { const m = MODULES.find(x => x.id === mid) || {}, p = k && permPaginas(mid).find(x => x.k === k); return (PERM_NOME[mid] || m.name || mid) + (p ? " › " + p.n : ""); };
+/* nível que vale na matriz aberta (própria → a linha que ela segue → o módulo) */
+function perm311Nivel(chave) {
+  const [mid, k] = chave.split("."), v = perm311Val(perm311Pg(mid, k)); if (v != null) return v;
+  const sg = PERM_SEGUE[chave]; return sg ? (sg[1] && perm311Val(perm311Pg(sg[0], sg[1]))) || perm311Val(perm311Mod(sg[0])) || "nenhum" : perm311Val(perm311Mod(mid)) || "nenhum";
+}
+/* v0.14.312 · as abas do Movimento Diário que a pessoa vai ver com o que está marcado */
+function perm312Abas() {
+  const visit = $("pNivel") && $("pNivel").value === "Visitante", ve = k => { const v = perm311Nivel("pax." + k); return k === "lancar" ? !visit && (v === "editar" || v === "proprietario") : v !== "nenhum"; };
+  const out = [];
+  MD167.top.forEach(([k, l]) => {
+    if (k !== "ind") { if (ve(k)) out.push(l); return; }
+    const sub = MD167.ind.filter(([x]) => x === "est" ? MD167.est.some(([y]) => ve(y)) : ve(x === "ind_mot" || x === "ind_rnc" ? "mdpainel" : x)).map(([x, n]) => x === "est" ? `${n}: ${MD167.est.filter(([y]) => ve(y)).map(y => y[1]).join(" e ")}` : n);
+    if (sub.length) out.push(`${l} (${sub.join(", ")})`); });
+  return out;
+}
+function perm312Pintar() { const el = $("perm312Abas"); if (!el) return; const a = perm312Abas(); el.textContent = a.length ? a.join(" · ") : "nenhuma: o cartão Movimento Diário não abre nada"; }
 function perm311Pintar() {
   if (!$("pMatriz")) return;
+  perm312Pintar();
   const por = (chave, valor, texto) => { const [mid, k] = chave.split("."), tr = perm311Pg(mid, k); if (!tr) return;
     tr.querySelectorAll(".perm-dot").forEach(d => { d.classList.toggle("on", d.dataset.p === valor); d.title = `${texto} (${PERM_ROT[valor]})`; });
     const st = tr.querySelector(".perm-pg-st"); if (st && st.textContent !== texto) st.textContent = texto; };
@@ -73244,8 +73274,8 @@ function perm311Pintar() {
 function perm311Linhas() {
   PERM_SAIU.forEach(id => { const tr = perm311Mod(id); if (tr) tr.classList.toggle("perm-saiu", (perm311Val(tr) || "nenhum") === "nenhum" && !tr.dataset.vista); if (tr && !tr.classList.contains("perm-saiu")) tr.dataset.vista = "1"; });
   PERM_PG_SAIU.forEach(c => { const [mid, k] = c.split("."), tr = perm311Pg(mid, k); if (!tr) return;
-    const some = perm311Val(tr) == null && !tr.dataset.vista; tr.classList.toggle("perm-saiu", some); if (!some) tr.dataset.vista = "1";
-    const n = perm311Mod(mid) && perm311Mod(mid).querySelector(".perm-subs-n"), q = document.querySelectorAll(`#pMatriz tr.perm-pg[data-pai="${CSS.escape(mid)}"]:not(.perm-saiu)`).length; if (n) n.textContent = `${q} página${q > 1 ? "s" : ""}`; });
+    const some = [null, "nenhum"].includes(perm311Val(tr)) && !tr.dataset.vista; tr.classList.toggle("perm-saiu", some); if (!some) tr.dataset.vista = "1";
+    const n = perm311Mod(mid) && perm311Mod(mid).querySelector(".perm-subs-n"), q = document.querySelectorAll(`#pMatriz tr.perm-pg[data-pai="${CSS.escape(mid)}"][data-pg]:not(.perm-saiu)`).length; if (n) n.textContent = `${q} página${q > 1 ? "s" : ""}`; });
 }
 permMarcados = function (area) {
   const vals = [...document.querySelectorAll(`#pMatriz tr.perm-mod:not(.perm-hub):not(.perm-saiu)[data-area="${CSS.escape(area)}"]`)].map(tr => perm311Val(tr) || "nenhum");
@@ -73259,6 +73289,9 @@ permMarcados = function (area) {
       box.querySelectorAll("tr.perm-mod").forEach(tr => { const m = MODULES.find(x => x.id === tr.dataset.mod); if (!m) return;
         const t = m.id === "ag_conc" ? "aba do Movimento Diário" : m.id === "obr" ? "aba de Contas a Pagar" : m.menu === false && !m.hubDe ? "fora do menu" : "";
         if (t) { const s = document.createElement("span"); s.className = "perm-311-tag"; s.textContent = t; const c = tr.cells[0], n = c.querySelector(".perm-subs-n"); c.insertBefore(s, n); if (n) c.insertBefore(document.createTextNode(" "), n); } });
+      const pr = perm311Pg("pax", "conf");
+      if (pr) pr.insertAdjacentHTML("beforebegin", `<tr class="perm-pg oculto perm-312" data-pai="pax"><td colspan="${PERM_OPC.length + 1}"><div class="perm-312-in"><b>Abas que a pessoa vê:</b> <span id="perm312Abas" aria-live="polite"></span></div></td></tr>`);
+      if ($("pNivel")) $("pNivel").addEventListener("change", perm312Pintar);
       perm311Linhas();
       box.addEventListener("change", ev => {   /* depois do "definir todos…" do departamento: linha escondida volta a Nenhum */
         if (!ev.target.closest("select.perm-area-sel")) return;
@@ -73267,7 +73300,7 @@ permMarcados = function (area) {
       box.querySelectorAll("tr.perm-area").forEach(tr => permResumoArea(tr.dataset.area));
     } catch (e) { console.warn("perm311", e); }
     return out; }; }
-{ const st = document.createElement("style"); st.id = "erp-v014311"; st.textContent = `.perm-table tr.perm-saiu{display:none!important}.perm-311-tag{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--line);border-radius:6px;font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap}`; document.head.appendChild(st); }
+{ const st = document.createElement("style"); st.id = "erp-v014311"; st.textContent = `.perm-table tr.perm-saiu{display:none!important}.perm-table tr.perm-312 td,.perm-table tr.perm-312 td:first-child{white-space:normal;text-align:left;background:#EEF2F8;color:var(--navy);font-size:12.5px;line-height:1.5}.perm-312-in{text-align:left}@media (max-width:700px){.perm-table tr.perm-312 td:first-child{padding-left:12px}.perm-312-in{position:sticky;left:12px;max-width:calc(100vw - 90px)}}.perm-311-tag{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--line);border-radius:6px;font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap}`; document.head.appendChild(st); }
 
 /* v0.14.0: o rodapé do menu mostra sempre a versão do CONFIG (estava fixo desde a v0.13.4.3) */
 { const ev = document.getElementById("erpVer"); if (ev) { ev.textContent = CONFIG.version; ev.style.fontWeight = "inherit"; } }

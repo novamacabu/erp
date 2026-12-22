@@ -20238,6 +20238,7 @@ window.lancExcluir = async (k, id) => {
   const d = LANC[k], st = d.state, x = st.itens.find(y => String(y._id) === String(id)); if (!x) return;
   if (!lancPodeExcluirReg(d, x)) { toast(x.Status === "Aprovado" ? "Registro aprovado: só administradores e o proprietário do módulo excluem." : "Seu acesso não permite excluir."); return; }
   if (!(await erpConfirmar({ titulo: "Excluir registro", html: `<p>Excluir o ${esc(d.unidade)} de <b>${esc(fmtDate(x.Data))}</b>${x[d.rotCampo] ? " · " + esc(x[d.rotCampo]) : ""} (${esc(x.Status || "")})?</p><p class="sup">A exclusão não pode ser desfeita.</p>`, sim: "Excluir", perigo: true }))) return;
+  if (!(await x323Livre(k, x))) return;   /* v0.14.323: confere de novo depois da confirmação */
   try { await graph(`/sites/${st.site.id}/lists/${st.list.id}/items/${x._id}`, { method: "DELETE" }); lancRascGravar(k, String(x._id), null); if (LANC_ED && LANC_ED.id === String(x._id)) LANC_ED = null; toast("Registro excluído"); await d.load(true); lancPaint(k); }
   catch (e) { toast("Não foi possível excluir: " + e.message, 6000); }
 };
@@ -62264,7 +62265,8 @@ function agmovHandbookHtml() {
   let ops = []; try { ops = aghOpcoes(); } catch (e) {}
   let n = 0; const cod = new Map(); ["e", "s", "es"].forEach(t => ops.filter(o => o.t === t).forEach(o => cod.set(o.n, ++n)));
   const c = nome => { const k = [...cod.keys()].find(x => normName(x) === normName(nome)); return k ? cod.get(k) : "?"; };
-  const L = [["Caixa de passagens", "manhã", "1.250,00", ""], ["Lançamento de VT", "", "180,00", ""], ["Pix", "", "95,00", ""], ["Recolhimento para tesouraria", "", "", "1.000,00"], ["Recibo de despesa", "água", "", "12,50"]];
+  const tem = (a, b) => [...cod.keys()].some(x => normName(x) === normName(a)) ? a : b;   /* o nome do histórico como está na lista */
+  const L = [[tem("Caixa de passagens", "Vendas em Dinheiro"), "manhã", "1.250,00", ""], [tem("Lançamento de VT", "Vendas em Vale-Transporte"), "", "180,00", ""], [tem("Pix", "Vendas em Pix"), "", "95,00", ""], ["Recolhimento para tesouraria", "", "", "1.000,00"], ["Recibo de despesa", "água", "", "12,50"]];
   const lin = L.map((r, i) => `<tr><td>${M(i + 1)}</td><td>${M(c(r[0]))}</td><td style="text-align:left;padding-left:6px">${M(r[0])}</td><td>${M(r[1])}</td><td>${M(r[2])}</td><td>${M(r[3])}</td></tr>`).join("");
   const hist = ["e", "s", "es"].map(t => { const g = ops.filter(o => o.t === t); return g.length ? `<div><b>${esc(AGH_GR[t])}:</b> ${g.map(o => `<span><i>${cod.get(o.n)}</i>${esc(o.n)}</span>`).join("")}</div>` : ""; }).join("");
   const P = (k, t) => `<div class="hb-p">${N(k)}<span>${t}</span></div>`;
@@ -62298,7 +62300,7 @@ window.agmovHandbookImprimir = () => { const fr0 = document.getElementById("prin
     css: `.pg{min-height:0!important;page-break-after:auto!important;padding-bottom:0!important}` + AGV_HB_CSS + `.hb-hist{font-size:9.5px;border:1.2px solid #1E2153;padding:5px 8px;margin-bottom:6px;line-height:1.5;display:flex;flex-direction:column;gap:1.5mm}.hb-hist>div{line-height:18px}.hb-hist i{line-height:13px;vertical-align:middle}.hb-hist span{white-space:nowrap;margin-right:9px}.hb-hist i{font-style:normal;font-weight:700;border:1px solid #1E3A6E;border-radius:3px;padding:0 3px;margin-right:3px;color:#1E3A6E!important}.hb-hist b{color:#1E3A6E!important;font-size:9px;text-transform:uppercase}.hb-cf span{white-space:nowrap}` }); };
 { const h0 = window.agHandbookBaixar; window.agHandbookBaixar = k => { if (k !== "agmov") return h0(k); return agmovHandbookImprimir(); }; }
 { const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments);
-    try { if (k === "agmov") { const f = document.querySelector("#agMovActions .agmov-folha"); if (f) f.title = "Folha em branco do Movimento de Caixa: 1 ou 2 por página"; const b = document.querySelector("#agMovActions .ag-handbook"); if (b) b.title = "Handbook de uma página: folha preenchida de exemplo e o que escrever em cada caixa (imprimir ou salvar PDF)"; } } catch (e) {}
+    try { if (k === "agmov") { const f = document.querySelector("#agMovActions .agmov-folha"); if (f) f.title = "Folha em branco do Movimento de Caixa: 1 ou 2 por página"; const b = document.querySelector("#agMovActions .ag-handbook"); if (b) b.title = "Handbook (frente e verso): folha preenchida de exemplo e o que escrever em cada caixa (imprimir ou salvar PDF)"; } } catch (e) {}
     return r; }; }
 
 /* =====================================================================
@@ -62467,7 +62469,7 @@ document.addEventListener("focusout", ev => { const el = ev.target; if (!el || !
   el.value = n; if (LANC_ED.linhas[i]) LANC_ED.linhas[i].rid = n; try { lancGuardarRascunho(); } catch (e) {} }, true);
 
 /* ---- IDs dos Relatórios: edição, exclusão e comentários ---- */
-function rvIdsPodeEd() { try { return !!(session.n1 || permModulo("pax") === "proprietario" || pagNivel("pax", "conf") === "proprietario" || permModulo("ag_conc") === "proprietario"); } catch (e) { return !!session.n1; } }
+function rvIdsPodeEd() { return !!session.n1; }   /* v0.14.322: editar, excluir, comentar e zerar IDs é só de administrador */
 async function rvEdLer() { const p = await erpParamLer("rv_ids_ed", true); if (p === undefined) throw new Error("não foi possível ler os comentários agora"); return (p && p.valor && typeof p.valor === "object" && p.valor.ids) ? p.valor : { ids: {} }; }
 async function rvEdMudar(id, f) { const v = await rvEdLer(); const o = v.ids[id] || {}; f(o); v.ids[id] = o; await erpParamGravar("rv_ids_ed", v); RVR.ed = v; return v; }
 const RVR_LIN = c => c === "todas" ? "em branco" : (c || "—");
@@ -62484,13 +62486,13 @@ rvIdsTabela = function (rs, tela) {
     ${tela ? `<td class="rvr-ac"><button class="btn sm" onclick="rvIdCom('${esc(r.id)}')">Comentários</button>${ed ? ` <button class="btn sm" onclick="rvIdEditar('${esc(r.id)}')">Editar</button> <button class="btn sm" style="color:var(--err)" onclick="rvIdExcluir('${esc(r.id)}')">Excluir</button>` : ""}</td>` : ""}</tr>`).join("") || `<tr><td colspan="${tela ? 5 : 4}" class="sup" style="text-align:center;padding:18px">Nenhum ID nesta situação.</td></tr>`}</tbody></table>`;
 };
 { const p0 = rvIdsPinta; rvIdsPinta = function () { const b = $("rvrBody"); if (!b) return; const D = RVR.dados || [], n = k => D.filter(r => r.st === k).length;
-    b.innerHTML = `<p class="sup" style="margin-top:0">Impresso pelo ERP → Conferência (ID na linha de venda) → Estatística de Passageiros. ${rvIdsPodeEd() ? "Como administrador ou proprietário do módulo, você edita e exclui IDs." : "Editar e excluir: administrador ou proprietário do módulo."} Comentários: todos.</p>
+    b.innerHTML = `<p class="sup" style="margin-top:0">Impresso pelo ERP → Conferência (ID na linha de venda) → Estatística de Passageiros. ${rvIdsPodeEd() ? "Como administrador, você edita, exclui e comenta IDs." : "O número sai sozinho na impressão; editar, excluir ou zerar é só com um administrador."}</p>
       <div class="chips" style="margin:10px 0 14px;display:flex;gap:8px;flex-wrap:wrap">${[["", "Todos", D.length]].concat(Object.keys(RVR_ST).map(k => [k, RVR_ST[k][0], n(k)])).map(([k, t, q]) => `<button class="chip${RVR.f === k ? " on" : ""}" data-rvr="${k}">${t} <b>${q}</b></button>`).join("")}</div>
       <div style="max-height:56vh;overflow:auto" id="rvrLista">${rvIdsTabela(D.filter(r => !RVR.f || r.st === RVR.f), true)}</div>`;
     b.querySelectorAll("[data-rvr]").forEach(c => { c.onclick = () => { RVR.f = c.dataset.rvr; rvIdsPinta(); }; }); }; }
 function rvIdLinhaPinta(id) { const tr = document.querySelector(`#rvrLista tr[data-rid="${id}"]`); if (!tr) return; const x = document.querySelector(`#rvrLista tr.rvr-x[data-x="${id}"]`); if (x) x.remove(); return tr; }
 window.rvIdCom = id => { const tr = rvIdLinhaPinta(id); if (!tr) return; const r = (RVR.dados || []).find(x => x.id === id) || { com: [] };
-  tr.insertAdjacentHTML("afterend", `<tr class="rvr-x" data-x="${esc(id)}"><td colspan="5"><div class="rvr-com"><b>Comentários de ${esc(id)}</b>${rvComHtml(r.com || [])}<textarea id="rvrComT" placeholder="Escreva um comentário (fica no histórico, com seu nome e a data)"></textarea><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn sm" onclick="rvIdLinhaPinta('${esc(id)}')">Fechar</button><button class="btn sm primary" id="rvrComGo" onclick="rvIdComGravar('${esc(id)}')">Adicionar comentário</button></div></div></td></tr>`); };
+  tr.insertAdjacentHTML("afterend", `<tr class="rvr-x" data-x="${esc(id)}"><td colspan="5"><div class="rvr-com"><b>Comentários de ${esc(id)}</b>${rvComHtml(r.com || [])}${!rvIdsPodeEd() ? `<div style="display:flex;justify-content:flex-end;margin-top:6px"><button class="btn sm" onclick="rvIdLinhaPinta('${esc(id)}')">Fechar</button></div></div></td></tr>` : `<textarea id="rvrComT" placeholder="Escreva um comentário (fica no histórico, com seu nome e a data)"></textarea><div style="display:flex;gap:8px;justify-content:flex-end;margin-top:6px"><button class="btn sm" onclick="rvIdLinhaPinta('${esc(id)}')">Fechar</button><button class="btn sm primary" id="rvrComGo" onclick="rvIdComGravar('${esc(id)}')">Adicionar comentário</button></div></div></td></tr>`}`); };
 window.rvIdComGravar = async id => { const ta = $("rvrComT"), t = String(ta && ta.value || "").trim(); if (!t) { toast("Escreva o comentário."); return; } const bt = $("rvrComGo"); if (bt) bt.disabled = true;
   try { const v = await rvEdMudar(id, o => { o.com = (o.com || []).concat([{ t, por: (session.me && session.me.displayName) || "", em: new Date().toISOString() }]); });
     const r = (RVR.dados || []).find(x => x.id === id); if (r) r.com = v.ids[id].com; rvIdsPinta(); rvIdCom(id); toast("Comentário adicionado."); }
@@ -62746,7 +62748,7 @@ function md168Rank(b) { const c = [...b.classList].find(x => MD168_ORD.includes(
       const a = $(k === "agven" ? "agVenActions" : "agMovActions"); if (!a) return r;
       a.querySelectorAll(".rvr-bt, .rv-bt").forEach(b => b.remove());
       a.querySelectorAll(".agven-folha, .agmov-folha").forEach(b => { b.textContent = "Folha em Branco"; });
-      if (k === "agven") { const h = a.querySelector(".ag-handbook"); if (h) { h.setAttribute("onclick", "agvHandbookImprimir('resumo')"); h.title = "Como preencher o Movimento Diário, caixa por caixa (uma página, para imprimir ou salvar como PDF)"; } const f = a.querySelector(".agven-folha"); if (f) { f.setAttribute("onclick", "agvenFolhaBranco('md')"); f.title = "Movimento Diário em branco (todas as linhas ou por linha), 1 ou 2 por página"; } }
+      if (k === "agven") { const h = a.querySelector(".ag-handbook"); if (h) { h.setAttribute("onclick", "agvHandbookImprimir('resumo')"); h.title = "Como preencher o Movimento Diário, caixa por caixa (frente e verso, para imprimir ou salvar como PDF)"; } const f = a.querySelector(".agven-folha"); if (f) { f.setAttribute("onclick", "agvenFolhaBranco('md')"); f.title = "Movimento Diário em branco (todas as linhas ou por linha), 1 ou 2 por página"; } }
       const bs = [...a.querySelectorAll(":scope > button")]; bs.sort((x, y) => md168Rank(x) - md168Rank(y)); bs.forEach(b => a.appendChild(b));
       if (k === "agven" && session.modAtual === "pax") { const pa = $("paxActions"), novo = a.querySelector("button.primary"); if (pa && novo) { pa.innerHTML = ""; pa.appendChild(novo); novo.classList.add("md168-novo"); } }
     } catch (e) { console.warn("md168 menu", e); }
@@ -62912,7 +62914,7 @@ function agv169Ligar(E, ro) {
         else r[k] = el.value;
         if (k === "rid") { const n = rvRelNorm(r.rid, E.cab && E.cab.Data); if (rvEhId(n)) r.rid = n; }
         if (k === "l") { r.h = ""; r.sen = ""; let ops = []; try { ops = agvenTrechoOpts(r, E) || []; } catch (e) {} let perdidas = 0; for (let j = E.linhas.length - 1; j >= 0; j--) { const x = E.linhas[j]; if (agv169EhVg(x) || x.vk !== r.vg) continue; if (!(lancNum(x.q) > 0) || !ops.includes(x.tl)) { if (lancNum(x.q) > 0) perdidas++; E.linhas.splice(j, 1); } else x.l = r.l; } if (perdidas) toast(`${perdidas} venda(s) de trechos da linha anterior saíram da viagem.`, 6000); agv169Completar(E, r); AGV169.aberto.add(r.vg); lancGuardarRascunho(); lancPintarEditor(); return; }
-        if (k === "h") { r.sen = agv169Sentido(r.l, r.h); agv169Vendas(E, r).forEach(({ r: x }) => { x.h = r.h; }); const s = sec.querySelector(`[data-i="${i}"][data-c="sen"]`); if (s) s.value = r.sen; }
+        if (k === "h") { r.sen = agv169Sentido(r.l, r.h) || (conf320SemHor() ? r.sen || "" : ""); agv169Vendas(E, r).forEach(({ r: x }) => { x.h = r.h; }); const s = sec.querySelector(`[data-i="${i}"][data-c="sen"]`); if (s) s.value = r.sen; }
         if (k === "rid") agv169Vendas(E, r).forEach(({ r: x }) => { x.rid = r.rid; });
       } else if (col) { r[k] = col.tipo === "money" ? lancNum(el.value) : col.tipo === "int" ? (el.value.trim() === "" ? "" : Math.max(0, Math.round(lancNum(el.value)))) : el.value; if (col.onChange) { AGV169.mudo = true; try { col.onChange(r, E); } catch (e) {} finally { AGV169.mudo = false; } const u = sec.querySelector(`[data-i="${i}"][data-c="u"]`); if (u && k !== "u") u.value = lancMoedaTxt(r.u); } lancCalcRefresh(i); const row = el.closest(".agv169-v"); if (row) row.classList.toggle("on", lancNum(r.q) > 0); }
       agv169Refresh(E); lancGuardarRascunho();
@@ -63169,7 +63171,7 @@ async function mrvCarregar(force) {
     if (!MRV.site) MRV.site = await SP.site(CONFIG.sites[LISTS.md_rv.siteKey]);
     if (force || MRV.list === undefined) { const ls = await SP.lists(MRV.site.id); MRV.list = ls.find(l => l.displayName === LISTS.md_rv.displayName) || null; }
     if (!MRV.list) { MRV.ready = false; MRV.itens = []; return; }
-    MRV.itens = (await SP.items(MRV.site.id, MRV.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})); MRV.ready = true;
+    MRV.itens = (await SP.items(MRV.site.id, MRV.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})).filter(x => !rv322Eh(x)); MRV.ready = true;
     try { if (!AG_VEN_STATE.ready) await loadAgVen(); } catch (e) {}
   })().finally(() => { MRV.lendo = null; });
   return MRV.lendo;
@@ -63191,7 +63193,7 @@ MD167.render.rv = function (body) {
 };
 function mrvPintar() {
   const body = $("mrvBody"), acts = $("mrvActions"); if (!body) return;
-  if (acts) acts.innerHTML = `<button class="btn ghost" onclick="agvenFolhaBranco('rv')" title="Relatório de Viagem em branco, por linha ou Em Branco, 1 ou 2 por página">Folha em Branco</button><button class="btn ghost" onclick="agvHandbookImprimir('rv')" title="Como preencher o Relatório de Viagem (uma página)">Handbook</button><button class="btn ghost" onclick="rvIdsAbrir()" title="Cada ID impresso × situação: acha o relatório que não voltou">Controle de IDs</button>${mrvEdita() && MRV.ready ? `<button class="btn primary" onclick="mrvForm()">+ Novo Relatório</button>` : ""}`;
+  if (acts) acts.innerHTML = `<button class="btn ghost" onclick="agvenFolhaBranco('rv')" title="Relatório de Viagem em branco, por linha ou Em Branco, 1 ou 2 por página">Folha em Branco</button><button class="btn ghost" onclick="agvHandbookImprimir('rv')" title="Como preencher o Relatório de Viagem (frente e verso)">Handbook</button><button class="btn ghost" onclick="rvIdsAbrir()" title="Cada ID impresso × situação: acha o relatório que não voltou">Controle de IDs</button>${mrvEdita() && MRV.ready ? `<button class="btn primary" onclick="mrvForm()">+ Novo Relatório</button>` : ""}`;
   if (!MRV.ready) { body.innerHTML = `<div class="cap-empty"><h3>A lista "Movimento Diário — Relatórios de Viagem" ainda não existe</h3><p>Rode Sistema › Configuração › "Executar tudo na ordem" (site Agentes). A Folha em Branco, o Handbook e o Controle de IDs já funcionam.</p></div>`; return; }
   const its = MRV.itens.slice().sort((a, b) => String(b.Data || "").localeCompare(String(a.Data || "")) || String(b.Title || "").localeCompare(String(a.Title || "")));
   const comFoto = its.filter(x => mrvFotos(x).length).length, conf = its.filter(x => mrvConf(x.Title)).length;
@@ -64650,7 +64652,7 @@ function px189Pintar() { document.querySelectorAll("#paxLoteGrid .px2-row.px189-
      vira/atualiza um talão NMB-T-nnn com o ID da viagem, motorista, linha e data de entrega.
    ===================================================================== */
 /* --- menu --- */
-MD167.top = [["conf", "Conferência"], ["rv", "Relatório de Viagem"], ["caixa", "Movimento de Caixa"], ["tal", "Controle de Talões"], ["rnc", "RNC"], ["ind", "Indicadores"], ["bd", "Banco de Dados"]];
+MD167.top = [["rv", "Relatório de Viagem"], ["conf", "Conferência"], ["caixa", "Movimento de Caixa"], ["tal", "Controle de Talões"], ["rnc", "RNC"], ["ind", "Indicadores"], ["bd", "Banco de Dados"]];
 MD167.novas = ["rv", "caixa", "tal", "arrec", "bd", "rnc", "mdpainel", "ind_mot", "ind_rnc"];
 { const p0 = md167Pode; md167Pode = function (k) { if (k === "tal") return pagNivel("pax", "tal") !== "nenhum"; if (k === "arrec") return false; return p0.apply(this, arguments); }; }   /* Arrecadação sem aba: o endereço antigo volta a abrir o módulo próprio */
 { const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments); try { if ((k === "agven" || k === "agmov") && session.modAtual === "pax") document.querySelectorAll(`#${LANC[k].actId} button, #paxBody .md176-acts button`).forEach(b => { if (b.textContent.trim() === "Opções") b.remove(); }); } catch (e) {} return r; }; window.lancPaint = lancPaint; }
@@ -64895,7 +64897,7 @@ function rasc192Gravar(k, v) { try { if (v) localStorage.setItem(RASC192.k(k), J
       const m = $("modal"); if (m) m.addEventListener("input", () => { if (!$("mrvFotoBox")) return; rasc192Gravar("rv", colhe()); }); if (m) m.addEventListener("change", () => { if (!$("mrvFotoBox")) return; rasc192Gravar("rv", colhe()); });
     } catch (e) { console.warn("rasc192 rv", e); }
     return r; }; }
-{ const c0 = SP.create; SP.create = async function (siteId, listId, f) { const r = await c0.apply(this, arguments); try { if (MRV.list && listId === MRV.list.id) rasc192Gravar("rv", null); if (TAL.list && listId === TAL.list.id) rasc192Gravar("tal", null); } catch (e) {} return r; }; }
+{ const c0 = SP.create; SP.create = async function (siteId, listId, f) { const r = await c0.apply(this, arguments); try { if (MRV.list && listId === MRV.list.id && !rv322Eh(f)) rasc192Gravar("rv", null); if (TAL.list && listId === TAL.list.id) rasc192Gravar("tal", null); } catch (e) {} return r; }; }
 { const u0 = SP.update; SP.update = async function (siteId, listId, id, f) { const r = await u0.apply(this, arguments); try { if (TAL.list && listId === TAL.list.id && f && "NumInicial" in f) rasc192Gravar("tal", null); } catch (e) {} return r; }; }
 { const e0 = tal190Editor; tal190Editor = function () { const r = e0.apply(this, arguments); try { const E = TAL190.ed, body = $("talPage"); if (!E || !body) return r;
     if (!E._rasc192) { E._rasc192 = true; const r0 = rasc192Ler("tal"); if (r0 && r0.id === (E.id || null) && r0.f) { Object.assign(E.f, r0.f); E.it = r0.it || E.it; E._rasc192De = r0.em || ""; setTimeout(() => { if (TAL190.ed === E) tal190Editor(); }, 0); return r; } }
@@ -71996,6 +71998,11 @@ CONFIG.version = "v0.14.316";   /* Movimento Diário também pede o site Operaci
 CONFIG.version = "v0.14.317";   /* Conferência cabe no laptop sem rolagem horizontal */
 CONFIG.version = "v0.14.318";   /* Conferência: viagem em uma linha só no laptop */
 CONFIG.version = "v0.14.319";   /* Estatística de Passageiros, Arrecadação e Controle de Roletas também pedem o site Operacional */
+CONFIG.version = "v0.14.320";   /* Conferência: digita horário e veículo quando a lista não vem do SharePoint */
+CONFIG.version = "v0.14.321";   /* Conferência e Estatística de Passageiros: sem viagem duplicada; Conferências da mesma viagem somam */
+CONFIG.version = "v0.14.322";   /* Relatório de Viagem antes da Conferência; quem edita o Movimento Diário imprime relatório já numerado */
+CONFIG.version = "v0.14.323";   /* Movimento Diário: quem enviou exclui e refaz enquanto pendente ou rejeitado; bloqueia se o aprovador estiver com o documento aberto */
+CONFIG.version = "v0.14.324";   /* Handbooks do Movimento Diário com letra 11,5 ou maior: exemplo na frente, instruções no verso */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL
@@ -73267,7 +73274,7 @@ const PERM_SEGUE = { "pax.conf": ["ag_conc", "ven"], "pax.caixa": ["ag_conc", "m
 const PERM_VENCE = { "ag_conc.ven": ["pax", "conf"], "ag_conc.mov": ["pax", "caixa"] };   /* a permissão própria do Movimento Diário vale antes da antiga */
 PERM_SOB.ag_conc = "pax";
 /* v0.14.312 (Rafael, 22/12 11:52): páginas do Movimento Diário com o nome e a ordem das abas; Talões ganha linha própria */
-{ const nm = [["conf", "Conferência"], ["rv", "Relatório de Viagem"], ["caixa", "Movimento de Caixa"], ["tal", "Talões"], ["rnc", "RNC"], ["mdpainel", "Indicadores › Motoristas, Conferência e RNC"],
+{ const nm = [["rv", "Relatório de Viagem"], ["conf", "Conferência"], ["caixa", "Movimento de Caixa"], ["tal", "Talões"], ["rnc", "RNC"], ["mdpainel", "Indicadores › Motoristas, Conferência e RNC"],
     ["lancar", "Indicadores › Estatística de Passageiros › Banco de Dados (só aparece com Editar)"], ["horario", "Indicadores › Estatística de Passageiros › Estatística"], ["alertas", "Indicadores › Alertas"],
     ["bd", "Banco de Dados"], ["arrec", "Arrecadação (aba extinta)"], ["banco", "Banco de Dados antigo (aba extinta)"]], P = PAG_DEF.pax;
   P.push({ k: "tal", n: "Talões", aba: "paxTab('tal')" });
@@ -73516,6 +73523,369 @@ function arvMontar() {
 #agVenBody .agv169-tr input.lanc-in{padding-left:4px!important;padding-right:4px!important;font-size:13px;text-align:center}#agVenBody .agv169-tr select.lanc-in{padding-left:8px!important;font-size:13px}#agVenBody .agv169-tr .lanc-cell:has([data-c="u"]) input.lanc-in{padding-left:30px!important}
 #agVenBody .agv169-tr .lanc-head>div{white-space:normal!important;overflow-wrap:anywhere;line-height:1.15;font-size:10px;letter-spacing:0}
 }}`; document.head.appendChild(st); }
+
+/* v0.14.320 (Rafael, 22/12 15:27) · a Conferência não trava quando o SharePoint ainda não entregou horários, veículos ou motoristas:
+   o campo vira digitação (com Ida/Volta à escolha) e o ERP tenta ler as listas de novo a cada 30 s, sem sair da tela. */
+function conf320SemHor() { return !(HOR_STATE.itens || []).length; }
+const conf320Cad = () => (typeof PX11 !== "undefined" && PX11.cad) || {};
+const conf320SemVei = () => !(conf320Cad().veic || []).length;
+function conf320Hora(t) { const m = String(t || "").trim().match(/^(\d{1,2})\s*[:hH.,]?\s*(\d{2})$/); return m && +m[1] < 24 && +m[2] < 60 ? m[1].padStart(2, "0") + ":" + m[2] : String(t || "").trim(); }
+{ const s0 = agv169SecaoHtml; agv169SecaoHtml = function (E, ro) {
+    const h = s0.apply(this, arguments); if (ro) return h;
+    try {
+      const semH = conf320SemHor(), semV = conf320SemVei(), semM = !(conf320Cad().mot || []).length && !lancMotoristas().mot.length; if (!semH && !semV && !semM) return h;
+      const t = tpl165(h), c = t.content;
+      const troca = (k, ph, rot, max) => c.querySelectorAll(`.agv169-vg select[data-c="${k}"]`).forEach(sel => { const i = sel.dataset.i, v = E.linhas[i] || {}; sel.outerHTML = `<input class="lanc-in conf320" data-i="${i}" data-c="${k}" value="${esc(v[k] || "")}" placeholder="${ph}" maxlength="${max}" autocomplete="off" aria-label="${rot} (digite)" title="A lista ainda não veio do SharePoint: digite">`; });
+      if (semH) { troca("h", "00:00", "Horário", 5);
+        c.querySelectorAll(".agv169-vg").forEach(row => { const d = row.querySelector(".agv177-sen"), inp = row.querySelector('[data-c="h"]'); if (!d || !inp) return; const i = inp.dataset.i, v = E.linhas[i] || {};
+          d.outerHTML = `<select class="lanc-in conf320-sen" data-i="${i}" data-c="sen" aria-label="Sentido">${["", "Ida", "Volta"].map(o => `<option value="${o}" ${o === (v.sen || "") ? "selected" : ""}>${o || "—"}</option>`).join("")}</select>`; }); }
+      if (semV) troca("vei", "Prefixo", "Veículo", 20);
+      if (semM) troca("mot", "Nome", "Motorista", 80);
+      const g = c.querySelector(".agv169-grid"); if (g) g.insertAdjacentHTML("beforebegin", `<div class="conf320-av">A lista de ${[semH && "horários", semV && "veículos", semM && "motoristas"].filter(Boolean).join(" e ")} ainda não veio do SharePoint. <b>Pode digitar</b>: o lançamento é gravado normalmente.</div>`);
+      return t.innerHTML;
+    } catch (e) { console.warn("conf320", e); return h; } }; }
+{ const l0 = agv169Ligar; agv169Ligar = function (E) { const r = l0.apply(this, arguments);
+    document.querySelectorAll("#agVenBody .agv169-vg input.conf320").forEach(el => el.addEventListener("blur", () => { const v = E.linhas[Number(el.dataset.i)]; if (!v) return; const n = el.dataset.c === "h" ? conf320Hora(el.value) : el.value.trim(); if (n !== el.value) { el.value = n; el.dispatchEvent(new Event("input", { bubbles: true })); } }));
+    conf320Agendar(); return r; }; }
+let CONF320_T = null;
+function conf320Agendar() { if (CONF320_T || !(conf320SemHor() || conf320SemVei())) return; CONF320_T = setTimeout(async () => { CONF320_T = null; if (!LANC_ED || LANC_ED.k !== "agven") return; await conf320Tentar(); if (LANC_ED && LANC_ED.k === "agven") conf320Agendar(); }, 30000); }
+async function conf320Tentar() {
+  let veio = false;
+  if (conf320SemHor()) { try { HOR_STATE.list = undefined; await loadHor(true); if (!conf320SemHor()) { veio = true; try { PAXH.t = 0; await paxHorCarrega(false); } catch (e) {} } } catch (e) { /* ainda sem acesso */ } }
+  if (conf320SemVei()) { try { INI.listas = {}; const c = await px5Cadastros(); if ((c.veic || []).length) { PX11.cad = c; veio = true; } } catch (e) {} }
+  if (veio && LANC_ED && LANC_ED.k === "agven") { LANC_ED.linhas.filter(agv169EhVg).forEach(v => { if (v.h && !v.sen) v.sen = agv169Sentido(v.l, v.h); }); lancPintarEditor(); toast("Listas de horários e veículos atualizadas.", 4000); }
+  return veio;
+}
+{ const st = document.createElement("style"); st.id = "erp-v014320"; st.textContent = `.conf320-av{margin:0 0 10px;padding:8px 12px;border-left:3px solid #C97A00;background:#FFF7E6;color:#5a3a00;font-size:13px}#agVenBody .agv169-vg input.conf320{text-align:center;min-width:0;width:100%}#agVenBody .agv169-vg select.conf320-sen{appearance:none!important;-webkit-appearance:none!important;padding:0!important;text-align:center;text-align-last:center;font-size:10.5px!important;min-width:0;width:100%;background-image:none!important}`; document.head.appendChild(st); }
+
+/* =====================================================================
+   v0.14.321 (Rafael, 22/12 16:13) · Conferência × Estatística de Passageiros sem duplicar nem perder
+   1. Antes de gravar (folha do dia ou aprovação da Conferência), a lista é lida de novo: a viagem que já existe é atualizada,
+      nunca criada outra vez.
+   2. Viagem que veio da Conferência não se digita por cima na folha: o que foi digitado sai e a pessoa é avisada. Se outra
+      pessoa gravou a mesma viagem na folha, o ERP para, mostra o número gravado e só troca se gravar de novo.
+   3. A mesma viagem (dia, linha, horário e sentido) em mais de uma Conferência aprovada SOMA. Rejeitar, excluir ou tirar a
+      viagem de uma delas refaz a soma com as que ficaram. Fechamento do motorista nas duas: soma e avisa quem aprova.
+   ===================================================================== */
+const PX321 = { ctx: null, fila: Promise.resolve(), folha: null, snap: null, feed: false, dep: new Set(), depT: 0 };
+/* uma gravação de cada vez: duas aprovações seguidas não se atropelam (o que travar por 3 min deixa a vez) */
+function px321Fila(fn) { const r = PX321.fila.then(async () => { try { return await fn(); } finally { PX321.snap = null; } }); PX321.fila = Promise.race([r, new Promise(ok => setTimeout(ok, 180000))]).catch(() => {}); return r; }
+{ const e0 = px178Escrever; px178Escrever = function (fn) { return e0(() => { PX321.feed = true; try { return fn(); } finally { PX321.feed = false; } }); }; }   /* marca a gravação que vem da Conferência */
+const PX321_FALHOU = e => toast("Estatística não atualizada: " + ((e && e.message) || e) + ". Abra o fechamento na Conferência e salve de novo quando a conexão voltar.", 9000);
+const px321Prots = y => !y || y.Origem === "Importação" ? [] : [...String(y.Observacoes || "").matchAll(/Conferência\s+(VEN-\S+)/g)].map(m => m[1]);
+px189Conf = function (l) { if (!l || !l.id) return ""; const x = (PAX_STATE.itens || []).find(i => i._id === String(l.id)); return x ? px321Prots(x)[0] || px189Prot(x) : ""; };
+async function px321Conf() { await loadAgVen(); if (!AG_VEN_STATE.ready) throw new Error("não consegui ler as Conferências agora"); PX321.snap = AG_VEN_STATE.itens; }
+async function px321Fresco() { await px321Conf(); await loadPax(); }   /* as duas listas, sempre do SharePoint; se uma falhar, nada é gravado com dado velho */
+const px321Soma = ds => { const o = { det: {}, t: 0, f: 0, g: 0 }; ds.forEach(d => { o.t += d.t; o.f += d.f; o.g += d.g; Object.entries(d.det).forEach(([k, v]) => { const a = o.det[k] = o.det[k] || { t: 0, f: 0, g: 0 }; a.t += v.t; a.f += v.f; a.g += v.g; }); }); return o; };
+/* o que cada Conferência APROVADA traz para a viagem (fora = não contar esta) */
+const px321Det0 = px178Det;
+function px321DeE(E, data, chave, menos) { return (E.linhas || []).filter(v => agv169EhVg(v) && v !== menos && v.l && v.h && px189Chave(E, v, data) === chave).map(v => ({ v, d: px321Det0(E, v) })).filter(x => x.d.t || x.d.f || x.d.g); }
+function px321Indice(datas) {   /* chave da viagem -> [{ prot, v, d }] das Conferências aprovadas */
+  const ix = new Map();
+  (PX321.snap || AG_VEN_STATE.itens || []).forEach(x => { if (x.Status !== "Aprovado") return; const data = lancDataIso(x.Data); if (datas && !datas.has(data)) return;
+    try { const E = { linhas: LANC.agven.ler(x).linhas }, meu = new Map();
+      E.linhas.filter(v => agv169EhVg(v) && v.l && v.h).forEach(v => { const k = px189Chave(E, v, data), d = px321Det0(E, v); if (!k || !(d.t || d.f || d.g)) return; const a = meu.get(k); meu.set(k, { prot: x.Title, v, d: a ? px321Soma([a.d, d]) : d }); });
+      meu.forEach((c, k) => { if (!ix.has(k)) ix.set(k, []); ix.get(k).push(c); }); } catch (e) { console.warn("px321 ler", e); } });
+  return ix;
+}
+const px321Contrib = (chave, fora) => (px321Indice(new Set([chave.split("|")[0]])).get(chave) || []).filter(c => c.prot !== fora);
+px178Det = function (E, vg) {
+  const d = px321Det0.apply(this, arguments), c = PX321.ctx; if (!c || c.E !== E) return d;
+  const chave = px189Chave(E, vg, c.data); if (!chave) return d;
+  const out = px321Contrib(chave, c.prot), meus = px321DeE(E, c.data, chave, vg).map(x => x.d);
+  if (out.length && d.f + meus.reduce((s, x) => s + x.f, 0) > 0 && out.some(o => o.d.f > 0)) c.mot.add(`${paxLoteServRot(chave.split("|")[1])} ${chave.split("|")[2]} ${chave.split("|")[3]} (${[c.prot, ...out.filter(o => o.d.f > 0).map(o => o.prot)].join(" e ")})`);
+  return px321Soma([d, ...meus, ...out.map(o => o.d)]);
+};
+{ const a0 = px178Alimentar; px178Alimentar = async function (E, cab, prot) {
+    const data = lancDataIso(cab && cab.Data); if (!data) return a0.apply(this, arguments);
+    const eu = this, args = arguments; return px321Fila(async () => {
+    const x1 = prot ? px189Fech(prot) : null;
+    try { await px321Conf(); } catch (e) { if (!x1 || x1.Status === "Aprovado") PX321_FALHOU(e); return; }
+    const x0 = prot ? px189Fech(prot) : null; if (x0 && x0.Status !== "Aprovado") return a0.apply(eu, args);   /* pendente: não entra */
+    const ks = new Set((E.linhas || []).filter(v => agv169EhVg(v) && v.l && v.h).map(v => px189Chave(E, v, data)).filter(Boolean));
+    try { await loadPax(); await px321Unir(ks); } catch (e) { PX321_FALHOU(e); return; }
+    const c = PX321.ctx = { E, data, prot, mot: new Set() };
+    try { return await a0.apply(eu, args); }
+    finally { PX321.ctx = null; if (PX321.folha) PX321.folha.em = 0; px321Depois(ks); if (c.mot.size) erpAviso({ titulo: "Fechamento do motorista em duas Conferências", texto: "A viagem abaixo tem passageiros do motorista lançados em mais de uma Conferência, e o ERP somou os dois. Se for o mesmo fechamento, tire de uma delas.", itens: [...c.mot] }); } });
+  }; }
+/* a mesma viagem em duas linhas da lista: fica uma. Só com ks (viagens que acabaram de ser gravadas) sai também a digitada, porque vale a Conferência */
+async function px321Unir(ks) {
+  if (!PAX_STATE.list) return 0; const g = new Map(); let n = 0;
+  (PAX_STATE.itens || []).forEach(y => { if (y.Origem === "Importação" || px321Preso(y)) return; const k = px189ChaveX(y); if (ks && !ks.has(k)) return; if (!g.has(k)) g.set(k, []); g.get(k).push(y); });
+  for (const l of g.values()) { if (l.length < 2) continue; const c = l.filter(y => px321Prots(y).length); if (!c.length) continue;
+    for (const y of c.slice(1).concat(ks ? l.filter(y => !c.includes(y)) : [])) {
+      try { await px178Escrever(() => graph(`/sites/${PAX_STATE.site.id}/lists/${PAX_STATE.list.id}/items/${y._id}`, { method: "DELETE" })); }
+      catch (e) { if (!(e && e.status === 404)) throw new Error(`a viagem ${paxHoraPura(y)} de ${fmtDate(lancDataIso(y.Data))} está repetida na lista e não consegui tirar a segunda`); }
+      PAX_STATE.itens = PAX_STATE.itens.filter(z => z !== y); n++; } }
+  return n;
+}
+async function px321UnirConf(ks) {   /* repetidas antigas: junta só as que vieram todas da Conferência; se houver uma digitada, não mexe */
+  const mista = new Set(); (PAX_STATE.itens || []).forEach(y => { if (y.Origem !== "Importação" && !px321Prots(y).length) mista.add(px189ChaveX(y)); });
+  return px321Unir(new Set([...ks].filter(k => !mista.has(k))));
+}
+/* pouco depois de gravar, confere uma vez se outra pessoa gravou a mesma viagem ao mesmo tempo */
+function px321Depois(ks) {
+  ks.forEach(k => PX321.dep.add(k)); clearTimeout(PX321.depT); if (!PX321.dep.size) return;
+  PX321.depT = setTimeout(() => { const q = PX321.dep; PX321.dep = new Set(); px321Fila(async () => { let conf = !(est310Rota() && !paxConfPode()); if (conf) { try { await px321Conf(); } catch (e) { conf = false; } }
+    await loadPax(); let n = await px321Unir(q); if (conf) n += await px321Recalcular(y => q.has(px189ChaveX(y)));
+    if (n && PAX_STATE.tab === "lancar" && $("paxBody")) { if (!paxLoteSujo()) PAX_UI._loteVelho = true; paintPax(); } }).catch(e => { console.warn("px321 depois", e); }); }, 1500);
+}
+/* refaz a viagem com as Conferências que ficaram */
+async function px321Refazer(y, cs) {
+  const s = px321Soma(cs.map(c => c.d)), u = cs[cs.length - 1].v, ant = /^Lançamento anterior/.test(String(y.Observacoes || "")) ? "Lançamento anterior · " : "";
+  const f = px2Campos(Object.assign(px2CamposDe({ rel: rvRelNorm(u.rid, lancDataIso(y.Data)) || "", t: s.t, f: s.f, g: s.g, det: s.det }), { Observacoes: ant + cs.map(c => `Conferência ${c.prot}`).join(" · "), Veiculo: String(u.vei || "").trim() || null, Motorista: String(u.mot || "").trim() || null }));
+  await px178Escrever(() => SP.update(PAX_STATE.site.id, PAX_STATE.list.id, y._id, f)); Object.assign(y, f);
+}
+const px321Preso = y => ["Enviado", "Aprovado"].includes(px2DiaSt(lancDataIso(y.Data)));   /* dia enviado ou aprovado: não se mexe sozinho */
+const px321Recente = n => { const d = new Date(); d.setDate(d.getDate() - n); const min = d.toISOString().slice(0, 10), aberto = PAX_UI.lote && PAX_UI.lote.data; return y => { const q = lancDataIso(y.Data); return q >= min || q === aberto; }; };
+/* toda viagem que veio de Conferência confere com a soma das aprovadas (códigos e números) */
+async function px321Recalcular(quais) {
+  const alvo = (PAX_STATE.itens || []).filter(y => px321Prots(y).length && !px321Preso(y) && (!quais || quais(y))); if (!alvo.length) return 0;
+  const vezes = new Map(); (PAX_STATE.itens || []).forEach(y => { if (y.Origem !== "Importação") { const k = px189ChaveX(y); vezes.set(k, (vezes.get(k) || 0) + 1); } });
+  const ix = px321Indice(new Set(alvo.map(y => lancDataIso(y.Data)))); let n = 0;
+  for (const y of alvo) { const cs = ix.get(px189ChaveX(y)) || []; if (!cs.length || vezes.get(px189ChaveX(y)) > 1) continue; const s = px321Soma(cs.map(c => c.d));
+    if (cs.map(c => c.prot).sort().join() === [...new Set(px321Prots(y))].sort().join() && Number(y.TicketAgencia || 0) === s.t && Number(y.Pagantes || 0) === s.t + s.f && Number(y.Gratuidade || 0) === s.g) continue;
+    try { await px321Refazer(y, cs); n++; } catch (e) { console.warn("px321 recalcular", e); } }
+  return n;
+}
+{ const a0 = px189ApagarPax; px189ApagarPax = function (fn, motivo) {
+    const dentro = /^viagens retiradas do fechamento/.test(String(motivo || ""));   /* chamado de dentro da alimentação: já está na fila e com as listas novas */
+    const faz = async () => {
+      const m = String(motivo || "").match(/(VEN-\S+)/), prot = m ? m[1] : "", saiu = /rejeitad|exclu[ií]d/i.test(String(motivo || "")), fica = new Set();
+      if (!dentro) { try { await px321Fresco(); } catch (e) { PX321_FALHOU(e); return 0; } }
+      const toca = y => y.Origem !== "Importação" && ((prot && px321Prots(y).includes(prot)) || fn(y));
+      for (const k of new Set((PAX_STATE.itens || []).filter(toca).map(px189ChaveX))) {
+        const rep = () => PAX_STATE.itens.filter(y => y.Origem !== "Importação" && px321Prots(y).length && px189ChaveX(y) === k);
+        const cs = px321Contrib(k, saiu ? prot : ""); if (!cs.length) continue;
+        if (rep().length > 1) { try { await px321Unir(new Set([k])); } catch (e) { toast("Estatística: " + e.message + ".", 9000); rep().forEach(y => { if (px321Prots(y).some(q => q !== prot)) fica.add(y._id); }); continue; } }
+        for (const y of rep()) { fica.add(y._id); if (prot && cs.some(c => c.prot === prot)) continue;   /* continua nesta Conferência: nada a tirar */
+          try { await px321Refazer(y, cs); } catch (e) { console.warn("px321 refazer", e); toast(`A viagem ${paxHoraPura(y)} de ${fmtDate(lancDataIso(y.Data))} não foi refeita na Estatística: ${e.message}`, 9000); } }
+      }
+      const r = await a0.call(this, y => !fica.has(y._id) && fn(y), motivo); if (!prot) await px321Recalcular(px321Recente(60)); return r; };
+    return dentro ? faz() : px321Fila(faz); }; }
+{ const b0 = bd200Reconciliar; bd200Reconciliar = async function (forca) {
+    if (BD200.rodando || (!forca && Date.now() - BD200.em < 60000) || (est310Rota() && !paxConfPode()) || (!session.n1 && !["editar", "proprietario"].includes(pagNivel("pax", "lancar")))) return b0.apply(this, arguments);
+    let n = 0; try { await px321Fila(async () => { await loadAgVen(); if (AG_VEN_STATE.ready && AG_VEN_STATE.list && PAX_STATE.ready) { PX321.snap = AG_VEN_STATE.itens; const dia = px321Recente(7), ks = new Set(PAX_STATE.itens.filter(y => px321Prots(y).length && dia(y)).map(px189ChaveX)); const jun = await px321UnirConf(ks); n = jun + await px321Recalcular(dia); } }); } catch (e) { BD200.em = Date.now(); console.warn("px321 bd200", e); return 0; }
+    const r = await b0.apply(this, arguments);
+    if (n && !r && PAX_STATE.tab === "lancar") { if (!paxLoteSujo()) PAX_UI._loteVelho = true; paintPax(); } return r || n; }; }
+/* na hora de criar ou alterar pela folha, depois da confirmação: a viagem não pode ter aparecido ou vindo da Conferência nesse meio-tempo */
+const px321Num = x => [x.TicketAgencia, x.Pagantes, x.Gratuidade].map(v => Number(v || 0)).join("|");
+async function px321Barra(id, f) {
+  const h = PX321.folha; if (!h) return;
+  if (!h.itens || Date.now() - h.em > 8000) { h.itens = (await SP.items(PAX_STATE.site.id, PAX_STATE.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})); h.em = Date.now(); }
+  const x = id ? h.itens.find(y => y._id === String(id)) : h.itens.find(y => px189ChaveX(y) === px189ChaveX(f)), prot = px321Prots(x);
+  if (prot.length) throw new Error(`esta viagem acabou de vir da Conferência ${prot.join(" e ")}`);
+  if (id ? x && h.ini.has(String(id)) && h.ini.get(String(id)) !== px321Num(x) : x) throw new Error("outra pessoa acabou de gravar esta viagem: clique em Gravar de novo para conferir");
+}
+{ const c0 = SP.create, u0 = SP.update, folha = l => PX321.folha && !PX321.feed && PAX_STATE.list && l === PAX_STATE.list.id;
+  SP.create = async function (a, l, f) { if (!folha(l)) return c0.apply(this, arguments); const args = arguments, h = PX321.folha; return px321Fila(async () => { await px321Barra(null, f); if (h) h.ks.add(px189ChaveX(f)); return c0.apply(SP, args); }); };
+  SP.update = async function (a, l, id, f) { if (!folha(l)) return u0.apply(this, arguments); const args = arguments, h = PX321.folha; return px321Fila(async () => { await px321Barra(id, f); if (h) h.ini.delete(String(id)); return u0.apply(SP, args); }); }; }
+/* folha do dia: confere de novo antes de gravar */
+function px321Linha(l, x, tira) {   /* a linha passa a ser a viagem gravada x; tira = descarta o digitado */
+  const tk = Number(x.TicketAgencia || 0), g = Number(x.Gratuidade || 0), p = Number(x.Pagantes || 0); let det = px2DetDe(x), s = px2DetSoma(det); if (s.t + s.f !== p || s.t !== tk || s.g > g) { det = {}; s = px2DetSoma(det); }
+  l.id = x._id; l.p0 = p; l.g0 = g; delete l.livre; l.b = { rel: String(x.Relatorio || ""), t: tk, f: Math.max(0, p - tk), g, det: px2DetTxt(det) }; l.bv = { veic: String(x.Veiculo || ""), mot: String(x.Motorista || "") };
+  if (tira) { l.rel = l.b.rel; l.tk = tk ? String(tk) : ""; l.pag = String(l.b.f); l.grat = String(g); l.det = px2DetTem(det) ? det : null; l.gx = l.det && g > s.g ? String(g - s.g) : ""; l.veic = l.bv.veic; l.mot = l.bv.mot; }
+}
+{ const s0 = window.paxLoteSalvar; window.paxLoteSalvar = async function () {
+    const L = PAX_UI.lote; if (!L || !podeEditar("pax") || px2Travado(L.data)) return s0.apply(this, arguments);
+    L.linhas.forEach(l => { if (l.livre && l.hora) l.hora = erpHoraNorm(l.hora); });
+    const pend = L.linhas.filter(l => ["novo", "alt"].includes(paxLoteSt(l))); if (!pend.length) return s0.apply(this, arguments);
+    const b = $("paxLoteGo"); if (b) b.disabled = true;
+    try { await loadPax(); } catch (e) { toast("Nada foi gravado: não consegui conferir o que já está lançado (" + e.message + "). Tente de novo.", 9000); return; } finally { if (b) b.disabled = false; }
+    if (PAX_UI.lote !== L) return;
+    const da = [], de = [], rot = l => `${paxLoteServRot(l.serv)} ${l.hora} ${l.sent}`;
+    for (const l of pend) {
+      const chave = `${L.data}|${l.serv}|${l.hora}|${l.sent}`, x = (l.id && PAX_STATE.itens.find(y => y._id === String(l.id))) || PAX_STATE.itens.find(y => px189ChaveX(y) === chave);
+      if (!x) { if (l.id) { l.id = null; l.b = null; l.p0 = l.g0 = null; de.push(`${rot(l)}: a viagem foi excluída por outra pessoa`); } continue; }
+      const prot = px321Prots(x)[0], num = `${Number(x.Pagantes || 0)} pagante(s) e ${Number(x.Gratuidade || 0)} gratuidade(s)`;
+      if (prot) { px321Linha(l, x, true); da.push(`${rot(l)}: ${num} (${px321Prots(x).join(" e ")})`); continue; }
+      const mudou = !l.id || !l.b || l.b.t !== Number(x.TicketAgencia || 0) || l.b.f !== Math.max(0, Number(x.Pagantes || 0) - Number(x.TicketAgencia || 0)) || l.b.g !== Number(x.Gratuidade || 0);
+      if (mudou) { px321Linha(l, x, false); de.push(`${rot(l)}: já gravado com ${num}`); }
+    }
+    if (da.length || de.length) { PAX_UI._mantemRolagem = true; paintPax(); }
+    if (de.length) { erpAviso({ titulo: "Confira antes de gravar", texto: "Outra pessoa mexeu nestas viagens enquanto a sua tela estava aberta. Nada foi gravado. Se o seu número for o certo, clique em Gravar de novo.", itens: de.concat(da.map(t => t + ": vale a Conferência")) }); return; }
+    if (da.length) {
+      const resta = L.linhas.some(l => ["novo", "alt"].includes(paxLoteSt(l)));
+      if (!resta) { try { paxRascTira(L.data); if (PXD.list) await px2DiaGrava(L.data, at => at.Rascunho ? { Rascunho: null, RascunhoPor: null, RascunhoEm: null } : null); } catch (e) {} }
+      erpAviso({ titulo: "Já lançado pela Conferência", texto: "Estas viagens já vieram da Conferência: o número dela foi mantido, e o que você digitou nelas não foi gravado." + (resta ? " As outras ainda não foram gravadas: clique em Gravar de novo." : ""), itens: da }); return;
+    }
+    const F = PX321.folha = { itens: null, em: 0, ini: new Map(PAX_STATE.itens.map(x => [String(x._id), px321Num(x)])), ks: new Set(pend.filter(l => l.id).map(l => `${L.data}|${l.serv}|${l.hora}|${l.sent}`)) };
+    try { return await s0.apply(this, arguments); } finally { if (PX321.folha === F) PX321.folha = null; px321Depois(F.ks); } }; }
+
+/* =====================================================================
+   v0.14.322 (Rafael, 22/12 16:27) · Movimento Diário
+   1. Aba Relatório de Viagem antes da Conferência (nas abas e na página de permissões). O módulo continua abrindo na Conferência.
+   2. Quem edita qualquer aba do Movimento Diário imprime relatórios já numerados. Antes a numeração ficava em "ERP — Parâmetros",
+      que só administrador grava, e a folha dos outros saía sem ID. Agora cada impressão cria um registro "IMPRESSO …" na lista
+      "Movimento Diário — Relatórios de Viagem" (site Agentes). O número sai da ordem desses registros, que o SharePoint numera
+      sem repetir: duas pessoas imprimindo juntas recebem faixas diferentes. Continua do último número que já existia.
+   3. Controle de IDs: editar, excluir, comentar e zerar só com administrador; os outros consultam e imprimem.
+   ===================================================================== */
+const RV322 = { site: null, list: null, ids: new Set() };   /* lista à parte da tela (MRV): ler aqui não pode parecer que os relatórios já foram carregados */
+async function rv322Ler() {   /* registros de controle, na ordem do SharePoint */
+  if (!RV322.site) RV322.site = await SP.site(CONFIG.sites[LISTS.md_rv.siteKey]);
+  if (!RV322.list) RV322.list = (await SP.lists(RV322.site.id)).find(l => l.displayName === LISTS.md_rv.displayName) || null;
+  if (!RV322.list) throw new Error('não encontrei a lista "Movimento Diário — Relatórios de Viagem"');
+  const its = (await SP.items(RV322.site.id, RV322.list.id)).filter(it => rv322Eh(it.fields)); its.forEach(it => RV322.ids.add(String(it.id))); return its;
+}
+function rv322Imp(x) { return /^IMPRESSO /.test(String((x && x.Title) || "")); }
+function rv322Eh(x) { return /^(IMPRESSO|ABERTO) /.test(String((x && x.Title) || "")); }   /* registros de controle: não são relatórios de viagem */
+function rv322Pode() { try { return !!session.n1 || [["pax", "rv"], ["pax", "conf"], ["pax", "caixa"], ["pax", "tal"], ["pax", "rnc"], ["ag_conc", "ven"], ["ag_conc", "mov"]].some(([m, k]) => ["editar", "proprietario"].includes(pagNivel(m, k))); } catch (e) { return !!session.n1; } }
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path, body) {   /* só os registros de controle: criar IMPRESSO/ABERTO ou mudar o Historico deles */
+    if (RV322.list && String(path || "").includes(`/lists/${RV322.list.id}/items`) && !vcAtivo() && rv322Pode()) { const q = String(path).split("?")[0], m = q.match(/\/items\/([^/]+)\/fields$/);
+      if (/^POST$/i.test(method || "") && /\/items$/.test(q) && rv322Eh(body && body.fields)) return;
+      if (/^PATCH$/i.test(method || "") && m && RV322.ids.has(m[1]) && body && Object.keys(body).every(k => k === "Historico")) return; }
+    return g0.apply(this, arguments); }; }
+const rv322Param = erpParamLer;
+/* os registros de impressão, na ordem do SharePoint, com a faixa de números de cada um (v = o que está em rv_ids) */
+async function rv322Todos() {
+  return (await rv322Ler()).filter(it => rv322Imp(it.fields)).map(it => { let o = {}; try { o = JSON.parse(it.fields.Historico || "{}") || {}; } catch (e) {}
+    const m = String(it.fields.Title).match(/NMB-(\d{2}) x(\d+)/) || []; return { id: Number(it.id), aa: m[1] || o.aa || "", q: Number(m[2] || o.q || 0), de: Number(o.de || 0), ate: Number(o.ate || 0), linha: o.linha || "", por: o.por || it.fields.Autor || "", em: o.em || "" }; }).sort((a, b) => a.id - b.id);
+}
+async function rv322Faixas(v) {
+  const ult = Object.assign({}, v && v.ult), corte = Number((v && v.corte) || 0);
+  return (await rv322Todos()).filter(f => f.id > corte && f.aa && f.q > 0).map(f => { const u = Number(ult[f.aa] || 0); if (!f.de || !f.ate) { f.de = u + 1; f.ate = u + f.q; } ult[f.aa] = Math.max(u, f.ate); return f; });
+}
+rvIdsReservar = async function (qtd, cod) {
+  if (vcAtivo()) throw vcErro();
+  if (!rv322Pode()) throw new Error("seu acesso ao Movimento Diário é só de leitura");
+  const aa = todayISO().slice(2, 4), p = await rv322Param("rv_ids", true); if (p === undefined || !NAV_PARAM.list) throw new Error("não foi possível ler a numeração agora");
+  const v = (p && p.valor && typeof p.valor === "object" && p.valor) || {}; await rv322Todos();   /* confere a leitura antes de reservar */
+  const o = { aa, q: qtd, linha: String(cod || ""), por: (session.me && session.me.displayName) || "", em: new Date().toISOString() };
+  const r = await SP.create(RV322.site.id, RV322.list.id, { Title: `IMPRESSO NMB-${aa} x${qtd}`, Data: todayISO(), Linha: o.linha.slice(0, 40), Autor: lancQuem(), Historico: JSON.stringify(o) }), meu = Number(r && r.id);
+  RV322.ids.add(String(meu)); let f = null, erro = null;
+  const le = async () => { for (let i = 0; i < 4; i++) { if (i) await new Promise(ok => setTimeout(ok, 700 * i)); try { const fs = await rv322Faixas(v), x = fs.find(y => y.id === meu); if (x) return { fs, x }; } catch (e) { erro = e; } } throw new Error((erro && erro.message) || "não consegui confirmar o número"); };
+  /* grava a faixa e lê de novo: se outra impressão ficou com o mesmo número, passa para a próxima livre antes de imprimir */
+  for (let v2 = 0; v2 < 12; v2++) {
+    const { fs, x } = await le(), bate = fs.filter(y => y.id !== meu && y.aa === aa && y.de <= x.ate && y.ate >= x.de);
+    if (v2 && !bate.length) { f = x; break; }
+    if (v2) await new Promise(ok => setTimeout(ok, 200 + Math.random() * 300 * v2));   /* impressões juntas: cada uma espera um tempo diferente */
+    if (bate.length) { x.de = Math.max(...fs.filter(y => y.id !== meu && y.aa === aa).map(y => y.ate)) + 1; x.ate = x.de + qtd - 1; }
+    let gravou = false; try { await SP.update(RV322.site.id, RV322.list.id, meu, { Historico: JSON.stringify(Object.assign(o, { de: x.de, ate: x.ate })) }); gravou = true; } catch (e) { console.warn("rv322", e); }
+    if (!gravou) { if (bate.length) throw new Error("não consegui confirmar o número"); f = x; break; }
+  }
+  if (!f) throw new Error("não consegui confirmar o número");
+  return Array.from({ length: qtd }, (_, i) => `${RV_ID_PRE}-${aa}-${String(f.de + i).padStart(3, "0")}`);
+};
+/* Controle de IDs: junta as impressões antigas (rv_ids) com as novas; zerar passa a contar só as impressões depois do zeramento */
+erpParamLer = async function (chave) {
+  const p = await rv322Param.apply(this, arguments); if (chave !== "rv_ids" || p === undefined) return p;
+  try { const v = (p && p.valor) || {}, fs = await rv322Faixas(v); return fs.length ? { id: p && p.id, valor: Object.assign({}, v, { faixas: (Array.isArray(v.faixas) ? v.faixas : []).concat(fs) }) } : p; } catch (e) { console.warn("rv322 ler", e); return p; }
+};
+{ const g0 = erpParamGravar; erpParamGravar = async function (chave, valor) {
+    if (chave === "rv_ids" && valor && valor.zerado) { const t = await rv322Todos(); valor = Object.assign({}, valor, { corte: t.length ? t[t.length - 1].id : 0 }); }
+    return g0.call(this, chave, valor); }; }
+
+/* =====================================================================
+   v0.14.323 (Rafael, 22/12 16:39) · Movimento Diário: excluir para refazer (Conferência e Movimento de Caixa)
+   - Quem enviou exclui o próprio lançamento enquanto ele está Pendente (sem nenhuma assinatura de aprovação) ou Rejeitado.
+   - Se o Financeiro ou a Diretoria estiver com o lançamento aberto, a exclusão para e o ERP mostra quem está com ele, para a
+     pessoa entrar em contato e avisar do erro. Quando o aprovador sai, a exclusão volta a valer.
+   - O aprovador que abre um pendente fica marcado num registro "ABERTO <e-mail>" da lista "Movimento Diário — Relatórios de
+     Viagem" (um por janela aberta, renovado a cada minuto). Sem renovar por 5 minutos (navegador fechado), deixa de valer.
+   - Antes de excluir, o ERP lê o lançamento de novo: assinado ou aprovado nesse meio-tempo, não exclui.
+   ===================================================================== */
+const X323 = { cur: null, em: 0, linha: null, fila: Promise.resolve(), pula: "" }, X323_VALE = 5 * 60000;
+const x323Eu = () => normEmail((session.me && (session.me.mail || session.me.userPrincipalName)) || "");
+function x323Meu(x) { const e = md217Sig(x).env; if (e && e.e) return normEmail(e.e) === x323Eu(); const n = (e && e.n) || (x && (x.Vendedor || x.Caixa)) || ""; return !!n && normName(n) === normName(lancQuem()); }
+{ const p0 = lancPodeExcluirReg; lancPodeExcluirReg = function (d, x) { if (p0.apply(this, arguments)) return true;
+    return !!(d && MD217_KS.has(d.k) && x && podeEditar(d.mod) && ["env", "rej"].includes(md217Etapa(x)) && x323Meu(x)); }; window.lancPodeExcluirReg = lancPodeExcluirReg; }
+/* --- quem está com o documento aberto para aprovar --- */
+async function x323Linhas() { return (await rv322Ler()).filter(it => /^ABERTO /.test(String((it.fields || {}).Title || ""))).map(it => { let o = {}; try { o = JSON.parse(it.fields.Historico || "{}") || {}; } catch (e) {} return Object.assign(o, { linha: String(it.id), quem: String(it.fields.Title).slice(7), em: it.lastModifiedDateTime || o.em }); }); }   /* hora do SharePoint: relógio errado de quem aprova não atrapalha */
+const x323Vale = o => !!o.k && Date.now() - new Date(o.em || 0).getTime() < X323_VALE;
+async function x323Aberto(k, id) { return (await x323Linhas()).find(o => o.k === k && String(o.id) === String(id) && o.quem !== x323Eu() && x323Vale(o)) || null; }
+function x323Marca(o) {   /* o = { k, id } ou null (saiu) */
+  X323.em = Date.now();
+  X323.fila = X323.fila.then(async () => { const eu = x323Eu(); if (!eu || vcAtivo()) return; if (!X323.linha && !o) return;
+    if (!X323.linha) { const m = (await x323Linhas()).find(l => l.quem === eu && !x323Vale(l)); if (m) X323.linha = m.linha; }   /* reaproveita uma marca vencida da própria pessoa; outra aba dela fica com a sua */
+    const f = { Historico: JSON.stringify(o ? { k: o.k, id: String(o.id), n: lancQuem(), desde: o.desde, em: new Date().toISOString() } : {}) };
+    try { const r = await (X323.linha ? SP.update(RV322.site.id, RV322.list.id, X323.linha, f) : SP.create(RV322.site.id, RV322.list.id, Object.assign({ Title: `ABERTO ${eu}`, Data: todayISO(), Autor: lancQuem() }, f))); if (!o) X323.linha = null; else if (!X323.linha && r && r.id) { X323.linha = String(r.id); RV322.ids.add(X323.linha); } } catch (e) { if (e && e.status === 404) X323.linha = null; throw e; } })
+    .catch(e => { console.warn("x323", e); if (o && !X323.avisou) { X323.avisou = true; toast("Não consegui avisar que você está analisando este lançamento: quem enviou ainda pode excluir (" + e.message + ").", 8000); } });
+  return X323.fila;
+}
+const x323Ainda = c => !!(c && LANC_ED && LANC_ED.k === c.k && String(LANC_ED.id) === c.id && $(LANC[c.k].bodyId));
+setInterval(() => { const c = X323.cur; if (!c) return; if (!x323Ainda(c)) { X323.cur = null; x323Marca(null); } else if (Date.now() - X323.em > 60000) x323Marca(c); }, 3000);
+async function x323Ler(k, id) { const st = LANC[k].state; return (await graph(`/sites/${st.site.id}/lists/${st.list.id}/items/${id}?$expand=fields`)).fields || {}; }
+async function x323Sumiu(k, id, msg) { const d = LANC[k]; if (LANC_ED && LANC_ED.k === k && String(LANC_ED.id) === String(id)) LANC_ED = null; toast(msg, 9000); try { await d.load(true); } catch (e) {} lancPaint(k); }
+{ const a0 = window.lancAbrir; window.lancAbrir = async function (k, id) {
+    const r = await a0.apply(this, arguments);
+    try { if (!id || !MD217_KS.has(k) || vcAtivo() || !LANC_ED || LANC_ED.k !== k || String(LANC_ED.id) !== String(id)) return r; const x = md217Item(k, id);
+      if (!x || !["env", "fin"].includes(md217Etapa(x)) || !(md217Adm() || md217Fin(k)) || x323Meu(x)) return r;
+      const c = X323.cur = { k, id: String(id), desde: new Date().toISOString() };
+      x323Marca(c).then(() => x323Ler(k, id)).catch(e => { if (e && e.status === 404 && x323Ainda(c)) x323Sumiu(k, id, "Este lançamento foi excluído por quem enviou, para refazer."); });
+    } catch (e) { console.warn("x323 abrir", e); }
+    return r; }; }
+/* --- pode excluir agora? (chamada antes e depois da confirmação) --- */
+async function x323Livre(k, x) {
+  if (!MD217_KS.has(k) || !x) return true; const d = LANC[k];
+  let f; try { f = await x323Ler(k, x._id); } catch (e) { if (e && e.status === 404) await x323Sumiu(k, x._id, "Este lançamento já tinha sido excluído."); else toast("Nada foi excluído: não consegui conferir o lançamento agora (" + e.message + "). Tente de novo.", 8000); return false; }
+  Object.assign(x, f);
+  if (!lancPodeExcluirReg(d, x)) { const et = md217Etapa(x); erpAviso({ titulo: "Não dá mais para excluir", texto: et === "aprov" ? "Este lançamento já foi aprovado. Se houver erro, avise a Diretoria, que pode reabrir." : et === "fin" ? "O Financeiro já assinou este lançamento. Se houver erro, avise o Financeiro ou a Diretoria, que pode rejeitar para você refazer." : "Seu acesso não permite excluir este lançamento.", itens: [] }); if (!(LANC_ED && LANC_ED.k === k)) lancPaint(k); return false; }
+  if (md217Adm()) return true;
+  let o; try { o = await x323Aberto(k, x._id); } catch (e) { toast("Nada foi excluído: não consegui conferir se alguém está com ele aberto (" + e.message + "). Tente de novo.", 8000); return false; }
+  if (o) { const h = new Date(o.desde || o.em); erpAviso({ titulo: "Em análise agora", texto: `${o.n || o.quem} está com este lançamento aberto para aprovação. Entre em contato e avise que há um erro. A exclusão fica liberada quando a pessoa sair do lançamento.`, itens: [`${o.n || ""} · ${o.quem}${isNaN(h) ? "" : ` · aberto às ${String(h.getHours()).padStart(2, "0")}:${String(h.getMinutes()).padStart(2, "0")}`}`] }); return false; }
+  if (k === "agven") { try { if (MRV.lendo) await MRV.lendo.catch(() => {}); await mrvCarregar(true); } catch (e) { toast("Nada foi excluído: não consegui conferir os Relatórios de Viagem deste fechamento (" + e.message + "). Tente de novo.", 8000); return false; } const ids = new Set(lancLinhasJson(x.Linhas).filter(l => l && l.vg && l.rid).map(l => l.rid)), pg = (MRV.itens || []).filter(y => ids.has(y.Title) && rv216Pagos(y).length);
+    if (pg.length) { erpAviso({ titulo: "Há recebimento registrado", texto: "O saldo devedor destes relatórios já foi recebido. Peça ao Financeiro para reabrir o saldo ou rejeitar o fechamento; excluir agora apagaria o recebimento.", itens: pg.map(y => y.Title) }); return false; } }
+  return true;
+}
+{ const x0 = window.lancExcluir; window.lancExcluir = async function (k, id) {
+    const x = MD217_KS.has(k) ? md217Item(k, id) : null; if (!x || !lancPodeExcluirReg(LANC[k], x)) return x0.apply(this, arguments);
+    if (!(await x323Livre(k, x))) return;
+    if (x.Status !== "Aprovado") X323.pula = x.Title || ""; try { return await x0.apply(this, arguments); } finally { X323.pula = ""; } }; }
+{ const a0 = px189ApagarPax; px189ApagarPax = function (fn, motivo) { if (X323.pula && String(motivo || "").includes(X323.pula + " exclu")) return Promise.resolve(0); return a0.apply(this, arguments); }; }   /* pendente ou rejeitado nunca entrou na Estatística: nada a tirar */
+/* o Relatório de Viagem que nasceu deste fechamento sai junto (se ainda não tem foto nem recebimento) */
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path) {
+    if (X323.pula && /^DELETE$/i.test(method || "") && MRV.list && String(path || "").includes(MRV.list.id) && !vcAtivo()) { const m = String(path).split("?")[0].match(/\/items\/([^/]+)$/), y = m && (MRV.itens || []).find(i => i._id === m[1]);
+      if (y && String(y.Historico || "").split("\n")[0].endsWith("criado pela Conferência " + X323.pula) && !mrvFotos(y).length && !rv216Pagos(y).length) return; }
+    return g0.apply(this, arguments); }; }
+/* o talão que nasceu deste fechamento volta para Estoque */
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path) {
+    if (X323.pula && /^PATCH$/i.test(method || "") && TAL.list && String(path || "").includes(TAL.list.id) && !vcAtivo()) { const m = String(path).split("?")[0].match(/\/items\/([^/]+)\/fields$/), y = m && (TAL.itens || []).find(i => String(i._id) === m[1]); if (y && tal196Criado(y, X323.pula)) return; }
+    return g0.apply(this, arguments); }; }
+/* aprovar ou rejeitar um lançamento que já foi excluído: avisa e volta para a lista */
+for (const fn of ["md217Assinar", "md217Rejeitar"]) { const a0 = window[fn]; window[fn] = async function () { const E = LANC_ED;
+    if (E && E.id && MD217_KS.has(E.k)) { try { await x323Ler(E.k, E.id); } catch (e) { if (e && e.status === 404) return x323Sumiu(E.k, E.id, "Este lançamento foi excluído por quem enviou, para refazer."); } if (LANC_ED !== E) return; }
+    return a0.apply(this, arguments); }; }
+/* --- textos --- */
+{ const t0 = md217RoTexto; md217RoTexto = function (x, k) { const t = t0.apply(this, arguments); return md217Etapa(x) === "env" && x323Meu(x) && lancPodeExcluirReg(LANC[k], x) ? t + " Se houver erro, você pode excluir e refazer, desde que ninguém esteja com ele aberto para aprovar." : t; }; }
+{ const lp = lancPaint; lancPaint = function (k) { const r = lp.apply(this, arguments); try { if (MD217_KS.has(k)) document.querySelectorAll(`#${LANC[k].bodyId} p.cap-dica`).forEach(p => { if (/altera|exclu/i.test(p.textContent) && !/Quem enviou/.test(p.textContent) && !p.classList.contains("lanc-mun-info")) p.append(" Quem enviou exclui o próprio lançamento enquanto estiver pendente ou rejeitado."); }); } catch (e) {} return r; }; window.lancPaint = lancPaint; }
+
+/* HB324:INICIO */
+/* =====================================================================
+   v0.14.324 (Rafael, 22/12 16:48) · Handbooks do Movimento Diário, do Relatório de Viagem e do Movimento de Caixa
+   Toda a letra com 11,5 pt ou mais (antes de 6 a 9 pt). Para caber sem encolher, cada um sai em 2 páginas:
+   a folha preenchida de exemplo na frente e as instruções no verso.
+   ===================================================================== */
+const HB324_CSS = `
+.pg.hb{zoom:1!important;min-height:0!important;padding-bottom:0!important;page-break-after:auto!important}
+.hb,.hb *{font-size:15.4px!important;letter-spacing:0!important;text-transform:none!important}
+.hb-cab h1{font-size:24px!important}.hb-cab p{font-size:16px!important}
+.hb .hb-n{width:22px;height:22px;font-size:15.4px!important}table.hb-t th .hb-n{width:21px;height:21px;margin:1px 2px 1px 0}
+.hb-tag{font-size:16px!important;margin-bottom:8px}
+.hb-ex{padding:9px 7px}
+.hb-id{margin-bottom:9px}.hb-id>div{padding:6px 6px;min-height:58px}.hb-k{margin-bottom:4px}
+.hb .hb-id.i324{grid-template-columns:1fr 1.25fr!important}.hb-id.i324>div{border-right:1px solid #5A6782!important;border-bottom:1px solid #5A6782}.hb-id.i324>div:nth-child(2n){border-right:0!important}.hb-id.i324>div.u{grid-column:1/-1;border-right:0!important;border-bottom:0}
+table.hb-t{table-layout:auto}table.hb-t col{width:auto!important}
+table.hb-t th{padding:4px 2px}table.hb-t td{height:34px;padding:2px 3px}table.hb-t td.x{font-size:17px!important}
+table.hb-t th.q,table.hb-t td.l{white-space:normal}
+.hb-fp{margin-top:9px}.hb-fp>div{padding:6px}
+.hb-cf{padding:9px 6px;flex-wrap:wrap;gap:6px 16px}
+.hb-g3{grid-template-columns:1.55fr 1fr!important;gap:8px;margin-bottom:9px}.hb-g2{grid-template-columns:minmax(0,1.45fr) minmax(0,1fr)!important;gap:8px;margin-bottom:9px}.hb-g2.t324{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important}.hb-g2.t324 th{white-space:normal!important}.hb-st .hb-id,.hb-g3>.hb-id{margin-bottom:0}
+.hb-as{margin-top:34px}.hb-as div{padding-top:5px}
+.hb-ps{break-before:page;page-break-before:always;margin-top:0;gap:13px;padding-top:4px}
+.hb-ps::before{content:"O que escrever em cada número";font-size:20px;font-weight:700;color:#1E2153;border-bottom:3px solid #D6421F;padding-bottom:6px;margin-bottom:3px}
+.hb-p{white-space:normal!important;align-items:flex-start;line-height:1.45;font-size:16px!important}.hb-p span:last-child,.hb-p span:last-child *{font-size:16px!important}
+.hb-fim{margin-top:20px;gap:14px;break-inside:avoid}.hb-bx{padding:10px 12px;line-height:1.45}
+.hb-hist{padding:8px!important;line-height:1.5!important;margin-bottom:9px!important;gap:8px!important}.hb-hist>div{line-height:25px!important}.hb-hist i{line-height:19px!important}.hb-hist span{display:inline-block}`;
+function hb324Html(h) {
+  const t = document.createElement("template"); t.innerHTML = h;
+  t.content.querySelectorAll(".hb-id").forEach(g => { const n = g.children.length; if (n >= 5) { g.classList.add("i324"); if (n % 2) g.lastElementChild.classList.add("u"); } });
+  t.content.querySelectorAll(".hb-g2").forEach(g => { if (/Controle de talões/i.test(g.textContent)) g.classList.add("t324"); });
+  t.content.querySelectorAll("[style*=font-size]").forEach(e => e.style.removeProperty("font-size"));
+  return t.innerHTML;
+}
+{ const p0 = printDoc; printDoc = function (o) { if (o && /^Handbook - (Resumo do Movimento Diario|Movimento Diario|Relatorio de Viagem|Movimento de Caixa)$/.test(o.titulo || "")) o = Object.assign({}, o, { umaPagina: false, html: hb324Html(o.html), css: (o.css || "") + HB324_CSS }); return p0.call(this, o); }; window.printDoc = printDoc; }
+/* HB324:FIM */
 
 /* v0.14.0: o rodapé do menu mostra sempre a versão do CONFIG (estava fixo desde a v0.13.4.3) */
 { const ev = document.getElementById("erpVer"); if (ev) { ev.textContent = CONFIG.version; ev.style.fontWeight = "inherit"; } }

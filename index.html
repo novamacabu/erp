@@ -44808,7 +44808,7 @@ async function agPermPintarStatus() {
     document.querySelectorAll("#permBody td.ag-td").forEach(td => { td.textContent = "—"; });
     return;
   }
-  box.innerHTML = `<span><b>Acesso aos sites do SharePoint pelo ERP:</b> ao salvar um acesso, o ERP acerta os grupos …-ERP da pessoa. Vale em alguns minutos.</span><button type="button" class="btn sm" onclick="agSincTodos()">Sincronizar todos…</button><button type="button" class="btn sm" onclick="agConferirDeNovo()">Conferir de novo</button>`;
+  box.innerHTML = `<span><b>Acesso aos sites do SharePoint pelo ERP:</b> ao salvar um acesso, o ERP acerta os grupos …-ERP da pessoa; ao abrir esta página, inclui quem estiver faltando. Vale em alguns minutos.</span><button type="button" class="btn sm" onclick="agSincTodos()">Sincronizar todos…</button><button type="button" class="btn sm" onclick="agConferirDeNovo()">Conferir de novo</button>`;
   const tds = [...document.querySelectorAll("#permBody td.ag-td")];
   for (const td of tds) {
     const r = (ACESSO.itens || []).find(x => String(x._id) === td.dataset.ag); if (!r) continue;
@@ -44818,6 +44818,37 @@ async function agPermPintarStatus() {
     if (seq !== AG_PERM_SEQ) return;
     td.innerHTML = agStatusHtml(c);
   }
+  agIncluirFaltando();
+}
+/* v0.14.315 (Rafael, 22/12 14:38): ao abrir Usuários e permissões, quem ficou para trás entra sozinho nos sites que faltam.
+   Só inclui (tirar continua no salvar e no "Sincronizar todos", com prévia) e só por registro que o SharePoint confirma ter sido
+   gravado por administrador (conferido === true). Uma tentativa por pessoa e site em cada sessão. */
+const AG_TENTOU = new Set();
+async function agIncluirFaltando() {
+  if (!vcN1Real() || vcAtivo() || AG.rodando || !agConfigurado()) return;
+  AG.rodando = true;
+  const msgs = [], erros = [];
+  try {
+    for (const e of [...new Set((ACESSO.itens || []).map(r => normEmail(r.Title)).filter(Boolean))]) {
+      if (vcAtivo()) break;
+      const rg = agRegistroDe(e), a = rg && rg[1]; if (!a || !a.valido || a.nivel === "sem" || a.conf.conferido !== true || a.conf.fixo) continue;
+      const c = AG.chk[e]; if (!c || c.erro || c.semConta) continue;
+      const falta = c.falta.filter(k => AG.grupos[k] && agSitesDe(a).includes(k) && !AG_TENTOU.has(e + "|" + k)); if (!falta.length) continue;
+      falta.forEach(k => AG_TENTOU.add(e + "|" + k));
+      const nome = rg[0].Nome || rg[0].Title;
+      try {
+        for (const k of falta) await agMembros(k, true);
+        const pl = await agPlanoPessoa(e, falta);
+        if (await agEhFixo(e, pl.uid)) continue;
+        pl.sai = []; pl.entra = pl.entra.filter(k => falta.includes(k)); if (!pl.entra.length || !pl.uid) continue;
+        const f = await agAplicar(pl);
+        if (f.entrou.length) msgs.push(`${nome} entrou em ${agListaNomes(f.entrou)}`);
+        f.erros.forEach(x => erros.push(`${nome} — ${x}`));
+      } catch (x) { erros.push(`${nome} — ${agMotivo(x)}`); }
+    }
+  } finally { AG.rodando = false; }
+  if (msgs.length) { toast(`Sites do SharePoint: ${msgs.join(" · ")}. Vale em alguns minutos (a pessoa sai e entra de novo no ERP).`, 9000); if ($("agPermBox")) agPermPintarStatus(); }
+  if (erros.length) erpAviso({ titulo: "Acesso aos sites: não foi possível incluir", texto: "O acesso no ERP está gravado, mas falta o site do SharePoint.", itens: erros });
 }
 function agStatusHtml(c) {
   if (c.erro) return c.erro === "autorizar" ? "falta autorizar" : `<span title="${esc(c.erro)}">não conferido</span>`;
@@ -71959,6 +71990,7 @@ CONFIG.version = "v0.14.311";   /* Usuários e permissões: matriz coerente com 
 CONFIG.version = "v0.14.312";   /* Usuários e permissões: páginas do Movimento Diário iguais às abas, Talões com permissão própria e resumo das abas que a pessoa vê */
 CONFIG.version = "v0.14.313";   /* Usuários e permissões em árvore; Movimento de Caixa só como aba do Movimento Diário; abas da agência pedem o site Agentes */
 CONFIG.version = "v0.14.314";   /* Indicadores e Banco de Dados do Movimento Diário também pedem o site Agentes */
+CONFIG.version = "v0.14.315";   /* Usuários e permissões inclui sozinho nos sites do SharePoint quem ficou para trás */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL

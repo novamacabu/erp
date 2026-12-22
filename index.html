@@ -15432,7 +15432,7 @@ window.permForm = (id) => {
       <div class="field"><label>Nível<span class="req">*</span></label>${nivelSel}<div class="hint" id="pNivelHint"></div></div>
       <div class="field"><label>Situação</label><select id="pAtivo"><option value="1" ${!r || r.Ativo !== false ? "selected" : ""}>Ativo</option><option value="0" ${r && r.Ativo === false ? "selected" : ""}>Inativo (sem acesso)</option></select></div>
     </div>
-    <div class="obr-sec" id="pMatrizTit">Permissões por módulo <span class="sup">clique no departamento para abrir os módulos e no ▶ do módulo para ver as páginas · cada página segue o módulo (bolinha) ou recebe permissão própria (clique na opção; "seguir o módulo" desfaz) · "definir todos…" marca o departamento de uma vez</span></div>
+    <div class="obr-sec" id="pMatrizTit">Permissões por módulo <span class="sup">clique no ▶ para abrir · o nível marcado numa linha vale para tudo o que está abaixo dela · "personalizado" = os itens de dentro têm níveis diferentes</span></div>
     <div class="perm-tools" id="pTools">${copiar}<span class="grow"></span><a onclick="permArvore(true)">Abrir todos</a><a onclick="permArvore(false)">Fechar todos</a></div>
     <div class="table-wrap" id="pMatriz"><table class="cap-table perm-table"><thead><tr><th>Módulo</th>${PERM_OPC.map(p => `<th>${PERM_ROT[p]}</th>`).join("")}</tr></thead><tbody>${linhas}</tbody></table></div>
     <p class="hint" id="pRodape">Gestão de Dívidas, Usuários e permissões e Configuração são só dos administradores e não aparecem na matriz.${r ? "" : " Chamados (TI) já vem marcado com Editar para a pessoa poder abrir chamados; desmarque se não quiser."}</p>
@@ -44386,12 +44386,13 @@ function agSitesDe(a) {   /* sites que o acesso efetivo (acessoDe) pede */
   if (a.nivel === "n1") return AG_KEYS.slice();
   const s = new Set(["ti"]);
   Object.entries(a.perm || {}).forEach(([k, v]) => { if (!v || v === "nenhum") return; (AG_MOD_SITES[String(k).split(".")[0]] || []).forEach(x => s.add(x)); });
+  if (md313Agentes(a.perm || {})) s.add("agentes");
   return AG_KEYS.filter(k => s.has(k));
 }
 function agModsDoSite(a, k) {   /* módulos liberados no acesso que dependem do site k (para os avisos) */
   if (!a) return [];
   return [...new Set(Object.entries(a.perm || {}).filter(([, v]) => v && v !== "nenhum").map(([m]) => String(m).split(".")[0]))]
-    .filter(m => (AG_MOD_SITES[m] || []).includes(k)).map(m => (MODULES.find(x => x.id === m) || {}).name || m);
+    .filter(m => (AG_MOD_SITES[m] || []).includes(k) || (m === "pax" && k === "agentes" && md313Agentes(a.perm || {}))).map(m => (MODULES.find(x => x.id === m) || {}).name || m);
 }
 /* registro que vale para o e-mail (mesma regra do login: o válido de maior nível) */
 function agRegistroDe(email) {
@@ -44962,9 +44963,9 @@ permResumo = function (a) {
   const out = [];
   permAreas().forEach(({ area, mods: m0 }) => {
     const ids = new Set(m0.map(m => m[0]));
-    const mods = m0.filter(([id]) => !((MODULES.find(x => x.id === id) || {}).hub && m0.some(([c]) => permPaiDe(c, ids) === id)) && !(PERM_SAIU.has(id) && permEfetiva(a, id) === "nenhum"));
+    const mods = m0.filter(([id]) => !((MODULES.find(x => x.id === id) || {}).hub && m0.some(([c]) => permPaiDe(c, ids) === id)) && !((PERM_SAIU.has(id) || id === "ag_conc") && permEfetiva(a, id) === "nenhum"));
     const on = mods.filter(([id]) => permEfetiva(a, id) !== "nenhum"); if (!on.length) return;
-    const vals = new Set(on.map(([id]) => permEfetiva(a, id))), todos = on.length === mods.length && vals.size === 1;
+    const vals = new Set(on.map(([id]) => permEfetiva(a, id))), todos = on.length === mods.length && vals.size === 1 && (area !== "Financeiro" || ["conf", "caixa"].every(k => vals.has(md313Nivel(a.perm || {}, k))));
     out.push(todos ? `${area}: ${PERM_ROT[permEfetiva(a, on[0][0])]} (todos)` : `${area}: ${on.map(([id, n]) => `${n} ${PERM_ROT[permEfetiva(a, id)]}`).join(", ")}`);
   });
   const pags = Object.keys(a.perm || {}).filter(k => k.includes(".") && PERM_OPC.includes(a.perm[k]));
@@ -71956,6 +71957,7 @@ CONFIG.version = "v0.14.309";   /* Escala: número do carro legível nas caixas;
 CONFIG.version = "v0.14.310";   /* Financeiro › Estatística de Passageiros: espelho temporário com permissão própria */
 CONFIG.version = "v0.14.311";   /* Usuários e permissões: matriz coerente com os cartões; Conferência e Movimento de Caixa mostram e gravam o nível que vale */
 CONFIG.version = "v0.14.312";   /* Usuários e permissões: páginas do Movimento Diário iguais às abas, Talões com permissão própria e resumo das abas que a pessoa vê */
+CONFIG.version = "v0.14.313";   /* Usuários e permissões em árvore; Movimento de Caixa só como aba do Movimento Diário; abas da agência pedem o site Agentes */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL
@@ -73223,7 +73225,7 @@ body.adq-off #pMatriz tr[data-mod="adq"],body.adq-off #pMatriz tr[data-pai="adq"
    ===================================================================== */
 const PERM_SAIU = new Set(["agentes", "roletas"]), PERM_PG_SAIU = new Set(["pax.arrec", "pax.banco"]);
 /* página → [linha, página] de onde vem o nível quando ela não tem permissão própria (espelha permPagValor) */
-const PERM_SEGUE = { "pax.conf": ["ag_conc", "ven"], "pax.caixa": ["ag_conc", "mov"], "pax.arrec": ["recebimento", null], "pax.tal": ["pax", "rv"] };
+const PERM_SEGUE = { "pax.conf": ["ag_conc", "ven"], "pax.caixa": ["ag_conc", "mov"], "pax.arrec": ["recebimento", null], "pax.tal": ["pax", "rv"], "cap.colab": ["cap", "lista"] };
 const PERM_VENCE = { "ag_conc.ven": ["pax", "conf"], "ag_conc.mov": ["pax", "caixa"] };   /* a permissão própria do Movimento Diário vale antes da antiga */
 PERM_SOB.ag_conc = "pax";
 /* v0.14.312 (Rafael, 22/12 11:52): páginas do Movimento Diário com o nome e a ordem das abas; Talões ganha linha própria */
@@ -73301,6 +73303,154 @@ permMarcados = function (area) {
     } catch (e) { console.warn("perm311", e); }
     return out; }; }
 { const st = document.createElement("style"); st.id = "erp-v014311"; st.textContent = `.perm-table tr.perm-saiu{display:none!important}.perm-table tr.perm-312 td,.perm-table tr.perm-312 td:first-child{white-space:normal;text-align:left;background:#EEF2F8;color:var(--navy);font-size:12.5px;line-height:1.5}.perm-312-in{text-align:left}@media (max-width:700px){.perm-table tr.perm-312 td:first-child{padding-left:12px}.perm-312-in{position:sticky;left:12px;max-width:calc(100vw - 90px)}}.perm-311-tag{display:inline-block;margin-left:6px;padding:1px 7px;border:1px solid var(--line);border-radius:6px;font-size:11px;font-weight:600;color:var(--muted);white-space:nowrap}`; document.head.appendChild(st); }
+
+/* =====================================================================
+   v0.14.313 (Rafael, 22/12 12:18 e 12:24) · permissões em ÁRVORE: Departamento › Módulo › Aba › Sub-aba
+   - É uma camada sobre a matriz: os rádios (perm-<módulo> e pp-<módulo.página>) e a gravação são os mesmos.
+   - Marcar uma linha vale para tudo abaixo dela; marcar um item muda só ele. Níveis diferentes = "personalizado".
+   - A linha Movimento de Caixa (ag_conc) sai da tela: Conferência e Movimento de Caixa são abas do Movimento Diário.
+     Salvar sem mexer nelas regrava ag_conc como estava; ao mexer, as duas ficam gravadas em pax.* e ag_conc fica com o
+     menor nível das duas (só dá os extras de proprietário a quem é proprietário das duas).
+   - Conferência, Relatório de Viagem, Movimento de Caixa, Talões e RNC têm as listas no site Agentes: quem as recebe entra nele.
+   ===================================================================== */
+const MD313_AG = ["conf", "rv", "caixa", "tal", "rnc"];
+function md313Nivel(perm, k) {   /* nível de uma aba a partir do que está gravado (espelha permPagValor) */
+  const v = x => PERM_OPC.includes(perm[x]) ? perm[x] : null, de = { conf: ["ag_conc.ven", "ag_conc"], caixa: ["ag_conc.mov", "ag_conc"], tal: ["pax.rv", "pax"] }[k] || ["pax"];
+  for (const x of ["pax." + k, ...de]) { const n = v(x); if (n != null) return n; }
+  return "nenhum";
+}
+function md313Agentes(perm) { return MD313_AG.some(k => md313Nivel(perm, k) !== "nenhum"); }
+const ARV_GRP = ["mdpainel", "lancar", "horario", "alertas"], ARV_ORD = { nenhum: 0, ver: 1, editar: 2, proprietario: 3 };
+const arvMod = mid => perm311Val(perm311Mod(mid)) || "nenhum";
+const arvSo = () => !$("mSave") || $("mSave").style.display === "none";   /* o próprio registro abre só para ler */
+/* páginas do módulo que contam para o nível dele */
+function arvPags(mid) { return permPaginas(mid).filter(p => !p.info && !PERM_PG_SAIU.has(`${mid}.${p.k}`)); }
+function arvNiveis(mid) {
+  const pg = arvPags(mid), base = arvMod(mid);
+  const v = pg.filter(p => !p.soNenhum || perm311Val(perm311Pg(mid, p.k)) != null).map(p => perm311Nivel(`${mid}.${p.k}`)), out = new Set(v);
+  if (!v.length || (out.size === 1 && !out.has(base))) out.add(base);
+  Object.keys(PERM_SOB).forEach(f => { if (PERM_SOB[f] === mid && f !== "ag_conc" && perm311Mod(f)) arvNiveis(f).forEach(x => out.add(x)); });
+  return out;
+}
+const arvFilhos = hub => [...document.querySelectorAll("#pMatriz tr.perm-mod.perm-filho")].map(t => t.dataset.mod).filter(id => (MODULES.find(m => m.id === id) || {}).hubDe === hub);
+/* --- marcar --- */
+const arvRadio = (tr, v) => { const i = tr && tr.querySelector(`input[type=radio][value="${v}"]`); if (i) i.checked = true; };
+function arvSetMod(mid, v) {
+  arvRadio(perm311Mod(mid), v); permPgSeguir(mid);
+  Object.keys(PERM_SOB).forEach(f => { if (PERM_SOB[f] === mid && perm311Mod(f)) arvSetMod(f, v); });
+}
+function arvPropria(mid, k, v) {   /* igual ao módulo = segue o módulo, salvo as páginas que seguem outra linha */
+  const tr = perm311Pg(mid, k); if (!tr) return;
+  if (v === arvMod(mid) && !PERM_SEGUE[`${mid}.${k}`]) return permPgMarcar(tr, false);
+  arvRadio(tr, v); permPgMarcar(tr, true);
+}
+function arvSetPag(mid, k, v) {
+  const c = `${mid}.${k}`;
+  if (c === "pax.conf" || c === "pax.caixa") {
+    const n = { conf: arvAntes["pax.conf"], caixa: arvAntes["pax.caixa"] }; n[k] = v;
+    permPgSeguir("ag_conc"); arvRadio(perm311Mod("ag_conc"), ARV_ORD[n.conf] < ARV_ORD[n.caixa] ? n.conf : n.caixa);
+    arvPropria("pax", "conf", n.conf); arvPropria("pax", "caixa", n.caixa);
+  } else {
+    if (c === "pax.rv" && perm311Val(perm311Pg("pax", "tal")) == null) arvPropria("pax", "tal", arvAntes["pax.tal"]);   /* Talões não muda junto */
+    arvPropria(mid, k, v);
+  }
+}
+function arvNormal(mid) {   /* todos os itens iguais = o módulo inteiro naquele nível */
+  if (mid !== "pax") return;   /* só onde as páginas cobrem o módulo todo; nos outros (ex.: Almoxarifado) a página não mexe no módulo */
+  const pg = arvPags(mid).filter(p => !p.soNenhum); if (!pg.length) return;
+  const v = new Set(pg.map(p => perm311Nivel(`${mid}.${p.k}`))); if (v.size !== 1) return;
+  const n = [...v][0]; if (arvPags(mid).some(p => p.soNenhum && perm311Val(perm311Pg(mid, p.k)) != null)) return;
+  arvRadio(perm311Mod(mid), n); arvPags(mid).forEach(p => permPgMarcar(perm311Pg(mid, p.k), false)); if (mid === "pax") { arvRadio(perm311Mod("ag_conc"), n); permPgSeguir("ag_conc"); }
+}
+let arvAntes = {};   /* níveis de antes do clique (o rádio muda antes do evento) */
+function arvGuardar() { arvAntes = {}; ["pax.conf", "pax.caixa", "pax.tal"].forEach(c => { arvAntes[c] = perm311Nivel(c); }); }
+function arvClique(tr, v) {
+  if (arvSo()) return;
+  if (tr.dataset.arv === "grp") { ARV_GRP.forEach(k => arvSetPag("pax", k, v)); arvNormal("pax"); }
+  else if (tr.dataset.arv === "hub") arvFilhos(tr.dataset.mod).forEach(id => arvSetMod(id, v));
+  else if (tr.classList.contains("perm-pg")) { if (tr.dataset.pg) { arvSetPag(tr.dataset.pai, tr.dataset.pg, v); arvNormal(tr.dataset.pai); } }
+  else arvSetMod(tr.dataset.mod, v);
+  document.querySelectorAll("#pMatriz tr.perm-area").forEach(a => permResumoArea(a.dataset.area));
+}
+/* --- pintar --- */
+function arvLinha(tr, niveis, nome) {
+  const um = niveis.size === 1;
+  tr.querySelectorAll("td.perm-op").forEach((td, i) => { const v = PERM_OPC[i], tem = niveis.has(v);
+    td.classList.toggle("arv-on", um && tem); td.classList.toggle("arv-mx", !um && tem);
+    const el = td.querySelector("input,button"); if (el) { el.setAttribute("aria-label", `${nome}: ${PERM_ROT[v]}${um && tem ? " (vale agora)" : !um && tem ? " (em parte)" : ""}`); if (el.tagName === "BUTTON") el.setAttribute("aria-pressed", um && tem ? "true" : "false"); } });
+  const m = tr.querySelector(".arv-mix"); if (m) m.hidden = um;
+}
+function arvPintar() {
+  const box = $("pMatriz"); if (!box || !box.classList.contains("arv")) return;
+  box.querySelectorAll("tr.perm-pg[data-pg]").forEach(tr => arvLinha(tr, new Set([perm311Nivel(`${tr.dataset.pai}.${tr.dataset.pg}`)]), tr.dataset.nome));
+  box.querySelectorAll("tr.perm-mod:not(.perm-hub)").forEach(tr => arvLinha(tr, arvNiveis(tr.dataset.mod), tr.dataset.nome));
+  box.querySelectorAll('tr[data-arv="grp"]').forEach(tr => arvLinha(tr, new Set(ARV_GRP.map(k => perm311Nivel("pax." + k))), "Indicadores"));
+  box.querySelectorAll('tr[data-arv="hub"]').forEach(tr => { const s = new Set(); arvFilhos(tr.dataset.mod).forEach(id => arvNiveis(id).forEach(x => s.add(x))); arvLinha(tr, s, tr.dataset.nome); });
+}
+/* Frota › Geral: quem vê o cadastro de veículos vê a Geral (regra da v0.12.90) */
+{ const n0 = perm311Nivel; perm311Nivel = function (c) { const v = n0(c); return c === "frota.geral" && v === "nenhum" && n0("frota.veic") !== "nenhum" ? "ver" : v; }; }
+{ const f0 = perm311Pintar; let pede = false; perm311Pintar = function () { f0.apply(this, arguments); if (!pede) { pede = true; queueMicrotask(() => { pede = false; try { arvPintar(); arvGuardar(); } catch (e) { console.warn("perm arvore", e); } }); } }; }
+/* resumo do departamento: conta o módulo que tem algum acesso */
+permMarcados = function (area) {
+  const ns = [...document.querySelectorAll(`#pMatriz tr.perm-mod:not(.perm-hub):not(.perm-saiu)[data-area="${CSS.escape(area)}"]`)].map(tr => { const n = arvNiveis(tr.dataset.mod); return n.size === 1 ? [...n][0] : "misto"; });
+  const on = ns.filter(v => v !== "nenhum"); return { n: on.length, total: ns.length, vals: on };
+};
+permResumoArea = function (area) {
+  const el = document.querySelector(`#pMatriz [data-resumo="${CSS.escape(area)}"]`); if (!el) return;
+  try { permPgSync(area); } catch (e) {}
+  const m = permMarcados(area), uni = [...new Set(m.vals)], um = uni.length === 1 && uni[0] !== "misto";
+  el.innerHTML = !m.n ? "nenhum módulo" : m.n === m.total && um ? `<b>${esc(PERM_ROT[uni[0]])}</b> em todos` : `<b>${m.n}</b> de ${m.total}${um ? " · " + esc(PERM_ROT[uni[0]]) : ""}`;
+};
+/* --- montar --- */
+function arvMontar() {
+  const box = $("pMatriz"), so = arvSo(); if (!box) return;
+  const limpa = t => String(t || "").replace(/\s+/g, " ").trim();
+  const mix = td => { const s = document.createElement("span"); s.className = "arv-mix"; s.textContent = "personalizado"; s.hidden = true; td.appendChild(s); };
+  const botoes = nome => PERM_OPC.map(v => `<td class="perm-op"><button type="button" class="arv-b" data-v="${v}" ${so ? "disabled" : ""}></button></td>`).join("");
+  const seta = nome => `<button type="button" class="perm-pg-tg arv-tg" aria-expanded="true" title="Abrir ou fechar ${esc(nome)}"><span class="perm-tg" aria-hidden="true">▶</span></button>`;
+  const ag = perm311Mod("ag_conc"); if (ag) ag.classList.add("perm-saiu"); box.querySelectorAll('tr.perm-pg[data-pai="ag_conc"]').forEach(t => t.classList.add("perm-saiu"));
+  box.querySelectorAll("tr.perm-pg[data-pg]").forEach(tr => { const p = permPaginas(tr.dataset.pai).find(x => x.k === tr.dataset.pg) || {}, n = tr.querySelector(".perm-pg-n");
+    if (p.info && p.mod) tr.classList.add("perm-saiu");   /* é a linha Obrigações, logo abaixo */
+    if (tr.dataset.pai === "pax" && ARV_GRP.includes(tr.dataset.pg)) { tr.classList.add("arv-n3"); if (n) n.textContent = n.textContent.replace(/^Indicadores › /, ""); }
+    tr.dataset.nome = limpa(n && n.textContent); if (p.info) tr.classList.add("arv-info"); if (p.soNenhum) tr.classList.add("arv-so"); });
+  const g = perm311Pg("pax", ARV_GRP[0]);
+  if (g) g.insertAdjacentHTML("beforebegin", `<tr class="perm-pg oculto arv-grp" data-pai="pax" data-arv="grp"><td>${seta("Indicadores")}<span class="perm-pg-n">Indicadores</span></td>${botoes()}</tr>`);
+  box.querySelectorAll("tr.perm-mod").forEach(tr => { tr.dataset.nome = limpa([...tr.cells[0].childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join(" "));
+    if (tr.classList.contains("perm-hub")) { tr.dataset.arv = "hub"; tr.cells[0].insertAdjacentHTML("afterbegin", seta(tr.dataset.nome)); const nota = tr.querySelector(".perm-hub-nota"); if (nota) nota.remove(); tr.insertAdjacentHTML("beforeend", botoes()); }
+    mix(tr.cells[0]); });
+  box.querySelectorAll("tr.arv-grp").forEach(tr => mix(tr.cells[0]));
+  box.classList.add("arv");
+  /* abrir e fechar os grupos (Indicadores e os cartões que agrupam módulos) */
+  box.querySelectorAll(".arv-tg").forEach(b => b.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation();
+    const tr = b.closest("tr"), abre = b.getAttribute("aria-expanded") !== "true"; b.setAttribute("aria-expanded", abre ? "true" : "false");
+    const alvo = tr.dataset.arv === "grp" ? ARV_GRP.map(k => perm311Pg("pax", k)) : arvFilhos(tr.dataset.mod).flatMap(id => [perm311Mod(id), ...box.querySelectorAll(`tr.perm-pg[data-pai="${CSS.escape(id)}"]`)]);
+    alvo.forEach(t => { if (t) t.classList.toggle("arv-rec", !abre); }); }));
+  box.addEventListener("click", ev => { const el = ev.target; if (el.matches("input[type=radio]")) arvClique(el.closest("tr"), el.value); else if (el.matches(".arv-b")) arvClique(el.closest("tr"), el.dataset.v); });
+  box.querySelectorAll("tr.perm-area").forEach(tr => permResumoArea(tr.dataset.area));
+  arvPintar(); arvGuardar();
+}
+{ const f0 = window.permForm; window.permForm = function () { const out = f0.apply(this, arguments); try { arvMontar(); } catch (e) { console.warn("perm arvore", e); } return out; }; }
+{ const st = document.createElement("style"); st.id = "erp-v014313"; st.textContent = `#pMatriz.arv td:first-child,#pMatriz.arv th:first-child{text-align:left!important}
+#pMatriz.arv tr.perm-area .perm-area-in .grow{text-align:left}
+#pMatriz.arv tr.perm-mod>td:first-child{padding-left:46px;font-weight:600}
+#pMatriz.arv tr.perm-filho>td:first-child{padding-left:72px;font-weight:500}#pMatriz.arv tr.perm-filho>td:first-child::before{left:34px}
+#pMatriz.arv tr.perm-pg>td:first-child{padding-left:76px;font-size:13px}#pMatriz.arv tr.perm-pg-filho>td:first-child{padding-left:102px}
+#pMatriz.arv tr.arv-grp>td:first-child{font-weight:600}#pMatriz.arv tr.arv-n3>td:first-child{padding-left:102px}
+#pMatriz.arv tr.perm-312>td:first-child{padding-left:46px}
+#pMatriz.arv .perm-pg-n::before{content:none}#pMatriz.arv tr.perm-pg.sob td:first-child .perm-pg-n{font-weight:inherit;color:inherit}
+#pMatriz.arv tr:not(.arv-so) .perm-pg-st,#pMatriz.arv tr.arv-so:not(.sob) .perm-pg-st,#pMatriz.arv .perm-dot{display:none!important}
+#pMatriz.arv .arv-tg[aria-expanded="true"] .perm-tg{transform:rotate(90deg)}#pMatriz.arv tr.arv-rec{display:none!important}
+#pMatriz.arv .perm-pg-tg{margin-left:-24px}
+#pMatriz.arv .arv-mix{margin-left:8px;font-size:11.5px;font-weight:600;color:#1F4E9E;white-space:nowrap}
+#pMatriz.arv td.perm-op{position:relative;text-align:center;font-size:0;height:36px;min-width:52px}
+#pMatriz.arv td.perm-op::before{content:"";display:inline-block;box-sizing:border-box;width:14px;height:14px;border-radius:50%;border:1.5px solid #9AA5B1;background:#fff;vertical-align:middle}
+#pMatriz.arv td.perm-op.arv-on::before{background:var(--navy);border-color:var(--navy)}#pMatriz.arv td.perm-op.arv-mx::before{border:4px solid #7E9CCB}
+#pMatriz.arv td.perm-op:hover::before{border-color:var(--orange)}#pMatriz.arv td.perm-op:focus-within::before{outline:2px solid var(--orange);outline-offset:2px}
+#pMatriz.arv td.perm-op label,#pMatriz.arv td.perm-op .arv-b{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;border:0;background:none;cursor:pointer;display:block;font-size:0}
+#pMatriz.arv td.perm-op input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+#pMatriz.arv tr.arv-info td.perm-op::before{content:none}#pMatriz.arv tr.arv-info td.perm-op .sup{font-size:11px}
+#pMatriz.arv tr.arv-so td.perm-op:not(:has(input))::before{opacity:.45}#pMatriz.arv td.perm-op:has(:disabled)::before{opacity:.6}
+@media (max-width:700px){#pMatriz.arv tr.perm-mod>td:first-child{padding-left:28px}#pMatriz.arv tr.perm-filho>td:first-child{padding-left:42px}#pMatriz.arv tr.perm-filho>td:first-child::before{left:10px}#pMatriz.arv tr.perm-pg>td:first-child{padding-left:42px}#pMatriz.arv tr.perm-pg-filho>td:first-child,#pMatriz.arv tr.arv-n3>td:first-child{padding-left:58px}#pMatriz.arv tr.perm-312>td:first-child{padding-left:12px}#pMatriz.arv td.perm-op{min-width:40px;padding-left:2px;padding-right:2px}#pMatriz.arv th:not(:first-child){font-size:10px;padding-left:2px;padding-right:2px}#pMatriz.arv .perm-subs-n{display:none}#pMatriz.arv td:first-child{white-space:normal;overflow-wrap:break-word}#pMatriz.arv table.perm-table{table-layout:fixed;width:100%!important;min-width:0!important}#pMatriz.arv th:not(:first-child){width:46px;font-size:9.5px!important;padding-left:0!important;padding-right:0!important;white-space:nowrap;text-align:center}#pMatriz.arv th:nth-child(5){font-size:0!important}#pMatriz.arv th:nth-child(5)::after{content:"Propr.";font-size:9.5px}#pMatriz.arv .perm-area-in{flex-wrap:wrap}#pMatriz.arv td.perm-op{min-width:0}#pMatriz.arv .perm-312-in{max-width:none}}`; document.head.appendChild(st); }
 
 /* v0.14.0: o rodapé do menu mostra sempre a versão do CONFIG (estava fixo desde a v0.13.4.3) */
 { const ev = document.getElementById("erpVer"); if (ev) { ev.textContent = CONFIG.version; ev.style.fontWeight = "inherit"; } }

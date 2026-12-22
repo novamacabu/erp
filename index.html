@@ -16434,7 +16434,7 @@ MOD_RESET.pax = () => { PAX_STATE.tab = "horario"; PAX_STATE.imp = null; PAX_UI.
 function paxChave(f) { return `${f.Data}|${f.Servico}|${f.Horario}|${f.Sentido || "Ida"}`; }
 async function loadPax(force) {
   if (!PAX_STATE.site) PAX_STATE.site = await SP.site(CONFIG.sites[LISTS.pax.siteKey]);   /* v0.14.10: site Financeiro */
-  if (force || PAX_STATE.list === undefined) { const lists = await SP.lists(PAX_STATE.site.id); PAX_STATE.list = lists.find(l => l.displayName === LISTS.pax.displayName) || null; }
+  px326Amarra(); if (force || PAX_STATE.list === undefined) { const lists = await SP.lists(PAX_STATE.site.id); px326Ids(lists); PAX_STATE.list = lists.find(l => l.displayName === px326L("pax").displayName) || null; }   /* v0.14.326: Controle e Movimento Diário têm listas separadas */
   if (!PAX_STATE.list) { PAX_STATE.itens = []; PAX_STATE.ready = false; return; }
   const items = await SP.items(PAX_STATE.site.id, PAX_STATE.list.id);
   PAX_STATE.itens = items.map(it => Object.assign({ _id: String(it.id) }, it.fields || {}, { Data: it.fields && it.fields.Data ? ymd(it.fields.Data) : "" }));
@@ -16832,7 +16832,7 @@ function paxImportGo() {
     const modo = $("impModo").value, existentes = new Map(PAX_STATE.itens.filter(x => x.Data.slice(0, 7) === imp.mes).map(x => [x.Title, x]));
     const cria = [], atualiza = [];
     imp.regs.forEach(f => { const ex = existentes.get(f.Title); if (!ex) cria.push(f); else if (modo === "atualiza") atualiza.push({ id: ex._id, f }); });
-    if (!confirm(`Gravar ${cria.length} viagem(ns) nova(s)${atualiza.length ? ` e atualizar ${atualiza.length}` : ""} em ${mesLabel(imp.mes)} na lista "${LISTS.pax.displayName}"?`)) return;
+    if (!confirm(`Gravar ${cria.length} viagem(ns) nova(s)${atualiza.length ? ` e atualizar ${atualiza.length}` : ""} em ${mesLabel(imp.mes)} na lista "${px326L("pax").displayName}"?`)) return;
     b.disabled = true; const log = $("impLog"); log.style.display = "block"; log.textContent = "Gravando…";
     const base = `/sites/${PAX_STATE.site.id}/lists/${PAX_STATE.list.id}/items`;
     const reqs = cria.map(f => ({ method: "POST", url: base, body: { fields: f } })).concat(atualiza.map(a => ({ method: "PATCH", url: `${base}/${a.id}/fields`, body: a.f })));
@@ -24499,9 +24499,9 @@ function execLinhaServ(s) { return s === "Madalena" ? EXEC_LIN.mad : s === "Fret
 function execTipoDia(iso) { const w = dLocal(iso).getDay(); return w === 0 || feriadoNome(iso) ? "Domingos e feriados" : w === 6 ? "Sábados" : "Segunda a sexta"; }
 /* ---- Estatística de Passageiros (uma linha da lista = uma viagem com contagem) ---- */
 async function execOrigPax(ks) {
-  if (!EXEC.raw.pax) { await loadPax(EXEC.origForca); EXEC.raw.pax = true; } if (!PAX_STATE.list) return { st: "semlista" };
+  if (!EXEC.raw.pax) EXEC.raw.pax = await px326Real(); if (!EXEC.raw.pax.list) return { st: "semlista" };
   const M = {}; ks.forEach(k => { M[k] = { n: 0, pag: 0, grat: 0, lug: 0, lin: {}, tipo: {} }; });
-  PAX_STATE.itens.forEach(x => {
+  EXEC.raw.pax.itens.forEach(x => {
     const d = String(x.Data || ""), o = M[d.slice(0, 7)]; if (!o) return;
     const pag = Number(x.Pagantes || 0), grat = Number(x.Gratuidade || 0), lug = Number(x.Lugares || PAX_LUGARES);
     const L = o.lin[execLinhaServ(x.Servico)] = o.lin[execLinhaServ(x.Servico)] || { n: 0, pag: 0, grat: 0, lug: 0 }, T = o.tipo[execTipoDia(d)] = o.tipo[execTipoDia(d)] || { n: 0, pag: 0, grat: 0, lug: 0 };
@@ -50285,7 +50285,7 @@ document.addEventListener("mousedown", e => { const p = document.getElementById(
 { const f0 = window.paxFiltro; window.paxFiltro = function (k, v) { const at = { linha: PAX_UI.linhaFilt, sentido: PAX_UI.sentidoFilt, tipo: PAX_UI.diaTipo, hora: PAX_UI.horaFilt }[k]; if (v && at != null && String(at) === String(v)) v = ""; return f0.call(this, k, v); }; }
 
 /* ---- rascunho da folha do dia (fica neste navegador, por usuário; nada vai para a lista até "Gravar") ---- */
-function paxRascChave() { const m = session.me || {}; return "erp_nmb_pax_rascunhos_" + String(m.id || m.mail || m.userPrincipalName || "u"); }
+function paxRascChave() { const m = session.me || {}; return "erp_nmb_pax_rascunhos_" + String(m.id || m.mail || m.userPrincipalName || "u") + (px326Livro() === "md" ? "_md" : ""); }
 function paxRascLer() { try { const o = JSON.parse(localStorage.getItem(paxRascChave()) || "{}"); return o && typeof o === "object" ? o : {}; } catch (e) { return {}; } }
 function paxRascGravar(o) { try { localStorage.setItem(paxRascChave(), JSON.stringify(o)); return true; } catch (e) { return false; } }
 function paxRascTira(data) { const o = paxRascLer(); if (o[data]) { delete o[data]; paxRascGravar(o); } }
@@ -54134,7 +54134,7 @@ function px2Hst(v, txt) { const h = px2J(v, []); h.push({ em: new Date().toISOSt
 async function px2Carregar() {
   try {
     const ls = await SP.lists(PAX_STATE.site.id);
-    PXD.list = ls.find(l => l.displayName === LISTS.pax_dias.displayName) || null;
+    PXD.list = ls.find(l => l.displayName === px326L("pax_dias").displayName) || null;
     PXD.itens = PXD.list ? (await SP.items(PAX_STATE.site.id, PXD.list.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {})) : [];
   } catch (e) { PXD.list = PXD.list || null; }
   try { if (PAX_STATE.list && !PXD.colsOk) { const r = await graph(`/sites/${PAX_STATE.site.id}/lists/${PAX_STATE.list.id}/columns?$select=name`); const nomes = r && Array.isArray(r.value) ? new Set(r.value.map(c => c.name)) : null;
@@ -54143,7 +54143,7 @@ async function px2Carregar() {
 }
 { const l0 = loadPax; loadPax = async function () { const r = await l0.apply(this, arguments); if (PAX_STATE.list) await px2Carregar(); return r; }; window.loadPax = loadPax; }
 async function px2DiaGrava(data, fn) {   /* lê o registro de novo antes de gravar: observações e rascunho de outra pessoa não se perdem */
-  if (!PXD.list) throw new Error(`A lista "${LISTS.pax_dias.displayName}" ainda não existe: ${session.n1 ? "rode Sistema › Configuração › Executar tudo" : "peça a um administrador para rodar a Configuração"}.`);
+  if (!PXD.list) throw new Error(`A lista "${px326L("pax_dias").displayName}" ainda não existe: ${session.n1 ? "rode Sistema › Configuração › Executar tudo" : "peça a um administrador para rodar a Configuração"}.`);
   let d = px2Dia(data); const sid = PAX_STATE.site.id;
   if (d) { try { const it = await graph(`/sites/${sid}/lists/${PXD.list.id}/items/${d._id}?$expand=fields`); if (it && it.fields) Object.assign(d, it.fields); } catch (e) {} }
   const f = fn(d || {}); if (!f) return d;
@@ -54238,7 +54238,7 @@ function px2RascFila(p) {   /* uma gravação por vez, na ordem */
   return prox;
 }
 function px2RascAgendar() { const L = PAX_UI.lote; if (!L || !px2RascPode(L.data)) return; PAX_UI.rascSt = "pendente"; px2RascPinta(); clearTimeout(PAX_UI._rascT); PAX_UI._rascT = setTimeout(() => { const p = px2RascColhe(); if (p) px2RascFila(p); }, 2500); }
-async function px2RascAgora() { clearTimeout(PAX_UI._rascT); const p = px2RascColhe(); if (!p) return; if (!px2RascPode(p.data)) { if (p.linhas.length) throw new Error(PXD.list ? px2TravaMsg(p.data) : `a lista "${LISTS.pax_dias.displayName}" ainda não existe`); return; } return px2RascFila(p); }
+async function px2RascAgora() { clearTimeout(PAX_UI._rascT); const p = px2RascColhe(); if (!p) return; if (!px2RascPode(p.data)) { if (p.linhas.length) throw new Error(PXD.list ? px2TravaMsg(p.data) : `a lista "${px326L("pax_dias").displayName}" ainda não existe`); return; } return px2RascFila(p); }
 function px2RascPinta() {
   const el = $("px2RascSt"), L = PAX_UI.lote; if (!el || !L) return;
   const hora = iso => iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
@@ -54332,7 +54332,7 @@ paxLoteHtml = function () {
     if (st === "Aprovado" && ap) bts.push(`<button class="btn" onclick="px2Devolver('Em lançamento')">Reabrir</button>`);
   }
   const avisos = [];
-  if (!PXD.list) avisos.push(`<div class="import-help pax-tab-aviso"><b>Falta rodar a Configuração.</b> A lista "${esc(LISTS.pax_dias.displayName)}" ainda não existe: sem ela não há rascunho no SharePoint, observações nem aprovação. ${session.n1 ? `Rode <a href="#/configuracao">Sistema › Configuração › Executar tudo</a>.` : "Peça a um administrador."}</div>`);
+  if (!PXD.list) avisos.push(`<div class="import-help pax-tab-aviso"><b>Falta rodar a Configuração.</b> A lista "${esc(px326L("pax_dias").displayName)}" ainda não existe: sem ela não há rascunho no SharePoint, observações nem aprovação. ${session.n1 ? `Rode <a href="#/configuracao">Sistema › Configuração › Executar tudo</a>.` : "Peça a um administrador."}</div>`);
   if (PXD.faltam.length) avisos.push(`<div class="import-help pax-tab-aviso"><b>Faltam colunas na lista de passageiros</b> (${esc(PXD.faltam.join(", "))}): Relatório, Ticket Agência e o detalhe dos trechos só são gravados depois de rodar Sistema › Configuração › Executar tudo.</div>`);
   if (trav) avisos.push(`<div class="import-help pax-tab-aviso">${esc(px2TravaMsg(L.data))} As observações continuam liberadas.</div>`);
   if (st === "Aprovado" && ap) avisos.push(`<div class="import-help pax-tab-aviso">Dia <b>aprovado</b>: o que você alterar aqui fica registrado no histórico do dia. Para devolver ao lançamento, use "Reabrir".</div>`);
@@ -54574,11 +54574,11 @@ function px2BancoTrechoHtml() {
 document.addEventListener("click", e => { const tr = e.target.closest && e.target.closest(".px2-banco-tr tr[data-id]"); if (tr) paxTrechosEditar(tr.dataset.id); });
 
 /* ---------- Início: "Precisa de Você" ---------- */
-INI_NOMES.pax = "Estatística de Passageiros";
-{ const f0 = iniFontes; iniFontes = function () { const F = f0.apply(this, arguments); try { if (iniVe("pax") && podeEditar("pax") && !F.includes("pax")) F.push("pax"); } catch (e) {} return F; }; }
+INI_NOMES.pax = "Controle de Passageiros";
+{ const f0 = iniFontes; iniFontes = function () { const F = f0.apply(this, arguments); try { if (iniVe("est_pax") && podeEditar("est_pax") && !F.includes("pax")) F.push("pax"); } catch (e) {} return F; }; }
 INI_LER.pax = async function () {
   const its = await iniItens("pax_dias"); if (!its) return { n: 0, itens: [] };
-  const ap = !!(session.n1 || permModulo("pax") === "proprietario"), itens = [];
+  const ap = !!(session.n1 || permModulo("est_pax") === "proprietario"), itens = [];
   its.forEach(d => { const data = d.Title; if (!/^\d{4}-\d{2}-\d{2}$/.test(data || "")) return;
     if (d.Status === "Enviado" && ap) itens.push({ data, k: "aprovar" }); else if (d.Status === "Devolvido") itens.push({ data, k: "dev" });
     if (d.Rascunho) itens.push({ data, k: "rasc" }); });
@@ -54594,12 +54594,12 @@ INI_LER.pax = async function () {
       if (a.length) partes.push(`${a.length} ${iniPl(a.length, "dia para aprovar", "dias para aprovar")} (${dias(a)})`);
       if (v.length) partes.push(`${v.length} ${iniPl(v.length, "devolvido", "devolvidos")} (${dias(v)})`);
       if (r.length) partes.push(`${r.length} com rascunho não gravado (${dias(r)})`);
-      const row = `<button type="button" class="ini-row" data-k="pax" onclick="iniIr('pax')"><span class="ini-ico">${INI_ICO.dia}</span><span class="txt"><b>${esc(`${d.n} ${iniPl(d.n, "pendência", "pendências")} nos lançamentos de passageiros`)}</b><span>${esc(`Financeiro › Estatística de Passageiros › Lançamentos · ${partes.join(" · ")}`)}</span></span><span class="ini-pill ${a.length ? "nav" : "warn"}">${a.length ? "Para aprovar" : "Pendente"}</span></button>`;
+      const row = `<button type="button" class="ini-row" data-k="pax" onclick="iniIr('pax')"><span class="ini-ico">${INI_ICO.dia}</span><span class="txt"><b>${esc(`${d.n} ${iniPl(d.n, "pendência", "pendências")} nos lançamentos de passageiros`)}</b><span>${esc(`Financeiro › Controle de Passageiros › Lançamentos · ${partes.join(" · ")}`)}</span></span><span class="ini-pill ${a.length ? "nav" : "warn"}">${a.length ? "Para aprovar" : "Pendente"}</span></button>`;
       h = h.replace(/<div class="ini-vazio"><b>Nada esperando por você hoje\.<\/b>[\s\S]*?<\/div>/, "");
       return row + h; } catch (e) { return h; }
   };
 }
-INI_IR.pax = () => { const d = INI.dados && INI.dados.pax && INI.dados.pax.itens && INI.dados.pax.itens[0]; iniAbrir("#/financeiro/movimento-diario", "pax", () => { PAX_STATE.tab = "lancar"; PAX_UI.lote = null; PAX_UI._abrirDia = d ? d.data : null; }); };
+INI_IR.pax = () => { const d = INI.dados && INI.dados.pax && INI.dados.pax.itens && INI.dados.pax.itens[0]; iniAbrir("#/financeiro/estatistica-passageiros", "est_pax", () => { PAX_STATE.tab = "lancar"; PAX_UI.lote = null; PAX_UI._abrirDia = d ? d.data : null; }); };
 
 /* ---------- Diário Oficial: Localidades ---------- */
 DO.lists.loc = undefined;
@@ -56400,8 +56400,8 @@ const dipNomeOrig = { pax: "Estatística de Passageiros", frota: "Frota", vel: "
 
 /* ---------- leitura das origens (login de quem abre) ---------- */
 async function dipLerPax(force) {
-  await loadPax(force); if (!PAX_STATE.list) return { st: "semlista" };
-  const rows = PAX_STATE.itens.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x.Data || ""))).map(x => ({ data: x.Data, linha: DIP_SERV[x.Servico] || String(x.Servico || ""),
+  const R = await px326Real(); if (!R.list) return { st: "semlista" };
+  const rows = R.itens.filter(x => /^\d{4}-\d{2}-\d{2}$/.test(String(x.Data || ""))).map(x => ({ data: x.Data, linha: DIP_SERV[x.Servico] || String(x.Servico || ""),
     horario: String(typeof paxHoraPura === "function" ? paxHoraPura(x) : x.Horario || ""), sentido: x.Sentido || "Ida", pagantes: Number(x.Pagantes) || 0, gratuidade: Number(x.Gratuidade) || 0,
     lugares: Number(x.Lugares) || PAX_LUGARES, x }));
   return { st: rows.length ? "ok" : "vazio", rows };
@@ -71502,18 +71502,19 @@ window.escGtSetas = v => { try { localStorage.setItem("erpEscSetas", v); } catch
    v0.14.310 (Rafael, 22/12 10:20) · Financeiro › Estatística de Passageiros — ESPELHO TEMPORÁRIO E REMOVÍVEL
    Mostra só "Movimento Diário › Indicadores › Estatística de Passageiros" (Banco de Dados e Estatística), com permissão própria
    (módulo est_pax em Usuários e permissões), para dar edição a quem não abre o Movimento Diário.
-   - Não copia nada: é a mesma tela, as mesmas listas, travas do dia, rascunhos e registros. O que muda num lado aparece no outro.
+   - Desde a v0.14.326 a tela é a mesma, mas as LISTAS SÃO OUTRAS: aqui fica o Controle de Passageiros (dados reais). Ver o bloco da v0.14.326.
    - Dentro do espelho vale só o nível de est_pax; fora dele, as permissões do Movimento Diário não mudam.
-   - Tirar do ar: EST310_ON = false (some do menu e da rota) ou apagar este bloco. Nenhum dado depende dele.
+   - NÃO tirar do ar durante o teste: é a única entrada dos dados reais.
    ================================================================================= */
 const EST310_ON = true, EST310_ROTA = "#/financeiro/estatistica-passageiros", EST310 = { dentro: false, forca: 0, fora: false };
 if (EST310_ON) {
   const i = MODULES.findIndex(m => m.id === "pax");
-  MODULES.splice(i + 1, 0, { id: "est_pax", path: EST310_ROTA, icon: "chart", name: "Estatística de Passageiros", area: "Financeiro", groups: ["financeiro", "operacional", "diretoria"], status: "ativo" });
+  MODULES.splice(i + 1, 0, { id: "est_pax", path: EST310_ROTA, icon: "chart", name: "Controle de Passageiros", area: "Financeiro", groups: ["financeiro", "operacional", "diretoria"], status: "ativo" });
   AG_MOD_SITES.est_pax = AG_MOD_SITES.pax.slice();
-  PERM_NOME.est_pax = "Estatística de Passageiros (temporário · espelho do Movimento Diário)";
+  PERM_NOME.est_pax = "Controle de Passageiros (números reais, até o Movimento Diário ser o oficial)";
 }
-const est310Rota = () => EST310_ON && String(location.hash || "").split("?")[0] === EST310_ROTA;
+const est310Hash = () => EST310_ON && String(location.hash || "").split("?")[0] === EST310_ROTA;
+const est310Rota = () => PX326.livro === "ctl" ? est310Hash() || px326Rota() === "md" : est310Hash() && PX326.livro !== "md";   /* v0.14.326: até a troca de página terminar, vale a permissão do livro que ainda está gravando */
 const est310Vale = () => !EST310.fora && (EST310.forca > 0 || (est310Rota() && session.modAtual === "pax"));
 const est310Nivel = () => session.n1 ? "proprietario" : (session.nivel && session.nivel !== "sem" ? window.permModuloSo("est_pax") : "nenhum");
 /* dentro do espelho, as páginas da Estatística respondem pelo nível de est_pax */
@@ -71537,7 +71538,7 @@ const est310Nivel = () => session.n1 ? "proprietario" : (session.nivel && sessio
     if (!est310Vale()) return b0.apply(this, arguments);
     const t = PAX_STATE.tab === "importar" ? "lancar" : PAX_STATE.tab;
     return { top: `<div class="seg-tabs md167-top md200-pm" role="tablist" data-md167="1">${MD167.est.filter(([k]) => px151Pode(k)).map(([k, l]) => `<button role="tab" class="${t === k ? "on" : ""}" aria-selected="${t === k}" onclick="paxTab('${k}')">${l}</button>`).join("")}</div>`, sub: "" }; }; }
-{ const t0 = window.paxTab; window.paxTab = function (t) { if (est310Vale() && t !== "est" && !MD167.estKeys.includes(t)) { toast("Esta página mostra só a Estatística de Passageiros."); return; } return t0.apply(this, arguments); }; }
+{ const t0 = window.paxTab; window.paxTab = function (t) { if (est310Vale() && t !== "est" && !MD167.estKeys.includes(t)) { toast("Esta página mostra só o Controle de Passageiros."); return; } return t0.apply(this, arguments); }; }
 { const p0 = paintPax; paintPax = function () {
     if (est310Vale() && !MD167.estKeys.includes(PAX_STATE.tab)) PAX_STATE.tab = px151Pode("lancar") ? "lancar" : "horario";
     return p0.apply(this, arguments); }; window.paintPax = paintPax; }
@@ -71546,7 +71547,7 @@ const est310Nivel = () => session.n1 ? "proprietario" : (session.nivel && sessio
     const tab = PAX_STATE.tab, h = pagePax();
     PAX_STATE.tab = EST310.dentro && MD167.estKeys.includes(tab) ? tab : "";   /* "" = primeira visão que a pessoa pode abrir */
     PX133.fora = true;   /* ao voltar para o Movimento Diário, ele abre na aba padrão dele */
-    return h.replace(`<h1>${PX133_NOME}</h1>`, "<h1>Estatística de Passageiros</h1>"); }; }
+    return h.replace(`<h1>${PX133_NOME}</h1>`, "<h1>Controle de Passageiros</h1>"); }; }
 MOD_RESET.est_pax = () => { EST310.dentro = false; };
 { const r0 = route; route = function () {
     if (!est310Rota()) EST310.dentro = false;
@@ -72004,6 +72005,7 @@ CONFIG.version = "v0.14.322";   /* Relatório de Viagem antes da Conferência; q
 CONFIG.version = "v0.14.323";   /* Movimento Diário: quem enviou exclui e refaz enquanto pendente ou rejeitado; bloqueia se o aprovador estiver com o documento aberto */
 CONFIG.version = "v0.14.324";   /* Handbooks do Movimento Diário com letra 11,5 ou maior: exemplo na frente, instruções no verso */
 CONFIG.version = "v0.14.325";   /* Handbooks do Movimento Diário em uma página, com letra acima de 11 */
+CONFIG.version = "v0.14.326";   /* Controle de Passageiros (real) e Estatística do Movimento Diário (teste) em listas separadas */
 
 /* ADQ:INICIO =====================================================================
    v0.14.5 (R1) · v0.14.6 (R2: Painel pelo Ponto e Demanda) · v0.14.7 (R3: Escala) · Diretoria › Adequação 6x1 (EC 141/2026 — fim da escala 6x1) · MÓDULO ISOLADO E REMOVÍVEL
@@ -73573,7 +73575,7 @@ const PX321 = { ctx: null, fila: Promise.resolve(), folha: null, snap: null, fee
 function px321Fila(fn) { const r = PX321.fila.then(async () => { try { return await fn(); } finally { PX321.snap = null; } }); PX321.fila = Promise.race([r, new Promise(ok => setTimeout(ok, 180000))]).catch(() => {}); return r; }
 { const e0 = px178Escrever; px178Escrever = function (fn) { return e0(() => { PX321.feed = true; try { return fn(); } finally { PX321.feed = false; } }); }; }   /* marca a gravação que vem da Conferência */
 const PX321_FALHOU = e => toast("Estatística não atualizada: " + ((e && e.message) || e) + ". Abra o fechamento na Conferência e salve de novo quando a conexão voltar.", 9000);
-const px321Prots = y => !y || y.Origem === "Importação" ? [] : [...String(y.Observacoes || "").matchAll(/Conferência\s+(VEN-\S+)/g)].map(m => m[1]);
+const px321Prots = y => !y || y.Origem === "Importação" || px326Livro() === "ctl" ? [] : [...String(y.Observacoes || "").matchAll(/Conferência\s+(VEN-\S+)/g)].map(m => m[1]);
 px189Conf = function (l) { if (!l || !l.id) return ""; const x = (PAX_STATE.itens || []).find(i => i._id === String(l.id)); return x ? px321Prots(x)[0] || px189Prot(x) : ""; };
 async function px321Conf() { await loadAgVen(); if (!AG_VEN_STATE.ready) throw new Error("não consegui ler as Conferências agora"); PX321.snap = AG_VEN_STATE.itens; }
 async function px321Fresco() { await px321Conf(); await loadPax(); }   /* as duas listas, sempre do SharePoint; se uma falhar, nada é gravado com dado velho */
@@ -73888,6 +73890,118 @@ function hb324Html(h) {
 }
 { const p0 = printDoc; printDoc = function (o) { if (o && /^Handbook - (Resumo do Movimento Diario|Movimento Diario|Relatorio de Viagem|Movimento de Caixa)$/.test(o.titulo || "")) o = Object.assign({}, o, { html: hb324Html(o.html), css: (o.css || "") + HB324_CSS }); return p0.call(this, o); }; window.printDoc = printDoc; }
 /* HB324:FIM */
+
+/* =====================================================================
+   v0.14.326 (Rafael, 22/12 18:17 a 18:21) · Controle de Passageiros separado do Movimento Diário
+   Até o Movimento Diário ser o oficial, são dois livros que NÃO se conversam:
+   - "ctl" · Financeiro › Controle de Passageiros (#/financeiro/estatistica-passageiros): listas de sempre, "Financeiro — Passageiros"
+     e "… · Dias", com os números reais (lançados ou importados do Excel). Início, Relatório Executivo, custo por passageiro e
+     Painel da Diretoria leem só daqui.
+   - "md" · Movimento Diário › Indicadores › Estatística (teste): listas novas "Movimento Diário — Passageiros · Teste" e "… · Dias".
+     A Conferência aprovada alimenta só este livro. Sem as listas criadas (Configuração), ninguém grava: nunca cai no Controle.
+   Cada janela do navegador fica amarrada a UM livro (px326Amarra). Ao passar de um para o outro, o ERP espera terminar o que está
+   gravando e recarrega a página; assim uma gravação começada num livro não termina no outro. A guarda recusa gravar na lista do
+   outro livro.
+   Virada (quando o Rafael marcar o dia): o histórico do Controle passa a valer até a véspera e o Movimento Diário do dia em diante.
+   ===================================================================== */
+{ const clona = (k, novo, nome, desc) => { LISTS[novo] = Object.assign({}, LISTS[k], { key: novo, displayName: nome, description: desc, columns: LISTS[k].columns.slice() }); SETUP_ORDER.splice(SETUP_ORDER.indexOf("pax_dias") + 1, 0, novo); };
+  clona("pax_dias", "pax_dias_md", "Movimento Diário — Passageiros · Teste · Dias", "Movimento Diário em teste: situação, aprovação e rascunho de cada dia. Não são os números oficiais.");
+  clona("pax", "pax_md", "Movimento Diário — Passageiros · Teste", "Movimento Diário em teste: passageiros por viagem, das Conferências aprovadas e do que o time digitar. Os oficiais ficam em \"Financeiro — Passageiros\".");
+  SETUP_TEXT.pax_md = `Cria no site Financeiro a lista "${LISTS.pax_md.displayName}" (vazia): estatística do Movimento Diário enquanto está em teste. Não mexe em "Financeiro — Passageiros", que é o Controle de Passageiros (números reais).`;
+  SETUP_TEXT.pax_dias_md = `Cria no site Financeiro a lista "${LISTS.pax_dias_md.displayName}" (vazia): situação e rascunho dos dias do Movimento Diário em teste.`; }
+const PX326 = { livro: "", voo: 0, ult: 0, troca: 0, ger: 0, hash: "", ids: { ctl: new Set(), md: new Set() }, tentou: new Set(), real: null };
+const PX326_MD = /^#\/financeiro\/(movimento-diario|estatistica-de-passageiros|conferencia|movimento-de-caixa|vendas|agencia|agentes|arrecadacao|controle-de-roletas)/;
+function px326Rota() { return est310Hash() ? "ctl" : PX326_MD.test(String(location.hash || "")) ? "md" : ""; }
+function px326Livro() { return PX326.livro || (est310Hash() ? "ctl" : "md"); }
+function px326L(k) { return LISTS[px326Livro() === "md" ? k + "_md" : k]; }
+function px326Amarra() { if (!PX326.livro) PX326.livro = px326Rota() || "md"; }   /* só a primeira leitura escolhe; quem ainda está gravando ao sair continua no livro dele */
+function px326Ids(ls) { ls.forEach(l => { if ([LISTS.pax.displayName, LISTS.pax_dias.displayName].includes(l.displayName)) PX326.ids.ctl.add(l.id); if ([LISTS.pax_md.displayName, LISTS.pax_dias_md.displayName].includes(l.displayName)) PX326.ids.md.add(l.id); }); }
+/* leitura avulsa da lista real, para quem está fora das duas telas (relatórios e painéis) */
+async function px326Real() {
+  if (PX326.real && Date.now() - PX326.real.t < 60000) return PX326.real;
+  const st = await SP.site(CONFIG.sites[LISTS.pax.siteKey]), l = (await SP.lists(st.id)).find(x => x.displayName === LISTS.pax.displayName) || null;
+  const itens = l ? (await SP.items(st.id, l.id)).map(it => Object.assign({ _id: String(it.id) }, it.fields || {}, { Data: it.fields && it.fields.Data ? ymd(it.fields.Data) : "" })) : [];
+  try { itens.forEach(paxMarcaF); } catch (e) {}
+  return (PX326.real = { t: Date.now(), list: l, itens });
+}
+/* a guarda recusa gravar na lista do outro livro, venha de onde vier */
+{ const g0 = guardaEscrita; guardaEscrita = function (method, path) {
+    if (/^(POST|PATCH|PUT|DELETE)$/i.test(method || "") && PX326.livro) { const p = String(path || ""); for (const id of PX326.ids[PX326.livro === "md" ? "ctl" : "md"]) if (p.includes(`/lists/${id}/items`)) { const e = new Error("Controle de Passageiros e Movimento Diário são separados: esta gravação ia para a lista errada e foi recusada. Recarregue a página."); e.status = 409; throw e; } }
+    return g0.apply(this, arguments); }; }
+/* troca de livro: espera o que está em andamento e recarrega */
+{ const g0 = graph; graph = async function () { PX326.voo++; try { return await g0.apply(this, arguments); } finally { PX326.voo--; PX326.ult = Date.now(); } }; }
+/* operações longas (importar, gravar o dia, aprovar) contam do começo ao fim, e não só enquanto há um pedido aberto */
+const px326Dura = f0 => function () { PX326.voo++; const fim = () => { PX326.voo--; PX326.ult = Date.now(); }; let r; try { r = f0.apply(this, arguments); } catch (e) { fim(); throw e; } Promise.resolve(r).then(fim, fim); return r; };
+px321Fila = px326Dura(px321Fila); graphBatch = px326Dura(graphBatch); px3Gravar = px326Dura(px3Gravar); window.paxLoteSalvar = px326Dura(window.paxLoteSalvar); md217Propagar = px326Dura(md217Propagar); lancGravar = px326Dura(lancGravar); window.lancGravar = lancGravar;
+function px326Zera() { clearTimeout(PAX_UI._rascT); clearTimeout(PX321.depT); PX321.dep = new Set(); Object.assign(PAX_STATE, { list: undefined, itens: [], ready: false, imp: null }); Object.assign(PXD, { list: undefined, itens: [], faltam: [], colsOk: false }); PAX_UI.lote = null; BD200.em = 0; PX326.livro = ""; PX326.ger++; }
+async function px326Trocar(para) {
+  const n = ++PX326.troca, volta = PX326.hash, t0 = Date.now();
+  try { const x = $("cfX"); if (x) x.click(); else closeModal(); } catch (e) {}   /* confirmação aberta: vale como "não" */
+  let rasc = null; try { if (PAX_STATE.tab === "lancar" && PAX_UI.lote && paxLoteSujo()) { paxRascSalva(true); rasc = px2RascAgora(); } } catch (e) { rasc = Promise.reject(e); }
+  $("main").innerHTML = `<div class="page"><div class="cap-empty"><h3>Abrindo ${para === "ctl" ? "o Controle de Passageiros" : "o Movimento Diário"}…</h3><p>São listas separadas: o ERP termina o que estava gravando e recarrega. Se houver uma importação em andamento, espere ela acabar.</p></div></div>`;
+  if (rasc) { try { await Promise.race([rasc, new Promise((ok, no) => setTimeout(() => no(new Error("sem resposta do SharePoint")), 15000))]); }
+    catch (e) { if (n !== PX326.troca) return; toast(`Você continua na mesma página: não consegui guardar o rascunho (${(e && e.message) || e}). Grave ou descarte o que digitou e tente de novo.`, 10000); location.hash = volta || (PX326.livro === "ctl" ? EST310_ROTA : PX142_ROTA); return; } }
+  if (n !== PX326.troca) return;
+  PX326.ult = Date.now();   /* só desiste de esperar com 60 s sem nenhuma resposta */
+  while (Date.now() - PX326.ult < 60000 && Date.now() - t0 < 600000 && (PX326.voo > 0 || PX321.dep.size || Date.now() - PX326.ult < 1500)) { await new Promise(ok => setTimeout(ok, 200)); if (n !== PX326.troca) return; }
+  location.reload();
+}
+{ const r0 = route; route = function () {
+    const quer = px326Rota();
+    if (PX326.livro && quer && quer !== PX326.livro) { if (!vcAtivo()) { px326Trocar(quer); return; } px326Zera(); }   /* na visualização nada grava: basta limpar */
+    PX326.troca++; PX326.hash = location.hash; return r0.apply(this, arguments); }; }
+/* no Controle, a Conferência não existe: não trava, não soma, não concilia e não alimenta */
+{ const p0 = px189Prot; px189Prot = function () { return px326Livro() === "ctl" ? "" : p0.apply(this, arguments); }; }
+{ const p0 = px189Conf; px189Conf = function () { return px326Livro() === "ctl" ? "" : p0.apply(this, arguments); }; }
+{ const b0 = bd200Reconciliar; bd200Reconciliar = async function () { if (px326Livro() === "ctl") return 0; const r = await b0.apply(this, arguments); return r + await px326Repor(); }; }
+const px326Recusa = () => { if (px326Livro() !== "ctl") return false; toast("A Estatística do Movimento Diário não foi atualizada: recarregue a página (F5) e abra Movimento Diário › Indicadores.", 9000); return true; };
+{ const a0 = px178Alimentar; px178Alimentar = async function () { if (px326Recusa()) return; return a0.apply(this, arguments); }; }
+{ const a0 = px189ApagarPax; px189ApagarPax = async function () { if (px326Recusa()) return 0; return a0.apply(this, arguments); }; }
+{ const l0 = loadPax; loadPax = async function () { const r = await l0.apply(this, arguments); if (px326Livro() === "md" && !PAX_STATE.list) { PXD.list = null; PXD.itens = []; } return r; }; window.loadPax = loadPax; }
+/* leitura que começou num livro e terminou depois da limpeza não vale: lê de novo */
+{ const l0 = loadPax; loadPax = async function () { const g = PX326.ger, r = await l0.apply(this, arguments); if (g === PX326.ger) return r; Object.assign(PAX_STATE, { list: undefined, itens: [], ready: false }); Object.assign(PXD, { list: undefined, itens: [], colsOk: false }); return loadPax.apply(this, arguments); }; window.loadPax = loadPax; }
+/* Conferências aprovadas antes de a lista do teste existir (ou numa falha) entram quando alguém que edita abre a Estatística do Movimento Diário */
+async function px326Repor() {
+  if (!PAX_STATE.list || !AG_VEN_STATE.ready || (!session.n1 && !["editar", "proprietario"].includes(pagNivel("pax", "lancar")))) return 0;
+  const min = (() => { const d = new Date(); d.setDate(d.getDate() - 60); return d.toISOString().slice(0, 10); })(), tem = new Set((PAX_STATE.itens || []).map(px189ChaveX)); let n = 0;
+  for (const x of (AG_VEN_STATE.itens || []).slice()) { const data = lancDataIso(x.Data), k = `${PAX_STATE.list.id}|${x._id}|${x.Modified || String(x.Historico || "").length}`;   /* uma tentativa por abertura da página */ if (x.Status !== "Aprovado" || data < min || PX326.tentou.has(k)) continue;
+    try { const lido = LANC.agven.ler(x), E = { k: "agven", linhas: lido.linhas };
+      if (!lido.linhas.some(v => { if (!agv169EhVg(v) || !v.l || !v.h) return false; const c = px189Chave(null, v, data); if (!c || tem.has(c)) return false; const d = px321Det0(E, v); return !!(d.t || d.f || d.g); })) continue;
+      PX326.tentou.add(k); await px178Alimentar(E, lido.cab, x.Title); n++; } catch (e) { console.warn("px326 repor", e); } }
+  if (n && PAX_STATE.tab === "lancar") { if (!paxLoteSujo()) PAX_UI._loteVelho = true; paintPax(); }
+  return n;
+}
+/* linha do Controle que veio da Conferência antes da separação: ao ser corrigida, vira lançamento do Controle */
+const px326Tag = x => /(^|·\s*)Conferência\s+VEN-/.test(String((x && x.Observacoes) || "")) && x.Origem !== "Importação";
+{ const u0 = SP.update; SP.update = function (a, l, id, f) { if (px326Livro() === "ctl" && PAX_STATE.list && l === PAX_STATE.list.id && f && f.Pagantes !== undefined && f.Observacoes === undefined) { const x = PAX_STATE.itens.find(y => y._id === String(id));
+      if (px326Tag(x)) f = Object.assign({}, f, { Observacoes: String(x.Observacoes).split("·").map(t => t.trim()).filter(t => t && t !== "Lançamento anterior" && !/^Conferência\s+VEN-/.test(t)).join(" · ") || null }); }
+    return u0.call(this, a, l, id, f); }; }
+function px326Sobras() {   /* { iguais: número idêntico ao da Conferência aprovada · rever: já mexidas ou que tinham número digitado antes } */
+  const its = (PAX_STATE.itens || []).filter(px326Tag), ix = AG_VEN_STATE.ready ? px321Indice(new Set(its.map(y => lancDataIso(y.Data)))) : new Map(), r = { iguais: [], rever: [] };
+  its.forEach(y => { const cs = ix.get(px189ChaveX(y)) || [], s = px321Soma(cs.map(c => c.d)); (cs.length && /^Conferência\s+VEN-/.test(String(y.Observacoes)) && Number(y.TicketAgencia || 0) === s.t && Number(y.Pagantes || 0) === s.t + s.f && Number(y.Gratuidade || 0) === s.g ? r.iguais : r.rever).push(y); });
+  return r;
+}
+const px326Rot = y => `${fmtDate(lancDataIso(y.Data))} · ${paxLoteServRot(y.Servico)} ${paxHoraPura(y)} ${y.Sentido || "Ida"}: ${Number(y.Pagantes || 0)} pagante(s) e ${Number(y.Gratuidade || 0)} gratuidade(s)`;
+window.px326Ver = async () => {
+  if (!session.n1 || px326Livro() !== "ctl") return; try { await loadPax(); await loadAgVen(); } catch (e) { toast("Não consegui ler as listas agora: " + e.message, 8000); return; }
+  const r = px326Sobras(), ul = l => `<ul style="max-height:32vh;overflow:auto;margin:6px 0 12px;padding-left:18px">${l.map(y => `<li>${esc(px326Rot(y))}</li>`).join("")}</ul>`;
+  const ok = await erpConfirmar({ titulo: "Viagens que vieram da Conferência", html: `${r.iguais.length ? `<p><b>${r.iguais.length} só existem no Controle por causa da Conferência.</b> O número é igual ao do fechamento aprovado, que continua no Movimento Diário. Retirando, a viagem precisa ser lançada aqui com o número do controle em Excel.</p>${ul(r.iguais)}` : ""}${r.rever.length ? `<p><b>${r.rever.length} para conferir à mão:</b> já havia número digitado antes, ou ele mudou depois. Não são retiradas; abra o dia, corrija e grave.</p>${ul(r.rever)}` : ""}`, sim: r.iguais.length ? `Retirar ${r.iguais.length} do Controle` : "Entendi", perigo: !!r.iguais.length });
+  if (!ok || !r.iguais.length) return; let n = 0, mud = 0; const nums = x => [x.TicketAgencia, x.Pagantes, x.Gratuidade].map(v => Number(v || 0)).join("|");
+  for (const y of r.iguais) { const onde = `/sites/${PAX_STATE.site.id}/lists/${PAX_STATE.list.id}/items/${y._id}`;
+    try { const at = ((await graph(onde + "?$expand=fields")) || {}).fields || {}; if (!/^Conferência\s+VEN-/.test(String(at.Observacoes || "")) || nums(at) !== nums(y)) { mud++; continue; }   /* alguém corrigiu nesse meio-tempo: fica */
+      await graph(onde, { method: "DELETE" }); n++; } catch (e) { console.warn("px326 tirar", e); } }
+  toast(`${n} viagem(ns) retirada(s) do Controle.${mud ? ` ${mud} ficou(aram): o número foi corrigido por outra pessoa.` : ""}${n + mud < r.iguais.length ? ` ${r.iguais.length - n - mud} falhou(aram): tente de novo.` : ""}`, 8000); PAX_UI.lote = null; await loadPax(); paintPax();
+};
+{ const p0 = paintPax; paintPax = function () {
+    const r = p0.apply(this, arguments);
+    try { const b = $("paxBody"); if (!b) return r; b.querySelectorAll(":scope > .px326-av").forEach(e => e.remove()); if (!MD167.estKeys.includes(PAX_STATE.tab)) return r;
+      const md = px326Livro() === "md"; let h = "";
+      if (md && !PAX_STATE.ready) { b.innerHTML = `${md167Topo()}<div class="cap-empty px326-av"><h3>A lista do teste ainda não existe</h3><p>${session.n1 ? `Rode <a href="#/configuracao">Sistema › Configuração › "Executar tudo na ordem"</a>: ela cria "${esc(LISTS.pax_md.displayName)}".` : "Peça a um administrador para rodar a Configuração."} A Conferência continua funcionando; as aprovadas entram aqui depois. Os números reais estão em Financeiro › Controle de Passageiros.</p></div>`; const a = $("paxActions"); if (a) a.innerHTML = ""; return r; }
+      if (md) h = `<b>Em teste.</b> Estes números vêm só das Conferências aprovadas e do que o time digitar aqui. Os oficiais estão em ${iniVe("est_pax") ? `<a href="${EST310_ROTA}">Financeiro › Controle de Passageiros</a>` : "Financeiro › Controle de Passageiros"}.`;
+      else if (session.n1) { const q = (PAX_STATE.itens || []).filter(px326Tag).length; if (q) h = `<b>${q} viagem(ns) deste Controle vieram da Conferência</b>, antes de as páginas serem separadas. <button type="button" class="btn mini" onclick="px326Ver()">Ver e resolver</button>`; }
+      if (h) { const t = b.querySelector(":scope > .op-topo"), x = `<div class="import-help px326-av" style="margin:0 0 14px">${h}</div>`; if (t) t.insertAdjacentHTML("afterend", x); else b.insertAdjacentHTML("afterbegin", x); }
+    } catch (e) { console.warn("px326 aviso", e); }
+    return r; }; window.paintPax = paintPax; }
 
 /* v0.14.0: o rodapé do menu mostra sempre a versão do CONFIG (estava fixo desde a v0.13.4.3) */
 { const ev = document.getElementById("erpVer"); if (ev) { ev.textContent = CONFIG.version; ev.style.fontWeight = "inherit"; } }
